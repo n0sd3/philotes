@@ -1,0 +1,34 @@
+{
+  "title": "Trash",
+  "subtitle": "Deleted items stay here for 30 days and are then removed for good.",
+  "emptyAction": "Empty trash",
+  "deleteForever": "Delete forever",
+  "untitledEntry": "Untitled entry",
+  "restoreNamed": "Restore {{name}}",
+  "deleteNamed": "Delete {{name}} forever",
+  "deletedOn": "Deleted {{date}}",
+  "purgeOn": "removed for good on {{date}}",
+  "happenedOn": "Entry of {{date}}",
+  "mergedNote": "Merged into another person: it cannot be restored.",
+  "groups": {
+    "person": "People",
+    "journal": "Journal entries",
+    "none": "Nothing here."
+  },
+  "empty": {
+    "title": "The trash is empty",
+    "description": "People and journal entries you delete will wait here for 30 days."
+  },
+  "confirmDelete": {
+    "title": "Delete forever?",
+    "message": "\"{{name}}\" and everything that belongs to it will be removed permanently. This cannot be undone."
+  },
+  "confirmEmpty": {
+    "title": "Empty the trash?",
+    "message": "Everything in the trash will be removed permanently, including the data linked to deleted people. This cannot be undone."
+  },
+  "errors": {
+    "PERSON_MERGED": "This person was merged into another one and cannot be restored.",
+    "NOT_FOUND": "This item is no longer in the trash."
+  }
+}

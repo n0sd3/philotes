@@ -1,0 +1,46 @@
+{
+  "title": "Duplicados",
+  "manual": "Mesclar duas pessoas",
+  "listLabel": "Duplicados sugeridos",
+  "loadMore": "Mostrar mais",
+  "merge": "Mesclar",
+  "mergeNamed": "Mesclar {{a}} e {{b}}",
+  "reasons": {
+    "email": "Mesmo e-mail",
+    "phone": "Mesmo telefone",
+    "name": "Nomes parecidos"
+  },
+  "empty": {
+    "title": "Nenhum duplicado encontrado",
+    "description": "Quando duas pessoas parecem iguais (mesmo e-mail, mesmo telefone ou nome muito parecido), elas aparecem aqui. Você também pode mesclar duas pessoas por conta própria."
+  },
+  "manualDialog": {
+    "title": "Mesclar duas pessoas",
+    "first": "Primeira pessoa",
+    "second": "Segunda pessoa",
+    "next": "Avançar"
+  },
+  "dialog": {
+    "title": "Mesclar pessoas",
+    "submit": "Mesclar",
+    "keepWho": "Quem permanece",
+    "keepNamed": "Manter {{name}}",
+    "fields": "Escolha o valor que fica",
+    "empty": "(vazio)",
+    "summary": "{{other}} será mesclado em {{winner}}: contatos, campos personalizados, grupos, relacionamentos, datas importantes, lembretes e entradas do diário passam para {{winner}}, e as anotações de ambos são mantidas.",
+    "warning": "{{other}} vai para a lixeira e não pode ser restaurado.",
+    "daysValue": "a cada {{count}} dias"
+  },
+  "fieldNames": {
+    "firstName": "Nome",
+    "lastName": "Sobrenome",
+    "nickname": "Apelido",
+    "displayName": "Nome de exibição",
+    "pronouns": "Pronomes",
+    "howWeMet": "Como nos conhecemos",
+    "keepInTouchDays": "Manter contato"
+  },
+  "errors": {
+    "NOT_FOUND": "Uma das pessoas não existe mais ou está na lixeira."
+  }
+}

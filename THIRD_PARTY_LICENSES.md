@@ -1,0 +1,70 @@
+# Third-party licenses
+
+Philotes' own code is under the license in `LICENSE`. The packages below keep their own licenses; their copyright notices ship inside each package (`node_modules/<package>/LICENSE`) and, for the web app, inside the built bundle where the package provides one.
+
+This list covers the **direct** dependencies declared in the `package.json` files, with the license read from each installed package. Update it whenever a dependency is added, removed or upgraded. The core accepts only MIT, Apache-2.0, BSD and ISC; anything else must be an optional, separate component listed in its own section.
+
+## Shipped in the application
+
+| Package | Version | License | Where |
+|---|---|---|---|
+| @fastify/cookie | 11.1.5 | MIT | server |
+| drizzle-orm | 0.45.4 | Apache-2.0 | server |
+| fastify | 5.12.9 | MIT | server |
+| pg | 8.23.1 | MIT | server |
+| zod | 4.6.7 | MIT | shared, server, web bundle |
+| @emotion/react | 11.14.0 | MIT | web bundle |
+| @emotion/styled | 11.14.1 | MIT | web bundle |
+| @mui/icons-material | 9.6.0 | MIT | web bundle |
+| @mui/material | 9.6.0 | MIT | web bundle |
+| @tanstack/react-query | 5.108.7 | MIT | web bundle |
+| i18next | 27.2.12 | MIT | web bundle |
+| react | 19.3.1 | MIT | web bundle |
+| react-dom | 19.3.1 | MIT | web bundle |
+| react-i18next | 18.0.3 | MIT | web bundle |
+| react-router | 8.5.4 | MIT | web bundle |
+
+## Development only (build, lint, tests; not in the runtime image)
+
+| Package | Version | License |
+|---|---|---|
+| @eslint/js | 10.0.1 | MIT |
+| @testing-library/dom | 10.4.2 | MIT |
+| @testing-library/jest-dom | 8.0.0 | MIT |
+| @testing-library/react | 16.3.3 | MIT |
+| @testing-library/user-event | 14.6.15 | MIT |
+| @types/node | 24.19.5 | MIT |
+| @types/pg | 8.23.1 | MIT |
+| @types/react | 19.3.3 | MIT |
+| @types/react-dom | 19.3.0 | MIT |
+| @vitejs/plugin-react | 6.3.1 | MIT |
+| drizzle-kit | 0.31.11 | MIT |
+| eslint | 10.17.0 | MIT |
+| eslint-plugin-react-hooks | 7.1.1 | MIT |
+| globals | 17.15.0 | MIT |
+| jsdom | 31.2.0 | MIT |
+| typescript | 6.0.3 | Apache-2.0 |
+| typescript-eslint | 8.75.0 | MIT |
+| vite | 8.4.2 | MIT |
+| vitest | 5.1.2 | MIT |
+
+## Transitive, build-time only
+
+These packages come in through `package-lock.json` under a license other than MIT, Apache-2.0, BSD or ISC. All are marked `dev` in the lockfile: they are used only while building, linting or testing, and are not shipped in the application image (the build stage ends with `npm prune --omit=dev`, and only `node_modules` after the prune is copied to the final image).
+
+| Package | License | Pulled in by |
+|---|---|---|
+| lightningcss (and its per-platform `lightningcss-*` binaries) | MPL-2.0 | vite |
+| caniuse-lite | CC-BY-4.0 | browserslist (build tooling) |
+| lru-cache (copy nested under jsdom), minimatch, @isaacs/nonrecursive-glob-match | BlueOak-1.0.0 | jsdom (tests), eslint and typescript-eslint (lint) |
+
+## Container images
+
+| Image | Use |
+|---|---|
+| `node:24.22.3-slim` | builds and runs the application |
+| `postgres:18.7-alpine` | database (PostgreSQL License) |
+
+## Optional components under other licenses
+
+None yet.

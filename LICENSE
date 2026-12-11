@@ -1,0 +1,315 @@
+Personal Use Only — Source Available License v1.0
+
+License identifier: LicenseRef-Personal-Use-Only-Source-Available-1.0
+
+Copyright (c) 2026 [COPYRIGHT HOLDER — to be filled in by the project owner]
+Original Project: [URL — to be filled in by the project owner]
+
+IMPORTANT: This is a SOURCE AVAILABLE license. It is NOT an open source
+license. It has not been approved by the Open Source Initiative (OSI) and it
+does not meet the Open Source Definition, because it restricts who may use the
+Software and for what purposes. The source code is published so that
+individuals can read it, study it, verify it, and run it for themselves.
+
+The guiding principle of this project is privacy, data sovereignty, and
+strictly individual use: every person runs their own instance and keeps
+exclusive control over their own personal data.
+
+By copying, installing, running, modifying, or sharing the Software, you
+accept this License. If you do not accept it, you have no right to do any of
+those things.
+
+
+1. DEFINITIONS
+
+1.1 "Software" means the Philotes source code, object code, configuration,
+    assets, and documentation made available by the Licensor under this
+    License, in whole or in part, and any Modified Version.
+
+1.2 "Licensor" means the copyright holder or holders identified in the
+    copyright notice above.
+
+1.3 "You" means the individual natural person exercising rights under this
+    License. Companies, organizations, institutions, public bodies, and other
+    legal entities are granted no rights under this License.
+
+1.4 "Personal Use" means use by a natural person, exclusively for that
+    person's own private and non-commercial purposes, to manage that person's
+    own personal information, personal relationships, and personal
+    communications.
+
+1.5 "Data Owner" means the single natural person who operates an instance
+    of the Software for that person's own Personal Use and who alone controls
+    that instance. People whose information the Data Owner stores in the
+    instance, such as the Data Owner's contacts, are not Data Owners of it.
+
+1.6 "Own Instance" means a deployment of the Software that You operate, on
+    hardware or infrastructure that You own, rent, or otherwise control, and
+    that is used exclusively by You as its Data Owner.
+
+1.7 "Third Party" means any person or entity other than You.
+
+1.8 "Modified Version" means any work that is based on, derived from, or
+    incorporates the Software or any portion of it, including translations,
+    adaptations, extensions, and forks.
+
+1.9 "Commercial Use" means any use that is intended for, or results in,
+    commercial advantage, revenue, or monetary or other compensation, whether
+    direct or indirect. This includes selling, licensing for a fee, renting,
+    leasing, bundling with a paid product or service, charging for access,
+    and funding through advertising or through the exploitation of data.
+
+1.10 "Business or Professional Use" means any use by, for, or on behalf of a
+     company, organization, institution, public body, or any other legal
+     entity, and any use by an individual in the course of a trade, business,
+     profession, or employment. Examples include managing customers, clients,
+     leads, patients, students, members, employees, sales, support, or
+     marketing. Reading, studying, and auditing the source code, and
+     preparing and submitting Contributions, are not Business or
+     Professional Use.
+
+1.11 "Original Project" means the source code repository that the Licensor
+     designates as the canonical home of the Software, identified at the
+     top of this License.
+
+1.12 "Contribution" means any code, documentation, translation, design, or
+     other material that You intentionally submit to the Original Project for
+     inclusion in the Software.
+
+1.13 "Personal Data" means any information relating to an identified or
+     identifiable natural person that is stored in, processed by, or
+     obtainable through an instance of the Software.
+
+
+2. PERMISSIONS
+
+Subject to Your continuous compliance with this License, the Licensor grants
+You a worldwide, royalty-free, non-exclusive, non-transferable, and
+non-sublicensable license to:
+
+2.1 Access, read, and study the source code of the Software.
+
+2.2 Clone, download, and make copies of the Software as reasonably necessary
+    to exercise the other permissions in this Section 2.
+
+2.3 Install, run, and use the Software for Personal Use.
+
+2.4 Modify the Software and create Modified Versions for Your own Personal
+    Use.
+
+2.5 Deploy and operate one or more Own Instances.
+
+2.6 Share the source code of the Software, or of Your Modified Version, free
+    of charge and under this License only, for the sole purposes of
+    (a) allowing other individuals to exercise the permissions of this
+    Section 2 for themselves, and (b) preparing and submitting Contributions
+    to the Original Project. Section 4 applies to everything You share.
+
+2.7 Submit Contributions to the Original Project, under Section 5.
+
+2.8 Run the Software with test or synthetic data, including on automated
+    testing services, solely to study it, evaluate its security, or prepare
+    Contributions.
+
+Using general-purpose infrastructure (for example, a virtual server, cloud
+storage, or a home internet connection) to run, store, or back up Your Own
+Instance is permitted, provided that the provider does not offer the Software
+itself as a product or service.
+
+Helping another individual, free of charge, to install an instance that is
+that individual's Own Instance, and that only that individual controls and
+uses, is permitted, provided that You do not keep access to, or administer,
+that instance afterwards.
+
+Nothing in this License restricts viewing or forking the Software through
+the functionality of the code hosting service on which the Original Project
+is published, to the extent that the terms of that service require it. Such
+copies remain subject to Sections 3 and 4.
+
+
+3. RESTRICTIONS
+
+You may not, and You may not permit or help anyone else to:
+
+3.1 Commercialize the Software. You may not sell, license for a fee, rent,
+    lease, or otherwise make Commercial Use of the Software or of any
+    Modified Version, alone or combined with anything else. This includes
+    charging for installation, configuration, hosting, maintenance, support,
+    training, or consulting relating to the Software.
+
+3.2 Use the Software for business or professional purposes. Any Business or
+    Professional Use of the Software or of any Modified Version is
+    prohibited.
+
+3.3 Host the Software for others. You may not host, operate, manage,
+    administer, or otherwise make the Software or its functionality
+    available for use by any Third Party, whether for a fee or free of
+    charge. An instance must be used only by its Data Owner. People whose
+    communications with You are sent, received, or stored by Your Own
+    Instance are not using the Software for the purposes of this Section.
+
+3.4 Offer the Software as a service or product. You may not offer the
+    Software or any Modified Version as software as a service (SaaS), as a
+    managed or hosted service, as a product, or as part of any product or
+    service.
+
+3.5 Misuse Personal Data. You may not access, collect, extract, copy, share,
+    disclose, sell, analyze, or otherwise exploit the Personal Data held in
+    an instance that is not Your Own Instance, without the prior, informed,
+    and explicit authorization of that instance's Data Owner. You may not
+    add to the Software, or to any Modified Version that You share, any
+    telemetry, tracking, backdoor, or other mechanism that transmits
+    Personal Data or usage data to anyone other than the Data Owner of the
+    instance without that Data Owner's prior, informed, and explicit
+    consent. Transmissions that the Data Owner initiates or explicitly
+    configures, to the destinations the Data Owner chooses, are not
+    prohibited by this Section.
+
+3.6 Remove notices. You may not remove, alter, or obscure any copyright,
+    license, attribution, or disclaimer notice contained in the Software.
+
+3.7 Change the terms. You may not sublicense the Software, and You may not
+    distribute or make available the Software or any Modified Version under
+    any terms other than this License, or impose any further restriction or
+    any fee on the exercise of the permissions granted by this License.
+
+3.8 Circumvent this License. You may not use any technical, contractual, or
+    organizational arrangement whose purpose or effect is to achieve what
+    this Section 3 prohibits.
+
+Any use that this License does not expressly permit requires the prior
+written permission of the Licensor.
+
+
+4. CONDITIONS FOR SHARING SOURCE CODE
+
+Whenever You share the Software or a Modified Version under Section 2.6, You
+must:
+
+4.1 Include a complete, unmodified copy of this License and keep all
+    existing copyright, license, and attribution notices intact.
+
+4.2 For a Modified Version, state prominently that it has been modified and
+    that it is not the Original Project, and identify where the Original
+    Project can be found.
+
+4.3 Share it free of charge, in source code form, and under this License
+    only.
+
+4.4 Not suggest that the Licensor endorses You or Your Modified Version.
+
+
+5. CONTRIBUTIONS
+
+5.1 You keep the copyright in Your Contributions.
+
+5.2 By submitting a Contribution to the Original Project, You grant the
+    Licensor a perpetual, worldwide, non-exclusive, royalty-free, and
+    irrevocable license to use, reproduce, modify, publish, and distribute
+    the Contribution as part of the Software, and to license it to others
+    as part of the Software under this License or under later versions of
+    this License that keep the restrictions of Section 3.
+
+5.3 You represent that You have the right to submit the Contribution and to
+    grant the license in Section 5.2, and that, to the best of Your
+    knowledge, the Contribution does not infringe the rights of any Third
+    Party.
+
+5.4 The Licensor is under no obligation to accept or include any
+    Contribution.
+
+
+6. PRIVACY AND DATA SOVEREIGNTY
+
+6.1 Nothing in this License gives the Licensor, or anyone else, any right
+    to the data held in Your Own Instance. That data remains under the
+    exclusive control of its Data Owner.
+
+6.2 You are solely responsible for the security, backup, and lawful
+    operation of Your Own Instance, including Your compliance with the laws
+    that apply to the personal information of other people that You choose
+    to store in it.
+
+
+7. THIRD-PARTY COMPONENTS
+
+The Software may include or depend on components that are owned by third
+parties and distributed under their own licenses. Those licenses, and not
+this License, govern those components. Nothing in this License limits any
+right granted to You by the license of a third-party component, and all
+third-party copyright and license notices must be preserved.
+
+
+8. NO OTHER RIGHTS
+
+8.1 All rights not expressly granted by this License are reserved by the
+    Licensor.
+
+8.2 This License does not grant any right to use the names, logos, or
+    trademarks of the Licensor or of the Software, except to state
+    truthfully where the Software or a Modified Version comes from.
+
+
+9. TERMINATION
+
+9.1 This License and all rights granted under it terminate automatically
+    if You violate any of its terms.
+
+9.2 If the violation does not involve Sections 3.1 to 3.5, and You fully
+    correct it within 30 days after first being notified of it by the
+    Licensor, Your rights are reinstated. Violations of Sections 3.1 to 3.5
+    are not subject to this reinstatement.
+
+9.3 Upon termination, You must stop using, running, and sharing the
+    Software and every Modified Version, and delete all copies in Your
+    possession or control, except that You may run Your Own Instance for up
+    to 30 days solely to export Your own personal data. Termination does
+    not require You to delete Your own personal data, which You may keep.
+
+9.4 The Licensor may, at its sole discretion and in writing, reinstate Your
+    rights after any violation has been fully corrected.
+
+9.5 Sections 1, 3.5, 5.2, 5.3, 6, 7, 8, 9, 10, 11, and 12 survive
+    termination.
+
+
+10. DISCLAIMER OF WARRANTY
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE SOFTWARE IS PROVIDED
+"AS IS" AND "AS AVAILABLE", WITHOUT WARRANTY OF ANY KIND, EXPRESS, IMPLIED, OR STATUTORY, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE,
+NON-INFRINGEMENT, ACCURACY, SECURITY, AND UNINTERRUPTED OR ERROR-FREE
+OPERATION. YOU USE THE SOFTWARE ENTIRELY AT YOUR OWN RISK, INCLUDING THE RISK
+OF LOSS, CORRUPTION, OR DISCLOSURE OF DATA.
+
+
+11. LIMITATION OF LIABILITY
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL THE
+LICENSOR, THE AUTHORS, OR THE CONTRIBUTORS BE LIABLE FOR ANY CLAIM, DAMAGES,
+OR OTHER LIABILITY, WHETHER DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY,
+PUNITIVE, OR CONSEQUENTIAL, INCLUDING LOSS OF DATA, LOSS OF PRIVACY, LOSS OF
+PROFITS, OR INTERRUPTION OF USE, WHETHER IN AN ACTION OF CONTRACT, TORT
+(INCLUDING NEGLIGENCE), OR OTHERWISE, ARISING FROM, OUT OF, OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OF OR OTHER DEALINGS IN THE SOFTWARE, EVEN IF
+ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+Nothing in this License excludes or limits any liability that cannot be
+excluded or limited under applicable law.
+
+
+12. GENERAL
+
+12.1 If any provision of this License is held to be unenforceable, that
+     provision shall be enforced to the maximum extent permitted, and the
+     remaining provisions shall remain in full force.
+
+12.2 A failure by the Licensor to enforce any provision of this License is
+     not a waiver of that provision or of any other.
+
+12.3 The Licensor may publish revised versions of this License. Each copy of
+     the Software is governed by the version of the License that accompanies
+     it.
+
+12.4 This License is the entire agreement between You and the Licensor
+     concerning the Software.

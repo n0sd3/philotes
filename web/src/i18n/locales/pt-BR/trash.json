@@ -1,0 +1,34 @@
+{
+  "title": "Lixeira",
+  "subtitle": "Os itens apagados ficam aqui por 30 dias e depois são removidos de vez.",
+  "emptyAction": "Esvaziar lixeira",
+  "deleteForever": "Apagar para sempre",
+  "untitledEntry": "Registro sem título",
+  "restoreNamed": "Restaurar {{name}}",
+  "deleteNamed": "Apagar {{name}} para sempre",
+  "deletedOn": "Apagado em {{date}}",
+  "purgeOn": "removido de vez em {{date}}",
+  "happenedOn": "Registro de {{date}}",
+  "mergedNote": "Mesclada em outra pessoa: não pode ser restaurada.",
+  "groups": {
+    "person": "Pessoas",
+    "journal": "Registros do diário",
+    "none": "Nada por aqui."
+  },
+  "empty": {
+    "title": "A lixeira está vazia",
+    "description": "Pessoas e registros do diário que você apagar esperam aqui por 30 dias."
+  },
+  "confirmDelete": {
+    "title": "Apagar para sempre?",
+    "message": "\"{{name}}\" e tudo o que pertence a esse item serão removidos de forma permanente. Não dá para desfazer."
+  },
+  "confirmEmpty": {
+    "title": "Esvaziar a lixeira?",
+    "message": "Tudo o que está na lixeira será removido de forma permanente, inclusive os dados ligados às pessoas apagadas. Não dá para desfazer."
+  },
+  "errors": {
+    "PERSON_MERGED": "Esta pessoa foi mesclada em outra e não pode ser restaurada.",
+    "NOT_FOUND": "Este item não está mais na lixeira."
+  }
+}

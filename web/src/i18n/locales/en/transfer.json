@@ -1,0 +1,92 @@
+{
+  "title": "Import and export",
+  "import": {
+    "title": "Import",
+    "description": "Bring in contacts from a vCard file (.vcf, versions 3.0 and 4.0) or restore a Philotes backup (.json). You will see what will be created before anything is saved.",
+    "choose": "Choose a file",
+    "chooseAnother": "Choose another file",
+    "fileInput": "Import file (.vcf or .json)",
+    "analysing": "Reading {{name}}...",
+    "tooBig": "This file is larger than 20 MB, which is the most that can be imported at once.",
+    "unreadable": "The file could not be read.",
+    "cancel": "Cancel"
+  },
+  "preview": {
+    "title": "What will be created from {{name}}",
+    "counts": {
+      "people_one": "{{count}} person",
+      "people_other": "{{count}} people",
+      "groups_one": "{{count}} new group",
+      "groups_other": "{{count}} new groups",
+      "importantDates_one": "{{count}} important date",
+      "importantDates_other": "{{count}} important dates",
+      "relationships_one": "{{count}} relationship",
+      "relationships_other": "{{count}} relationships",
+      "reminders_one": "{{count}} reminder",
+      "reminders_other": "{{count}} reminders",
+      "journalEntries_one": "{{count}} journal entry",
+      "journalEntries_other": "{{count}} journal entries"
+    },
+    "people": "People in the file",
+    "peopleShown": "Showing the first {{shown}} of {{total}}.",
+    "groupsToCreate": "New groups: {{names}}",
+    "duplicateOf": "Looks like {{name}}, already stored",
+    "unnamed": "(no name)",
+    "nothing": "There is nothing to import in this file.",
+    "skipDuplicates": "Skip people who look like ones already stored ({{count}})",
+    "skipDuplicatesHelp": "Same e-mail, same phone number or same name. Skipped people are not changed, and records that point to them are skipped too.",
+    "confirm_one": "Import {{count}} person",
+    "confirm_other": "Import {{count}} people",
+    "confirmEmpty": "Import"
+  },
+  "warnings": {
+    "photos_skipped_one": "{{count}} photo was skipped; photos are not imported.",
+    "photos_skipped_other": "{{count}} photos were skipped; photos are not imported.",
+    "properties_ignored_one": "{{count}} line was not recognised and was ignored.",
+    "properties_ignored_other": "{{count}} lines were not recognised and were ignored.",
+    "dates_ignored_one": "{{count}} date was not valid and was ignored.",
+    "dates_ignored_other": "{{count}} dates were not valid and were ignored.",
+    "references_dropped_one": "{{count}} relationship, reminder or journal entry was left out because it points to someone who is not imported.",
+    "references_dropped_other": "{{count}} relationships, reminders or journal entries were left out because they point to someone who is not imported."
+  },
+  "rejected": {
+    "title_one": "{{count}} entry in the file cannot be imported and will be skipped:",
+    "title_other": "{{count}} entries in the file cannot be imported and will be skipped:",
+    "item": "Entry {{position}}: {{reason}}",
+    "itemWithField": "Entry {{position}}: {{reason}} ({{field}})",
+    "reasons": {
+      "malformed": "the entry is incomplete",
+      "unsupported_version": "unsupported vCard version",
+      "no_name": "no name",
+      "invalid": "a field has an invalid value"
+    }
+  },
+  "result": {
+    "title": "Import finished",
+    "created": "Created: {{summary}}.",
+    "nothingCreated": "Nothing new was created.",
+    "skippedDuplicates_one": "{{count}} person was skipped because they looked like someone already stored.",
+    "skippedDuplicates_other": "{{count}} people were skipped because they looked like someone already stored.",
+    "rejected_one": "{{count}} entry in the file was skipped.",
+    "rejected_other": "{{count}} entries in the file were skipped.",
+    "another": "Import another file",
+    "viewPeople": "View people"
+  },
+  "export": {
+    "title": "Export",
+    "vcard": {
+      "title": "Contacts (vCard)",
+      "description": "A .vcf file with every person who is not in the trash: names, phones, e-mails, addresses, birthdays, groups and notes. Use it to move contacts to another address book or phone. Relationships, reminders and the journal are not included.",
+      "button": "Download vCard"
+    },
+    "json": {
+      "title": "Full backup (JSON)",
+      "description": "The complete backup of your content: people with all their details, groups, relationship types and relationships, important dates, reminders and journal entries. Nothing in the trash, and no account, session or notification data. This is the file to keep safe, and the one to import to restore everything.",
+      "button": "Download backup"
+    }
+  },
+  "errors": {
+    "TRANSFER_INVALID_FILE": "This file is not a vCard file or a Philotes backup.",
+    "PAYLOAD_TOO_LARGE": "This file is too large to import."
+  }
+}

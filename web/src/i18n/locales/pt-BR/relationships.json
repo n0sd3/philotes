@@ -1,0 +1,73 @@
+{
+  "title": "Relacionamentos",
+  "personSection": {
+    "title": "Relacionamentos",
+    "add": "Adicionar"
+  },
+  "empty": {
+    "title": "Nenhum relacionamento ainda",
+    "description": "Ligue esta pessoa a familiares, amigos e colegas."
+  },
+  "editNamed": "Editar anotações sobre {{name}}",
+  "removeNamed": "Remover relacionamento com {{name}}",
+  "remove": {
+    "title": "Remover relacionamento?",
+    "message": "O relacionamento com \"{{name}}\" será removido. As duas pessoas continuam cadastradas."
+  },
+  "form": {
+    "createTitle": "Adicionar relacionamento",
+    "editTitle": "Editar relacionamento",
+    "person": "Pessoa",
+    "personRequired": "Escolha uma pessoa.",
+    "type": "Ela é, para esta pessoa…",
+    "typeHelp": "O que a pessoa escolhida é para esta pessoa.",
+    "notes": "Anotações"
+  },
+  "types": {
+    "title": "Tipos de relacionamento",
+    "add": "Novo tipo",
+    "customTitle": "Seus tipos",
+    "customEmpty": "Nenhum tipo próprio ainda.",
+    "systemTitle": "Tipos padrão",
+    "renameNamed": "Renomear {{name}}",
+    "deleteNamed": "Excluir {{name}}",
+    "inverseOf": "Inverso: {{name}}",
+    "symmetric": "Igual nos dois sentidos",
+    "renameTitle": "Renomear tipo",
+    "createTitle": "Novo tipo de relacionamento",
+    "name": "Nome",
+    "nameRequired": "Informe um nome.",
+    "hasInverse": "O outro lado tem outro nome",
+    "inverseName": "Nome do outro lado",
+    "inverseHelp": "Por exemplo: padrinho e afilhado.",
+    "deleteTitle": "Excluir tipo?",
+    "deleteMessage": "O tipo \"{{name}}\" (e o inverso dele, se houver) será excluído."
+  },
+  "errors": {
+    "RELATIONSHIP_EXISTS": "Essas pessoas já têm esse relacionamento.",
+    "RELATIONSHIP_TYPE_IS_SYSTEM": "Os tipos padrão não podem ser alterados.",
+    "RELATIONSHIP_TYPE_IN_USE": "Este tipo está em uso. Remova antes os relacionamentos que o usam."
+  },
+  "systemTypes": {
+    "partner": "Parceiro(a)",
+    "spouse": "Cônjuge",
+    "parent": "Pai/mãe",
+    "child": "Filho(a)",
+    "sibling": "Irmão(ã)",
+    "grandparent": "Avô/avó",
+    "grandchild": "Neto(a)",
+    "uncle_aunt": "Tio(a)",
+    "nephew_niece": "Sobrinho(a)",
+    "cousin": "Primo(a)",
+    "friend": "Amigo(a)",
+    "best_friend": "Melhor amigo(a)",
+    "colleague": "Colega de trabalho",
+    "boss": "Chefe",
+    "report": "Subordinado(a)",
+    "mentor": "Mentor(a)",
+    "mentee": "Mentorado(a)",
+    "neighbour": "Vizinho(a)",
+    "acquaintance": "Conhecido(a)",
+    "ex_partner": "Ex-parceiro(a)"
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "title": "Relationships",
+  "personSection": {
+    "title": "Relationships",
+    "add": "Add"
+  },
+  "empty": {
+    "title": "No relationships yet",
+    "description": "Link this person to family, friends and colleagues."
+  },
+  "editNamed": "Edit notes about {{name}}",
+  "removeNamed": "Remove relationship with {{name}}",
+  "remove": {
+    "title": "Remove relationship?",
+    "message": "The relationship with \"{{name}}\" will be removed. Both people stay."
+  },
+  "form": {
+    "createTitle": "Add relationship",
+    "editTitle": "Edit relationship",
+    "person": "Person",
+    "personRequired": "Choose a person.",
+    "type": "They are this person's…",
+    "typeHelp": "What the chosen person is to this person.",
+    "notes": "Notes"
+  },
+  "types": {
+    "title": "Relationship types",
+    "add": "New type",
+    "customTitle": "Your types",
+    "customEmpty": "No custom types yet.",
+    "systemTitle": "Built-in types",
+    "renameNamed": "Rename {{name}}",
+    "deleteNamed": "Delete {{name}}",
+    "inverseOf": "Inverse: {{name}}",
+    "symmetric": "Same in both directions",
+    "renameTitle": "Rename type",
+    "createTitle": "New relationship type",
+    "name": "Name",
+    "nameRequired": "Enter a name.",
+    "hasInverse": "The other side has a different name",
+    "inverseName": "Name of the other side",
+    "inverseHelp": "For example: parent and child.",
+    "deleteTitle": "Delete type?",
+    "deleteMessage": "The type \"{{name}}\" (and its inverse, if any) will be deleted."
+  },
+  "errors": {
+    "RELATIONSHIP_EXISTS": "These people already have this relationship.",
+    "RELATIONSHIP_TYPE_IS_SYSTEM": "Built-in types cannot be changed.",
+    "RELATIONSHIP_TYPE_IN_USE": "This type is in use. Remove the relationships that use it first."
+  },
+  "systemTypes": {
+    "partner": "Partner",
+    "spouse": "Spouse",
+    "parent": "Parent",
+    "child": "Child",
+    "sibling": "Sibling",
+    "grandparent": "Grandparent",
+    "grandchild": "Grandchild",
+    "uncle_aunt": "Uncle / aunt",
+    "nephew_niece": "Nephew / niece",
+    "cousin": "Cousin",
+    "friend": "Friend",
+    "best_friend": "Best friend",
+    "colleague": "Colleague",
+    "boss": "Boss",
+    "report": "Direct report",
+    "mentor": "Mentor",
+    "mentee": "Mentee",
+    "neighbour": "Neighbour",
+    "acquaintance": "Acquaintance",
+    "ex_partner": "Ex-partner"
+  }
+}

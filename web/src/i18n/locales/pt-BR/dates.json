@@ -1,0 +1,124 @@
+{
+  "title": "Datas",
+  "kinds": {
+    "birthday": "Aniversário",
+    "anniversary": "Data comemorativa",
+    "memorial": "Em memória",
+    "custom": "Outra data"
+  },
+  "years": {
+    "birthday_one": "Faz {{count}} ano",
+    "birthday_many": "Faz {{count}} anos",
+    "birthday_other": "Faz {{count}} anos",
+    "other_one": "{{count}} ano",
+    "other_many": "{{count}} anos",
+    "other_other": "{{count}} anos"
+  },
+  "when": {
+    "today": "Hoje",
+    "tomorrow": "Amanhã",
+    "inDays_one": "Em {{count}} dia",
+    "inDays_many": "Em {{count}} dias",
+    "inDays_other": "Em {{count}} dias"
+  },
+  "calendar": {
+    "title": "Calendário",
+    "previous": "Mês anterior",
+    "next": "Próximo mês",
+    "today": "Hoje",
+    "empty": "Nada no calendário neste mês",
+    "done": "concluído"
+  },
+  "reminders": {
+    "title": "Lembretes",
+    "new": "Novo lembrete",
+    "tabs": {
+      "label": "Situação dos lembretes",
+      "open": "Abertos",
+      "done": "Concluídos"
+    },
+    "overdue": "Atrasado",
+    "due": "Para {{date}}",
+    "markDone": "Concluir \"{{title}}\"",
+    "reopen": "Reabrir \"{{title}}\"",
+    "editNamed": "Editar \"{{title}}\"",
+    "deleteNamed": "Excluir \"{{title}}\"",
+    "recurrence": {
+      "none": "Não se repete",
+      "weekly": "Toda semana",
+      "monthly": "Todo mês",
+      "yearly": "Todo ano"
+    },
+    "empty": {
+      "open": "Nenhum lembrete aberto",
+      "openDescription": "Lembretes ajudam a lembrar ligações, visitas e favores.",
+      "done": "Nenhum lembrete concluído ainda"
+    },
+    "form": {
+      "createTitle": "Novo lembrete",
+      "editTitle": "Editar lembrete",
+      "title": "Título",
+      "titleRequired": "Informe o que lembrar.",
+      "notes": "Observações",
+      "dueOn": "Data",
+      "dueOnRequired": "Escolha uma data.",
+      "recurrence": "Repetir",
+      "person": "Pessoa (opcional)"
+    },
+    "delete": {
+      "title": "Excluir lembrete?",
+      "message": "O lembrete \"{{title}}\" será excluído."
+    }
+  },
+  "notifications": {
+    "title": "Notificações",
+    "unreadLabel_one": "Notificações, {{count}} não lida",
+    "unreadLabel_many": "Notificações, {{count}} não lidas",
+    "unreadLabel_other": "Notificações, {{count}} não lidas",
+    "markAllRead": "Marcar todas como lidas",
+    "markReadNamed": "Marcar \"{{name}}\" como lida",
+    "empty": "Nenhuma notificação",
+    "messages": {
+      "date_birthday": "Aniversário de {{name}}",
+      "date_anniversary": "Data comemorativa de {{name}}",
+      "date_memorial": "Data em memória de {{name}}",
+      "date_custom": "{{label}} · {{name}}",
+      "reminder": "{{title}}",
+      "keep_in_touch": "Hora de falar com {{name}}"
+    },
+    "keepInTouchEvery_one": "A cada {{count}} dia",
+    "keepInTouchEvery_many": "A cada {{count}} dias",
+    "keepInTouchEvery_other": "A cada {{count}} dias"
+  },
+  "personSection": {
+    "title": "Datas importantes",
+    "add": "Adicionar data",
+    "empty": "Nenhuma data importante ainda",
+    "editNamed": "Editar {{name}}",
+    "deleteNamed": "Excluir {{name}}",
+    "delete": {
+      "title": "Excluir data?",
+      "message": "A data \"{{name}}\" será excluída."
+    }
+  },
+  "form": {
+    "createTitle": "Nova data importante",
+    "editTitle": "Editar data importante",
+    "kind": "Tipo",
+    "label": "Nome da data",
+    "labelRequired": "Informe um nome para esta data.",
+    "month": "Mês",
+    "day": "Dia",
+    "dayInvalid": "Esse dia não existe nesse mês.",
+    "year": "Ano (opcional)",
+    "yearInvalid": "Informe um ano válido; uma data que não se repete precisa dele.",
+    "recurring": "Repete todo ano",
+    "remindDaysBefore": "Lembrar quantos dias antes",
+    "remindHelp": "Deixe vazio para não lembrar; 0 lembra no próprio dia.",
+    "remindInvalid": "Informe um número de 0 a 365.",
+    "notes": "Observações"
+  },
+  "errors": {
+    "BIRTHDAY_EXISTS": "Esta pessoa já tem um aniversário."
+  }
+}

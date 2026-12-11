@@ -1,0 +1,38 @@
+{
+  "title": "Today",
+  "greeting": "Hello, {{name}}",
+  "subtitle": "What needs your attention",
+  "addPerson": "Add person",
+  "addJournal": "New journal entry",
+  "firstSteps": {
+    "title": "Welcome! Let's add your first person",
+    "description": "Add someone by hand, or bring in the contacts you already have.",
+    "import": "Import contacts"
+  },
+  "dates": {
+    "title": "Coming up",
+    "empty": "No important dates in the next 14 days",
+    "more": "Calendar"
+  },
+  "reminders": {
+    "title": "Reminders",
+    "empty": "Nothing to remember this week",
+    "more": "All reminders",
+    "overdue": "Overdue",
+    "markDone": "Mark \"{{title}}\" as done"
+  },
+  "keepInTouch": {
+    "title": "Get back in touch",
+    "empty": "You are up to date with everyone",
+    "more": "People",
+    "dueToday": "Due today",
+    "overdueDays_one": "{{count}} day overdue",
+    "overdueDays_other": "{{count}} days overdue",
+    "markContacted": "Mark {{name}} as contacted today"
+  },
+  "journal": {
+    "title": "Recent journal",
+    "empty": "No journal entries yet",
+    "more": "Journal"
+  }
+}

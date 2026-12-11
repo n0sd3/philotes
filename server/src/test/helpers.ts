@@ -1,0 +1,112 @@
+// Test harness for server modules. Usage in a test file:
+//
+//   const ctx = useTestApp();
+//   it("lists groups", async () => {
+//     const owner = await ctx.signUpOwner();
+//     const res = await owner.inject({ method: "GET", url: "/api/v1/groups" });
+//     expect(res.statusCode).toBe(200);
+//   });
+//
+// Each test file gets its own freshly migrated database (files run in parallel);
+// every test starts with empty tables (system relationship types re-seeded) and a new app.
+import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from "fastify";
+import { randomBytes } from "node:crypto";
+import pg from "pg";
+import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
+import { buildApp } from "../app.js";
+import { createDb, type Db, runMigrations } from "../db/client.js";
+import { seed } from "../db/seed.js";
+import { useCheapPasswordCostForTests } from "../modules/auth/password.js";
+
+useCheapPasswordCostForTests();
+
+export const OWNER = { displayName: "Test Owner", email: "owner@example.test", password: "correct horse battery" };
+
+/** Headers every state-changing request from the web app carries. */
+export const API_HEADERS = { "x-philotes-request": "1" };
+
+export type Inject = (options: InjectOptions) => Promise<LightMyRequestResponse>;
+
+export type TestContext = {
+  readonly app: FastifyInstance;
+  readonly db: Db;
+  readonly pool: pg.Pool;
+  /** Creates the owner through POST /setup and returns an inject bound to its session cookie and the API header. */
+  signUpOwner(): Promise<{ inject: Inject; cookie: string }>;
+};
+
+function testDatabaseUrl(): string {
+  const url = process.env.TEST_DATABASE_URL;
+  if (!url) throw new Error("TEST_DATABASE_URL is not set; run tests through tools/check.sh test-server");
+  return url;
+}
+
+async function admin<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: testDatabaseUrl() });
+  await client.connect();
+  try {
+    return await run(client);
+  } finally {
+    await client.end();
+  }
+}
+
+export function useTestApp(): TestContext {
+  const name = `philotes_t_${randomBytes(6).toString("hex")}`;
+  let resources: { pool: pg.Pool; db: Db } | undefined;
+  let app: FastifyInstance | undefined;
+
+  beforeAll(async () => {
+    await admin((c) => c.query(`create database ${name}`));
+    const url = new URL(testDatabaseUrl());
+    url.pathname = `/${name}`;
+    resources = createDb(url.toString(), 3);
+    await runMigrations(resources.db);
+  });
+
+  beforeEach(async () => {
+    const { pool, db } = resources!;
+    const { rows } = await pool.query<{ t: string }>("select tablename as t from pg_tables where schemaname = 'public'");
+    await pool.query(`truncate ${rows.map((r) => `"${r.t}"`).join(", ")} restart identity cascade`);
+    await seed(db);
+    app = await buildApp({ db });
+  });
+
+  afterEach(async () => {
+    await app?.close();
+  });
+
+  afterAll(async () => {
+    await resources?.pool.end();
+    await admin((c) => c.query(`drop database if exists ${name} with (force)`));
+  });
+
+  return {
+    get app() {
+      if (!app) throw new Error("app is only available inside a test");
+      return app;
+    },
+    get db() {
+      return resources!.db;
+    },
+    get pool() {
+      return resources!.pool;
+    },
+    async signUpOwner() {
+      const res = await this.app.inject({ method: "POST", url: "/api/v1/setup", headers: API_HEADERS, payload: OWNER });
+      if (res.statusCode !== 201) throw new Error(`setup failed: ${res.statusCode} ${res.body}`);
+      return { cookie: sessionCookie(res), inject: authedInject(this.app, sessionCookie(res)) };
+    },
+  };
+}
+
+/** `name=value` of the session cookie set by a response. */
+export function sessionCookie(res: LightMyRequestResponse): string {
+  const cookie = res.cookies.find((c) => c.name === "philotes_session");
+  if (!cookie) throw new Error("response did not set the session cookie");
+  return `${cookie.name}=${cookie.value}`;
+}
+
+export function authedInject(app: FastifyInstance, cookie: string): Inject {
+  return (options) => app.inject({ ...options, headers: { ...API_HEADERS, cookie, ...options.headers } });
+}

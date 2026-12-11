@@ -1,0 +1,92 @@
+{
+  "title": "Importar e exportar",
+  "import": {
+    "title": "Importar",
+    "description": "Traga contatos de um arquivo vCard (.vcf, versões 3.0 e 4.0) ou restaure um backup do Philotes (.json). Você vê o que será criado antes de qualquer coisa ser salva.",
+    "choose": "Escolher arquivo",
+    "chooseAnother": "Escolher outro arquivo",
+    "fileInput": "Arquivo para importar (.vcf ou .json)",
+    "analysing": "Lendo {{name}}...",
+    "tooBig": "Este arquivo tem mais de 20 MB, o máximo que pode ser importado de uma vez.",
+    "unreadable": "Não foi possível ler o arquivo.",
+    "cancel": "Cancelar"
+  },
+  "preview": {
+    "title": "O que será criado a partir de {{name}}",
+    "counts": {
+      "people_one": "{{count}} pessoa",
+      "people_other": "{{count}} pessoas",
+      "groups_one": "{{count}} grupo novo",
+      "groups_other": "{{count}} grupos novos",
+      "importantDates_one": "{{count}} data importante",
+      "importantDates_other": "{{count}} datas importantes",
+      "relationships_one": "{{count}} relacionamento",
+      "relationships_other": "{{count}} relacionamentos",
+      "reminders_one": "{{count}} lembrete",
+      "reminders_other": "{{count}} lembretes",
+      "journalEntries_one": "{{count}} anotação do diário",
+      "journalEntries_other": "{{count}} anotações do diário"
+    },
+    "people": "Pessoas no arquivo",
+    "peopleShown": "Mostrando as primeiras {{shown}} de {{total}}.",
+    "groupsToCreate": "Grupos novos: {{names}}",
+    "duplicateOf": "Parece {{name}}, já cadastrado",
+    "unnamed": "(sem nome)",
+    "nothing": "Não há nada para importar neste arquivo.",
+    "skipDuplicates": "Pular pessoas que parecem já cadastradas ({{count}})",
+    "skipDuplicatesHelp": "Mesmo e-mail, mesmo telefone ou mesmo nome. Quem for pulado não é alterado, e os registros ligados a essas pessoas também são pulados.",
+    "confirm_one": "Importar {{count}} pessoa",
+    "confirm_other": "Importar {{count}} pessoas",
+    "confirmEmpty": "Importar"
+  },
+  "warnings": {
+    "photos_skipped_one": "{{count}} foto foi pulada; fotos não são importadas.",
+    "photos_skipped_other": "{{count}} fotos foram puladas; fotos não são importadas.",
+    "properties_ignored_one": "{{count}} linha não foi reconhecida e foi ignorada.",
+    "properties_ignored_other": "{{count}} linhas não foram reconhecidas e foram ignoradas.",
+    "dates_ignored_one": "{{count}} data não era válida e foi ignorada.",
+    "dates_ignored_other": "{{count}} datas não eram válidas e foram ignoradas.",
+    "references_dropped_one": "{{count}} relacionamento, lembrete ou anotação ficou de fora porque aponta para alguém que não será importado.",
+    "references_dropped_other": "{{count}} relacionamentos, lembretes ou anotações ficaram de fora porque apontam para alguém que não será importado."
+  },
+  "rejected": {
+    "title_one": "{{count}} item do arquivo não pode ser importado e será pulado:",
+    "title_other": "{{count}} itens do arquivo não podem ser importados e serão pulados:",
+    "item": "Item {{position}}: {{reason}}",
+    "itemWithField": "Item {{position}}: {{reason}} ({{field}})",
+    "reasons": {
+      "malformed": "o item está incompleto",
+      "unsupported_version": "versão de vCard não suportada",
+      "no_name": "sem nome",
+      "invalid": "um campo tem valor inválido"
+    }
+  },
+  "result": {
+    "title": "Importação concluída",
+    "created": "Criado: {{summary}}.",
+    "nothingCreated": "Nada novo foi criado.",
+    "skippedDuplicates_one": "{{count}} pessoa foi pulada porque parecia já cadastrada.",
+    "skippedDuplicates_other": "{{count}} pessoas foram puladas porque pareciam já cadastradas.",
+    "rejected_one": "{{count}} item do arquivo foi pulado.",
+    "rejected_other": "{{count}} itens do arquivo foram pulados.",
+    "another": "Importar outro arquivo",
+    "viewPeople": "Ver pessoas"
+  },
+  "export": {
+    "title": "Exportar",
+    "vcard": {
+      "title": "Contatos (vCard)",
+      "description": "Um arquivo .vcf com todas as pessoas que não estão na lixeira: nomes, telefones, e-mails, endereços, aniversários, grupos e anotações. Serve para levar os contatos a outra agenda ou celular. Relacionamentos, lembretes e diário não vão neste arquivo.",
+      "button": "Baixar vCard"
+    },
+    "json": {
+      "title": "Backup completo (JSON)",
+      "description": "O backup completo do seu conteúdo: pessoas com todos os detalhes, grupos, tipos de relacionamento e relacionamentos, datas importantes, lembretes e diário. Sem a lixeira e sem dados de conta, sessões ou notificações. É este o arquivo para guardar em segurança e para importar quando precisar restaurar tudo.",
+      "button": "Baixar backup"
+    }
+  },
+  "errors": {
+    "TRANSFER_INVALID_FILE": "Este arquivo não é um vCard nem um backup do Philotes.",
+    "PAYLOAD_TOO_LARGE": "Este arquivo é grande demais para importar."
+  }
+}

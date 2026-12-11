@@ -1,0 +1,57 @@
+{
+  "title": "Diário",
+  "new": "Nova anotação",
+  "editNamed": "Editar {{name}}",
+  "deleteNamed": "Excluir {{name}}",
+  "loadMore": "Carregar mais",
+  "kinds": {
+    "note": "Nota",
+    "call": "Ligação",
+    "meeting": "Encontro",
+    "message": "Mensagem",
+    "other": "Outro"
+  },
+  "filters": {
+    "search": "Buscar",
+    "kind": "Tipo",
+    "anyKind": "Qualquer tipo",
+    "person": "Pessoa",
+    "from": "De",
+    "to": "Até"
+  },
+  "empty": {
+    "title": "Nenhuma anotação ainda",
+    "description": "Registre ligações, encontros e tudo o que vale lembrar sobre as pessoas da sua vida.",
+    "filteredTitle": "Nenhuma anotação encontrada",
+    "filteredDescription": "Tente mudar ou limpar os filtros."
+  },
+  "form": {
+    "createTitle": "Nova anotação",
+    "editTitle": "Editar anotação",
+    "date": "Data",
+    "dateRequired": "Informe uma data válida.",
+    "kind": "Tipo",
+    "title": "Título",
+    "contentRequired": "Informe um título ou algum texto.",
+    "body": "Texto",
+    "people": "Pessoas",
+    "addPerson": "Adicionar pessoa",
+    "thisPerson": "Esta pessoa",
+    "removePerson": "Remover {{name}}"
+  },
+  "delete": {
+    "title": "Excluir anotação?",
+    "message": "A anotação irá para a lixeira."
+  },
+  "personSection": {
+    "title": "Diário",
+    "empty": "Nenhuma anotação com esta pessoa ainda.",
+    "viewAll_one": "Ver todas ({{count}} anotação)",
+    "viewAll_many": "Ver todas ({{count}} anotações)",
+    "viewAll_other": "Ver todas ({{count}} anotações)"
+  },
+  "errors": {
+    "JOURNAL_DATE_IN_FUTURE": "A data não pode estar no futuro.",
+    "NOT_FOUND": "A anotação ou uma das pessoas não existe mais."
+  }
+}

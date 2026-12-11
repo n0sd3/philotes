@@ -1,0 +1,18 @@
+{
+  "title": "Busca",
+  "placeholder": "Buscar pessoas, grupos e diário",
+  "resultsFor": "Resultados para \"{{q}}\"",
+  "categories": {
+    "people": "Pessoas",
+    "groups": "Grupos",
+    "journal": "Diário"
+  },
+  "tooShort": {
+    "title": "Digite pelo menos 2 caracteres",
+    "description": "Busque pessoas, grupos e anotações do diário no campo no topo."
+  },
+  "empty": {
+    "title": "Nada encontrado para \"{{q}}\"",
+    "description": "Confira a grafia ou tente uma palavra mais curta."
+  }
+}

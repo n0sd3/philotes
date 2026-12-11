@@ -1,0 +1,99 @@
+{
+  "title": "Pessoas",
+  "new": "Adicionar pessoa",
+  "favorite": "Favorita",
+  "lastContact": "Último contato: {{date}}",
+  "neverContacted": "Nenhum contato registrado ainda",
+  "list": {
+    "search": "Buscar pessoas",
+    "group": "Grupo",
+    "allGroups": "Todos os grupos",
+    "favoritesOnly": "Só favoritas",
+    "sort": "Ordenar por",
+    "sorts": {
+      "name": "Nome",
+      "recent": "Adicionadas recentemente",
+      "lastContact": "Último contato"
+    },
+    "loadMore": "Carregar mais"
+  },
+  "empty": {
+    "title": "Nenhuma pessoa ainda",
+    "description": "Adicione as pessoas que importam para você: família, amigos, colegas..."
+  },
+  "noResults": {
+    "title": "Nada encontrado",
+    "description": "Tente outra busca ou limpe os filtros."
+  },
+  "kinds": {
+    "phone": "Telefone",
+    "email": "E-mail",
+    "address": "Endereço",
+    "url": "Site",
+    "social": "Rede social"
+  },
+  "person": {
+    "title": "Pessoa",
+    "edit": "Editar",
+    "trash": "Mover para a lixeira",
+    "addFavorite": "Marcar como favorita",
+    "removeFavorite": "Desmarcar favorita",
+    "keepInTouch_one": "Manter contato todo dia",
+    "keepInTouch_many": "Manter contato a cada {{count}} dias",
+    "keepInTouch_other": "Manter contato a cada {{count}} dias",
+    "noKeepInTouch": "Sem meta de contato",
+    "markContacted": "Marcar contato hoje",
+    "contact": "Contatos",
+    "noContact": "Nenhum contato ainda.",
+    "primary": "Principal",
+    "fields": "Outros dados",
+    "groups": "Grupos",
+    "howWeMet": "Como nos conhecemos",
+    "notes": "Anotações"
+  },
+  "notFound": {
+    "title": "Pessoa não encontrada",
+    "description": "Esta pessoa não existe ou está na lixeira.",
+    "back": "Voltar para pessoas"
+  },
+  "trashDialog": {
+    "title": "Mover para a lixeira?",
+    "message": "{{name}} irá para a lixeira, de onde pode ser restaurada por 30 dias."
+  },
+  "form": {
+    "createTitle": "Nova pessoa",
+    "editTitle": "Editar pessoa",
+    "firstName": "Nome",
+    "lastName": "Sobrenome",
+    "nickname": "Apelido",
+    "displayName": "Nome de exibição",
+    "displayNameHelp": "Deixe em branco para usar nome e sobrenome.",
+    "nameRequired": "Informe nome, sobrenome ou apelido.",
+    "pronouns": "Pronomes",
+    "contactPoints": "Contatos",
+    "addContactPoint": "Adicionar contato",
+    "kind": "Tipo",
+    "label": "Rótulo",
+    "value": "Valor",
+    "valueRequired": "Informe o valor.",
+    "primary": "Principal",
+    "onePrimary": "Só um principal por tipo.",
+    "removeContactPoint": "Remover contato",
+    "fields": "Campos personalizados",
+    "addField": "Adicionar campo",
+    "fieldLabel": "Campo",
+    "fieldValue": "Valor",
+    "fieldRequired": "Preencha o campo e o valor.",
+    "removeField": "Remover campo",
+    "groups": "Grupos",
+    "noGroups": "Nenhum grupo",
+    "keepInTouchDays": "Manter contato a cada (dias)",
+    "keepInTouchHelp": "Deixe em branco para não ter meta.",
+    "keepInTouchInvalid": "Informe um número inteiro de dias de 1 a 3650, ou deixe em branco.",
+    "howWeMet": "Como nos conhecemos",
+    "notes": "Anotações"
+  },
+  "picker": {
+    "noOptions": "Nenhuma pessoa encontrada"
+  }
+}

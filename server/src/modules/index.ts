@@ -1,0 +1,29 @@
+import type { FastifyInstance } from "fastify";
+import auth from "./auth/routes.js";
+import dates from "./dates/routes.js";
+import groups from "./groups/routes.js";
+import journal from "./journal/routes.js";
+import merge from "./merge/routes.js";
+import people from "./people/routes.js";
+import relationships from "./relationships/routes.js";
+import search from "./search/routes.js";
+import settings from "./settings/routes.js";
+import today from "./today/routes.js";
+import transfer from "./transfer/routes.js";
+import trash from "./trash/routes.js";
+
+/** Every v0.1 module, mounted under /api/v1. Each module declares its own paths (`/groups`, `/people/:id`...). */
+export async function registerModules(app: FastifyInstance): Promise<void> {
+  await app.register(auth);
+  await app.register(settings);
+  await app.register(people);
+  await app.register(groups);
+  await app.register(relationships);
+  await app.register(dates);
+  await app.register(journal);
+  await app.register(today);
+  await app.register(search);
+  await app.register(trash);
+  await app.register(transfer);
+  await app.register(merge);
+}

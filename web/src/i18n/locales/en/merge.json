@@ -1,0 +1,46 @@
+{
+  "title": "Duplicates",
+  "manual": "Merge two people",
+  "listLabel": "Suggested duplicates",
+  "loadMore": "Show more",
+  "merge": "Merge",
+  "mergeNamed": "Merge {{a}} and {{b}}",
+  "reasons": {
+    "email": "Same e-mail",
+    "phone": "Same phone number",
+    "name": "Similar names"
+  },
+  "empty": {
+    "title": "No duplicates found",
+    "description": "When two people look alike (same e-mail, same phone or a very similar name) they show up here. You can also merge two people yourself."
+  },
+  "manualDialog": {
+    "title": "Merge two people",
+    "first": "First person",
+    "second": "Second person",
+    "next": "Next"
+  },
+  "dialog": {
+    "title": "Merge people",
+    "submit": "Merge",
+    "keepWho": "Who stays",
+    "keepNamed": "Keep {{name}}",
+    "fields": "Choose the value to keep",
+    "empty": "(empty)",
+    "summary": "{{other}} will be merged into {{winner}}: contact details, custom fields, groups, relationships, important dates, reminders and journal entries move to {{winner}}, and the notes of both are kept.",
+    "warning": "{{other}} goes to the trash and cannot be restored.",
+    "daysValue": "every {{count}} days"
+  },
+  "fieldNames": {
+    "firstName": "First name",
+    "lastName": "Last name",
+    "nickname": "Nickname",
+    "displayName": "Display name",
+    "pronouns": "Pronouns",
+    "howWeMet": "How we met",
+    "keepInTouchDays": "Keep in touch"
+  },
+  "errors": {
+    "NOT_FOUND": "One of the people no longer exists or is in the trash."
+  }
+}

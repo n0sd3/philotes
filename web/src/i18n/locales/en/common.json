@@ -1,0 +1,26 @@
+{
+  "loading": "Loading",
+  "retry": "Try again",
+  "cancel": "Cancel",
+  "confirm": "Confirm",
+  "save": "Save",
+  "delete": "Delete",
+  "comingSoon": "Coming soon",
+  "notFound": "Page not found",
+  "account": "Account",
+  "nav": {
+    "label": "Main navigation",
+    "open": "Open menu"
+  },
+  "errors": {
+    "generic": "Something went wrong. Please try again.",
+    "NETWORK_ERROR": "Cannot reach the server.",
+    "INTERNAL_ERROR": "Server error. Please try again shortly.",
+    "VALIDATION_ERROR": "Please check the information entered.",
+    "NOT_FOUND": "Not found.",
+    "UNAUTHENTICATED": "Your session ended. Please sign in again.",
+    "CSRF_HEADER_MISSING": "The server refused the request.",
+    "BAD_REQUEST": "The server could not read the request.",
+    "PAYLOAD_TOO_LARGE": "This is too large to send."
+  }
+}

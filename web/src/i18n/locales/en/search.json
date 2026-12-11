@@ -1,0 +1,18 @@
+{
+  "title": "Search",
+  "placeholder": "Search people, groups and journal",
+  "resultsFor": "Results for \"{{q}}\"",
+  "categories": {
+    "people": "People",
+    "groups": "Groups",
+    "journal": "Journal"
+  },
+  "tooShort": {
+    "title": "Type at least 2 characters",
+    "description": "Search people, groups and journal entries from the field at the top."
+  },
+  "empty": {
+    "title": "Nothing found for \"{{q}}\"",
+    "description": "Check the spelling or try a shorter word."
+  }
+}

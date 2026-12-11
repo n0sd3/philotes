@@ -1,0 +1,56 @@
+{
+  "title": "Journal",
+  "new": "New entry",
+  "editNamed": "Edit {{name}}",
+  "deleteNamed": "Delete {{name}}",
+  "loadMore": "Load more",
+  "kinds": {
+    "note": "Note",
+    "call": "Call",
+    "meeting": "Meeting",
+    "message": "Message",
+    "other": "Other"
+  },
+  "filters": {
+    "search": "Search",
+    "kind": "Type",
+    "anyKind": "Any type",
+    "person": "Person",
+    "from": "From",
+    "to": "To"
+  },
+  "empty": {
+    "title": "No entries yet",
+    "description": "Write down calls, meetings and anything worth remembering about the people in your life.",
+    "filteredTitle": "No entries found",
+    "filteredDescription": "Try changing or clearing the filters."
+  },
+  "form": {
+    "createTitle": "New entry",
+    "editTitle": "Edit entry",
+    "date": "Date",
+    "dateRequired": "Enter a valid date.",
+    "kind": "Type",
+    "title": "Title",
+    "contentRequired": "Enter a title or some text.",
+    "body": "Text",
+    "people": "People",
+    "addPerson": "Add a person",
+    "thisPerson": "This person",
+    "removePerson": "Remove {{name}}"
+  },
+  "delete": {
+    "title": "Delete entry?",
+    "message": "The entry will be moved to the trash."
+  },
+  "personSection": {
+    "title": "Journal",
+    "empty": "No entries with this person yet.",
+    "viewAll_one": "View all ({{count}} entry)",
+    "viewAll_other": "View all ({{count}} entries)"
+  },
+  "errors": {
+    "JOURNAL_DATE_IN_FUTURE": "The date cannot be in the future.",
+    "NOT_FOUND": "The entry or one of the people no longer exists."
+  }
+}

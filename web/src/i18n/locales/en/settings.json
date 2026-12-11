@@ -1,0 +1,45 @@
+{
+  "title": "Settings",
+  "saved": "Settings saved.",
+  "profile": {
+    "title": "Profile and preferences"
+  },
+  "fields": {
+    "displayName": "Name",
+    "email": "E-mail",
+    "locale": "Language",
+    "timezone": "Time zone",
+    "theme": "Theme"
+  },
+  "validation": {
+    "displayName": "Enter your name.",
+    "email": "Enter a valid e-mail."
+  },
+  "locales": {
+    "pt-BR": "Português (Brasil)",
+    "en": "English"
+  },
+  "themes": {
+    "system": "Same as system",
+    "light": "Light",
+    "dark": "Dark"
+  },
+  "password": {
+    "title": "Password",
+    "current": "Current password",
+    "new": "New password",
+    "submit": "Change password",
+    "changed": "Password changed. Other sessions were signed out."
+  },
+  "sessions": {
+    "title": "Sessions",
+    "empty": "No sessions.",
+    "unknownDevice": "Unknown device",
+    "lastSeen": "Last seen: {{date}}",
+    "current": "This session",
+    "revoke": "Sign out"
+  },
+  "errors": {
+    "WRONG_PASSWORD": "The current password is wrong."
+  }
+}

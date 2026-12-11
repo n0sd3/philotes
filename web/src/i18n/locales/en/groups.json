@@ -1,0 +1,39 @@
+{
+  "title": "Groups",
+  "new": "New group",
+  "editNamed": "Edit {{name}}",
+  "deleteNamed": "Delete {{name}}",
+  "memberCount_one": "{{count}} person",
+  "memberCount_other": "{{count}} people",
+  "empty": {
+    "title": "No groups yet",
+    "description": "Groups bring people together: family, college friends, work..."
+  },
+  "form": {
+    "createTitle": "New group",
+    "editTitle": "Edit group",
+    "name": "Name",
+    "nameRequired": "Enter the group name.",
+    "color": "Colour",
+    "noColor": "No colour",
+    "description": "Description",
+    "descriptionTooLong": "Description is too long (at most 1000 characters).",
+    "colorNames": {
+      "red": "Red",
+      "orange": "Orange",
+      "yellow": "Yellow",
+      "green": "Green",
+      "teal": "Teal",
+      "blue": "Blue",
+      "purple": "Purple",
+      "brown": "Brown"
+    }
+  },
+  "delete": {
+    "title": "Delete group?",
+    "message": "The group \"{{name}}\" will be deleted. Its people are kept."
+  },
+  "errors": {
+    "GROUP_NAME_TAKEN": "A group with this name already exists."
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "loading": "Carregando",
+  "retry": "Tentar de novo",
+  "cancel": "Cancelar",
+  "confirm": "Confirmar",
+  "save": "Salvar",
+  "delete": "Excluir",
+  "comingSoon": "Em breve",
+  "notFound": "Página não encontrada",
+  "account": "Conta",
+  "nav": {
+    "label": "Navegação principal",
+    "open": "Abrir menu"
+  },
+  "errors": {
+    "generic": "Algo deu errado. Tente de novo.",
+    "NETWORK_ERROR": "Sem conexão com o servidor.",
+    "INTERNAL_ERROR": "Erro no servidor. Tente de novo em instantes.",
+    "VALIDATION_ERROR": "Confira os dados informados.",
+    "NOT_FOUND": "Não encontrado.",
+    "UNAUTHENTICATED": "Sua sessão terminou. Entre de novo.",
+    "CSRF_HEADER_MISSING": "Pedido recusado pelo servidor.",
+    "BAD_REQUEST": "O servidor não entendeu o pedido.",
+    "PAYLOAD_TOO_LARGE": "Isto é grande demais para enviar."
+  }
+}

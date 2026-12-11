@@ -1,0 +1,83 @@
+import cookie from "@fastify/cookie";
+import Fastify, { type FastifyInstance } from "fastify";
+import type { Db } from "./db/client.js";
+import { requireOwner } from "./lib/auth.js";
+import { requireRequestHeader } from "./lib/csrf.js";
+import { errorHandler } from "./lib/error-handler.js";
+import { errorBody } from "./lib/errors.js";
+import { serveWebApp } from "./lib/static.js";
+import { registerModules } from "./modules/index.js";
+
+declare module "fastify" {
+  interface FastifyInstance {
+    db: Db;
+  }
+  interface FastifyRequest {
+    /** Id of the owner's current session; set by `requireOwner`. */
+    sessionId: string;
+  }
+  interface FastifyContextConfig {
+    /** Route reachable without a session (only setup, login and health). */
+    public?: boolean;
+  }
+}
+
+export type AppOptions = {
+  db: Db;
+  /** Directory of the built web app; omitted in tests. */
+  webDist?: string;
+  /** Behind one reverse proxy: trust exactly one hop, so clients cannot forge their IP (rate limit). */
+  trustProxy?: boolean;
+  logLevel?: string;
+};
+
+const SECURITY_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "x-frame-options": "DENY",
+  "content-security-policy":
+    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+};
+
+export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
+  const app = Fastify({
+    // Trust only the hop that connects to us (the proxy); the hop count form is missing from the types.
+    trustProxy: options.trustProxy ? (_address: string, hop: number) => hop < 1 : false,
+    logger: options.logLevel
+      ? {
+          level: options.logLevel,
+          // No query strings in logs: they can carry search terms (personal data).
+          serializers: { req: (req) => ({ method: req.method, url: req.url.split("?")[0], reqId: req.id }) },
+        }
+      : false,
+  });
+
+  app.decorate("db", options.db);
+  app.decorateRequest("sessionId", "");
+  await app.register(cookie);
+  app.setErrorHandler(errorHandler);
+  app.addHook("onSend", async (request, reply) => {
+    reply.headers(SECURITY_HEADERS);
+    // API answers (exports included) carry personal data: no browser or proxy may store them.
+    if (!request.is404) reply.header("cache-control", "no-store");
+  });
+  app.addHook("onRequest", requireRequestHeader);
+  // Every registered route is an API route (the web app is served by the not-found handler), so the gates
+  // look at the route that MATCHED, never at the raw URL: the router decodes paths ("/%61pi/v1/people"
+  // reaches "/api/v1/people"), and a test on the text of the URL would let such a request in.
+  app.addHook("onRequest", async (request, reply) => {
+    if (!request.is404 && !request.routeOptions.config?.public) await requireOwner(request, reply);
+  });
+
+  app.get("/api/v1/health", { config: { public: true } }, async () => ({ status: "ok" }));
+  await app.register(registerModules, { prefix: "/api/v1" });
+
+  app.setNotFoundHandler((request, reply) => {
+    if (options.webDist && request.method === "GET" && !request.url.startsWith("/api/")) {
+      return serveWebApp(reply, options.webDist, request.url);
+    }
+    return reply.status(404).send(errorBody("NOT_FOUND", "Route not found"));
+  });
+
+  return app;
+}

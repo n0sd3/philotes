@@ -1,0 +1,48 @@
+# Philotes: the application plus PostgreSQL. Settings come from .env (see .env.example).
+services:
+  app:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: philotes:local
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # The server only reads its own files and talks to PostgreSQL: it writes nothing to disk
+    # (no uploads, no logs to files, data lives in the database). So the filesystem is read-only;
+    # /tmp is a small tmpfs for anything Node or a library may need to drop there.
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://philotes@db:5432/philotes
+      # Read by the database driver; kept out of the URL so any character works.
+      PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-3000}:3000"
+
+  db:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: philotes
+      POSTGRES_DB: philotes
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "philotes", "-d", "philotes"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  db-data:

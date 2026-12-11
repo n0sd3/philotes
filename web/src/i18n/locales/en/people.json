@@ -1,0 +1,98 @@
+{
+  "title": "People",
+  "new": "Add person",
+  "favorite": "Favourite",
+  "lastContact": "Last contact: {{date}}",
+  "neverContacted": "No contact recorded yet",
+  "list": {
+    "search": "Search people",
+    "group": "Group",
+    "allGroups": "All groups",
+    "favoritesOnly": "Favourites only",
+    "sort": "Sort by",
+    "sorts": {
+      "name": "Name",
+      "recent": "Recently added",
+      "lastContact": "Last contact"
+    },
+    "loadMore": "Load more"
+  },
+  "empty": {
+    "title": "No people yet",
+    "description": "Add the people who matter to you: family, friends, colleagues..."
+  },
+  "noResults": {
+    "title": "Nothing found",
+    "description": "Try another search or clear the filters."
+  },
+  "kinds": {
+    "phone": "Phone",
+    "email": "E-mail",
+    "address": "Address",
+    "url": "Website",
+    "social": "Social network"
+  },
+  "person": {
+    "title": "Person",
+    "edit": "Edit",
+    "trash": "Move to trash",
+    "addFavorite": "Add to favourites",
+    "removeFavorite": "Remove from favourites",
+    "keepInTouch_one": "Keep in touch every day",
+    "keepInTouch_other": "Keep in touch every {{count}} days",
+    "noKeepInTouch": "No keep-in-touch goal",
+    "markContacted": "Mark as contacted today",
+    "contact": "Contact details",
+    "noContact": "No contact details yet.",
+    "primary": "Primary",
+    "fields": "Other details",
+    "groups": "Groups",
+    "howWeMet": "How we met",
+    "notes": "Notes"
+  },
+  "notFound": {
+    "title": "Person not found",
+    "description": "This person does not exist or is in the trash.",
+    "back": "Back to people"
+  },
+  "trashDialog": {
+    "title": "Move to trash?",
+    "message": "{{name}} will be moved to the trash, where you can restore them for 30 days."
+  },
+  "form": {
+    "createTitle": "New person",
+    "editTitle": "Edit person",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "nickname": "Nickname",
+    "displayName": "Display name",
+    "displayNameHelp": "Leave blank to use the first and last name.",
+    "nameRequired": "Enter a first name, last name or nickname.",
+    "pronouns": "Pronouns",
+    "contactPoints": "Contact details",
+    "addContactPoint": "Add contact detail",
+    "kind": "Type",
+    "label": "Label",
+    "value": "Value",
+    "valueRequired": "Enter a value.",
+    "primary": "Primary",
+    "onePrimary": "Only one primary per type.",
+    "removeContactPoint": "Remove contact detail",
+    "fields": "Custom fields",
+    "addField": "Add field",
+    "fieldLabel": "Field",
+    "fieldValue": "Value",
+    "fieldRequired": "Fill in both the field and its value.",
+    "removeField": "Remove field",
+    "groups": "Groups",
+    "noGroups": "No groups",
+    "keepInTouchDays": "Keep in touch every (days)",
+    "keepInTouchHelp": "Leave blank for no goal.",
+    "keepInTouchInvalid": "Enter a whole number of days from 1 to 3650, or leave blank.",
+    "howWeMet": "How we met",
+    "notes": "Notes"
+  },
+  "picker": {
+    "noOptions": "No people found"
+  }
+}

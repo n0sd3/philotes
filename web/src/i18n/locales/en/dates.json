@@ -1,0 +1,119 @@
+{
+  "title": "Dates",
+  "kinds": {
+    "birthday": "Birthday",
+    "anniversary": "Anniversary",
+    "memorial": "Memorial",
+    "custom": "Other date"
+  },
+  "years": {
+    "birthday_one": "Turns {{count}}",
+    "birthday_other": "Turns {{count}}",
+    "other_one": "{{count}} year",
+    "other_other": "{{count}} years"
+  },
+  "when": {
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "inDays_one": "In {{count}} day",
+    "inDays_other": "In {{count}} days"
+  },
+  "calendar": {
+    "title": "Calendar",
+    "previous": "Previous month",
+    "next": "Next month",
+    "today": "Today",
+    "empty": "Nothing on the calendar this month",
+    "done": "done"
+  },
+  "reminders": {
+    "title": "Reminders",
+    "new": "New reminder",
+    "tabs": {
+      "label": "Reminder status",
+      "open": "Open",
+      "done": "Done"
+    },
+    "overdue": "Overdue",
+    "due": "Due {{date}}",
+    "markDone": "Mark \"{{title}}\" as done",
+    "reopen": "Reopen \"{{title}}\"",
+    "editNamed": "Edit \"{{title}}\"",
+    "deleteNamed": "Delete \"{{title}}\"",
+    "recurrence": {
+      "none": "Does not repeat",
+      "weekly": "Every week",
+      "monthly": "Every month",
+      "yearly": "Every year"
+    },
+    "empty": {
+      "open": "No open reminders",
+      "openDescription": "Reminders help you remember calls, visits and favours.",
+      "done": "No finished reminders yet"
+    },
+    "form": {
+      "createTitle": "New reminder",
+      "editTitle": "Edit reminder",
+      "title": "Title",
+      "titleRequired": "Enter what to remember.",
+      "notes": "Notes",
+      "dueOn": "Date",
+      "dueOnRequired": "Choose a date.",
+      "recurrence": "Repeat",
+      "person": "Person (optional)"
+    },
+    "delete": {
+      "title": "Delete reminder?",
+      "message": "The reminder \"{{title}}\" will be deleted."
+    }
+  },
+  "notifications": {
+    "title": "Notifications",
+    "unreadLabel_one": "Notifications, {{count}} unread",
+    "unreadLabel_other": "Notifications, {{count}} unread",
+    "markAllRead": "Mark all as read",
+    "markReadNamed": "Mark \"{{name}}\" as read",
+    "empty": "No notifications",
+    "messages": {
+      "date_birthday": "Birthday of {{name}}",
+      "date_anniversary": "Anniversary of {{name}}",
+      "date_memorial": "Memorial of {{name}}",
+      "date_custom": "{{label}} · {{name}}",
+      "reminder": "{{title}}",
+      "keep_in_touch": "Time to get in touch with {{name}}"
+    },
+    "keepInTouchEvery_one": "Every {{count}} day",
+    "keepInTouchEvery_other": "Every {{count}} days"
+  },
+  "personSection": {
+    "title": "Important dates",
+    "add": "Add date",
+    "empty": "No important dates yet",
+    "editNamed": "Edit {{name}}",
+    "deleteNamed": "Delete {{name}}",
+    "delete": {
+      "title": "Delete date?",
+      "message": "The date \"{{name}}\" will be deleted."
+    }
+  },
+  "form": {
+    "createTitle": "New important date",
+    "editTitle": "Edit important date",
+    "kind": "Type",
+    "label": "Label",
+    "labelRequired": "Enter a label for this date.",
+    "month": "Month",
+    "day": "Day",
+    "dayInvalid": "This day does not exist in that month.",
+    "year": "Year (optional)",
+    "yearInvalid": "Enter a valid year; a date that does not repeat needs one.",
+    "recurring": "Repeats every year",
+    "remindDaysBefore": "Remind me days before",
+    "remindHelp": "Leave empty for no reminder; 0 reminds on the day.",
+    "remindInvalid": "Enter a number from 0 to 365.",
+    "notes": "Notes"
+  },
+  "errors": {
+    "BIRTHDAY_EXISTS": "This person already has a birthday."
+  }
+}

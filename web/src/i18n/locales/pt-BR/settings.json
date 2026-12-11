@@ -1,0 +1,45 @@
+{
+  "title": "Configurações",
+  "saved": "Configurações salvas.",
+  "profile": {
+    "title": "Perfil e preferências"
+  },
+  "fields": {
+    "displayName": "Nome",
+    "email": "E-mail",
+    "locale": "Idioma",
+    "timezone": "Fuso horário",
+    "theme": "Tema"
+  },
+  "validation": {
+    "displayName": "Informe seu nome.",
+    "email": "Informe um e-mail válido."
+  },
+  "locales": {
+    "pt-BR": "Português (Brasil)",
+    "en": "English"
+  },
+  "themes": {
+    "system": "Igual ao sistema",
+    "light": "Claro",
+    "dark": "Escuro"
+  },
+  "password": {
+    "title": "Senha",
+    "current": "Senha atual",
+    "new": "Nova senha",
+    "submit": "Trocar senha",
+    "changed": "Senha trocada. As outras sessões foram encerradas."
+  },
+  "sessions": {
+    "title": "Sessões",
+    "empty": "Nenhuma sessão.",
+    "unknownDevice": "Dispositivo desconhecido",
+    "lastSeen": "Último acesso: {{date}}",
+    "current": "Esta sessão",
+    "revoke": "Encerrar"
+  },
+  "errors": {
+    "WRONG_PASSWORD": "A senha atual está incorreta."
+  }
+}

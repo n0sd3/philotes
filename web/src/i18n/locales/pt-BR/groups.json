@@ -1,0 +1,40 @@
+{
+  "title": "Grupos",
+  "new": "Novo grupo",
+  "editNamed": "Editar {{name}}",
+  "deleteNamed": "Excluir {{name}}",
+  "memberCount_one": "{{count}} pessoa",
+  "memberCount_many": "{{count}} pessoas",
+  "memberCount_other": "{{count}} pessoas",
+  "empty": {
+    "title": "Nenhum grupo ainda",
+    "description": "Grupos reúnem pessoas: família, amigos da faculdade, trabalho..."
+  },
+  "form": {
+    "createTitle": "Novo grupo",
+    "editTitle": "Editar grupo",
+    "name": "Nome",
+    "nameRequired": "Informe o nome do grupo.",
+    "color": "Cor",
+    "noColor": "Sem cor",
+    "description": "Descrição",
+    "descriptionTooLong": "A descrição é longa demais (no máximo 1000 caracteres).",
+    "colorNames": {
+      "red": "Vermelho",
+      "orange": "Laranja",
+      "yellow": "Amarelo",
+      "green": "Verde",
+      "teal": "Verde-azulado",
+      "blue": "Azul",
+      "purple": "Roxo",
+      "brown": "Marrom"
+    }
+  },
+  "delete": {
+    "title": "Excluir grupo?",
+    "message": "O grupo \"{{name}}\" será excluído. As pessoas dele continuam cadastradas."
+  },
+  "errors": {
+    "GROUP_NAME_TAKEN": "Já existe um grupo com esse nome."
+  }
+}

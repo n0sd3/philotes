@@ -1,0 +1,39 @@
+{
+  "title": "Hoje",
+  "greeting": "Olá, {{name}}",
+  "subtitle": "O que precisa da sua atenção",
+  "addPerson": "Adicionar pessoa",
+  "addJournal": "Nova anotação no diário",
+  "firstSteps": {
+    "title": "Bem-vindo! Vamos adicionar a primeira pessoa",
+    "description": "Adicione alguém à mão ou traga os contatos que você já tem.",
+    "import": "Importar contatos"
+  },
+  "dates": {
+    "title": "Chegando",
+    "empty": "Nenhuma data importante nos próximos 14 dias",
+    "more": "Calendário"
+  },
+  "reminders": {
+    "title": "Lembretes",
+    "empty": "Nada para lembrar nesta semana",
+    "more": "Todos os lembretes",
+    "overdue": "Atrasado",
+    "markDone": "Marcar \"{{title}}\" como feito"
+  },
+  "keepInTouch": {
+    "title": "Retomar contato",
+    "empty": "Você está em dia com todo mundo",
+    "more": "Pessoas",
+    "dueToday": "Para hoje",
+    "overdueDays_one": "{{count}} dia de atraso",
+    "overdueDays_many": "{{count}} dias de atraso",
+    "overdueDays_other": "{{count}} dias de atraso",
+    "markContacted": "Marcar {{name}} como contatado hoje"
+  },
+  "journal": {
+    "title": "Diário recente",
+    "empty": "Nenhuma anotação ainda",
+    "more": "Diário"
+  }
+}
