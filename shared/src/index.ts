@@ -17,4 +17,5 @@ export * from "./conversations.js";
 export * from "./mail.js";
 export * from "./icloud.js";
 export * from "./apple.js";
+export * from "./appleFiles.js";
 export * from "./events.js";

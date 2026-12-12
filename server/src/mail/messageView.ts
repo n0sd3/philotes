@@ -3,8 +3,8 @@
 // `disposition`, `id` (Content-ID) and `dispositionParameters.filename`.
 import type { MailAddress, MailListItem } from "@philotes/shared";
 import type { FetchMessageObject, FetchQueryObject, MessageStructureObject } from "imapflow";
-import { Transform } from "node:stream";
 import { isInlineType, mimeEssence, sanitizeFileName } from "../lib/media.js";
+import { ByteCap as StreamByteCap } from "../lib/stream.js";
 import { mailTooLarge } from "./errors.js";
 
 export type AttachmentPart = { part: string; filename: string; contentType: string; size: number; inline: boolean; contentId: string | null };
@@ -151,15 +151,9 @@ export function attachmentHeaders(filename: string, contentType: string): { "con
   };
 }
 
-/** Passes bytes until the cap and fails past it: the announced size is not trusted. */
-export class ByteCap extends Transform {
-  private size = 0;
-  constructor(private readonly max: number) {
-    super();
-  }
-  override _transform(chunk: Buffer, _encoding: BufferEncoding, done: (error?: Error | null, data?: Buffer) => void) {
-    this.size += chunk.length;
-    if (this.size > this.max) done(mailTooLarge(this.max));
-    else done(null, chunk);
+/** The shared byte cap, failing with the mail module's own error. */
+export class ByteCap extends StreamByteCap {
+  constructor(max: number) {
+    super(max, mailTooLarge);
   }
 }

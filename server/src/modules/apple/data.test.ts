@@ -38,7 +38,7 @@ describe("every data route", () => {
 
   it("answers 409 APPLE_NOT_SYNCED before the bridge's first copy, and the status says first_sync", async () => {
     await t.signedIn();
-    stub.state.synced = { reminders: false, notes: false };
+    stub.state.synced = { reminders: false, notes: false, drive: false, photos: false };
     for (const url of reads) {
       const res = await call({ method: "GET", url: `/api/v1/apple/${url}` });
       expect(res.statusCode, url).toBe(409);

@@ -22,6 +22,8 @@ type Props = {
   dirty?: boolean;
   /** The confirming action destroys something (red button). */
   destructive?: boolean;
+  /** The confirming button cannot be used yet (what it acts on is not loaded). */
+  confirmDisabled?: boolean;
   /** Form dialogs are full width (full screen below 600px); confirmations stay small and centred. */
   fullWidth?: boolean;
   maxWidth?: "xs" | "sm" | "md";
@@ -42,6 +44,7 @@ export function BaseModal({
   loading = false,
   dirty = false,
   destructive = false,
+  confirmDisabled = false,
   fullWidth = true,
   maxWidth = "sm",
   startAction,
@@ -110,6 +113,7 @@ export function BaseModal({
               variant="contained"
               color={destructive ? "error" : "primary"}
               loading={loading}
+              disabled={confirmDisabled}
               type={onSubmit ? "submit" : "button"}
               onClick={onSubmit ? undefined : onConfirm}
             >

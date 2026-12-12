@@ -133,11 +133,13 @@ describe("status", () => {
       state: "alive",
       link: { url: STUB_BRIDGE_URL, updatedAt: expect.any(String) },
       accountName: "Synthetic Owner Name",
-      offered: { reminders: true, notes: true },
+      offered: { reminders: true, notes: true, drive: true, photos: true },
       advancedProtection: true,
       sync: {
         reminders: { phase: "first_sync", lastOkAt: null, lastError: "failed", pending: 3, refused: 2 },
         notes: { phase: "syncing", lastOkAt: expect.any(String), lastError: null, pending: 0, refused: 0 },
+        drive: { phase: "ready", lastOkAt: expect.any(String), lastError: null, pending: 0, refused: 0 },
+        photos: { phase: "ready", lastOkAt: expect.any(String), lastError: null, pending: 0, refused: 0 },
       },
     });
     for (const c of stub.calls) expect(c.headers.authorization).toBe(`Bearer ${STUB_BRIDGE_TOKEN}`);
@@ -146,7 +148,7 @@ describe("status", () => {
 
   it("without a session it does not ask for the sync status and shows no account", async () => {
     await t.link();
-    expect(await status()).toMatchObject({ state: "signed_out", accountName: null, offered: { reminders: false, notes: false }, sync: { reminders: null, notes: null } });
+    expect(await status()).toMatchObject({ state: "signed_out", accountName: null, offered: { reminders: false, notes: false, drive: false, photos: false }, sync: { reminders: null, notes: null, drive: null, photos: null } });
     expect(stub.calls.map((c) => c.path)).toEqual(["/status"]);
   });
 
@@ -403,6 +405,6 @@ describe("the heartbeat", () => {
     stub.state.networkError = /./;
     BRIDGE_LIMITS.liveSyncGapMs = 0;
     expect((await beat()).json()).toEqual({ forwarded: false });
-    expect((await beat("photos")).statusCode).toBe(400);
+    expect((await beat("calendar")).statusCode).toBe(400);
   });
 });

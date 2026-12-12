@@ -1,7 +1,9 @@
 {
   "services": {
     "reminders": "Lembretes",
-    "notes": "Notas"
+    "notes": "Notas",
+    "drive": "iCloud Drive",
+    "photos": "Fotos"
   },
   "undo": "Desfazer",
   "loadMore": "Carregar mais",
@@ -245,6 +247,110 @@
     "APPLE_NOTE_NOT_IN_TRASH": "Esta nota não está em Apagados Recentemente.",
     "APPLE_REFUSED": "A Apple recusou a alteração. Nada mudou.",
     "APPLE_UNCONFIRMED": "Sem resposta da Apple. Pode ter sido feito ou não; confira depois da próxima sincronização.",
-    "APPLE_UNAVAILABLE": "A Apple ou a ponte não pôde fazer isso agora. Nada mudou: tente de novo."
+    "APPLE_UNAVAILABLE": "A Apple ou a ponte não pôde fazer isso agora. Nada mudou: tente de novo.",
+    "APPLE_DRIVE_CHANGED": "Este item mudou em outro aparelho. Confira e tente de novo.",
+    "APPLE_DRIVE_NAME_TAKEN": "Já existe um item com este nome aqui. Nada foi alterado."
+  },
+  "files": {
+    "title": "Arquivos",
+    "root": "iCloud Drive",
+    "recents": "Recentes",
+    "trashView": "Apagados recentemente",
+    "tabsLabel": "Visão dos arquivos",
+    "newFolder": "Nova pasta",
+    "uploadAction": "Enviar arquivo",
+    "name": "Nome",
+    "create": "Criar",
+    "rename": "Renomear",
+    "renameTitle": "Renomear",
+    "trash": "Mover para Apagados recentemente",
+    "needsSession": "Downloads, fotos em tamanho original e alterações precisam de uma sessão Apple ativa.",
+    "needsSessionView": "Recentes e Apagados recentemente precisam de uma sessão Apple ativa.",
+    "pathLabel": "Caminho da pasta",
+    "folders": "Pastas",
+    "moveHere": "Mover para cá",
+    "moveTitle": "Mover \"{{name}}\"",
+    "noFolders": "Nenhuma pasta aqui",
+    "nameInvalid": "Use de 1 a 255 caracteres, sem começar com ponto e sem : ou /.",
+    "nameTaken": "Já existe um item chamado {{name}} aqui. Nada foi alterado.",
+    "gone": "Este item não existe mais.",
+    "unconfirmed": "A Apple não confirmou. Pode ter sido feito: confira a pasta antes de tentar de novo.",
+    "tooLarge": "Arquivos acima de 50 MB não podem ser enviados aqui.",
+    "trashTitle": "Mover para Apagados recentemente?",
+    "trashMessage": "Mover {{name}} para Apagados recentemente? Fica lá por 30 dias e depois a Apple apaga.",
+    "trashFolder": "Tudo o que está dentro vai junto.",
+    "done": {
+      "folder": "Pasta criada",
+      "rename": "Renomeado",
+      "move": "Movido",
+      "trash": "Movido para Apagados recentemente",
+      "restore": "Restaurado"
+    },
+    "empty": "Esta pasta está vazia",
+    "emptyRecents": "Nenhum arquivo recente",
+    "emptyTrash": "Apagados recentemente está vazio",
+    "noName": "(Sem nome)",
+    "expires": "Apagado de vez em {{date}}",
+    "opened": "Aberto em {{date}}",
+    "storage": "{{used}} de {{total}} usados",
+    "storageFailed": "Não foi possível ler o armazenamento",
+    "stale": "A Apple não respondeu; esta é a última cópia desta pasta.",
+    "truncated": "Mostrando os primeiros {{count}} itens.",
+    "foldersSkipped": "Pastas não são enviadas.",
+    "tooLargeToDownload": "Grande demais para baixar aqui",
+    "moreFor": "Mais ações para {{name}}",
+    "action": {
+      "download": "Baixar \"{{name}}\"",
+      "rename": "Renomear \"{{name}}\"",
+      "move": "Mover \"{{name}}\"",
+      "trash": "Mover \"{{name}}\" para Apagados recentemente",
+      "restore": "Restaurar \"{{name}}\""
+    },
+    "listLabel": {
+      "browse": "Arquivos e pastas",
+      "recents": "Arquivos recentes",
+      "trash": "Apagados recentemente"
+    },
+    "upload": {
+      "label": "Envios",
+      "tooLarge": "Arquivos acima de 50 MB não podem ser enviados aqui.",
+      "empty": "Arquivos vazios não podem ser enviados.",
+      "badName": "O iCloud não aceita este nome de arquivo (sem : ou /, e sem começar com ponto).",
+      "unconfirmed": "A Apple não confirmou este envio. Confira a pasta antes de enviar de novo.",
+      "done": "Enviado",
+      "queued": "Aguardando",
+      "saving": "Salvando no iCloud…",
+      "progress": "Enviando {{name}}",
+      "dismiss": "Dispensar"
+    }
+  },
+  "photos": {
+    "title": "Fotos",
+    "show": "Mostrar",
+    "view": {
+      "all": "Biblioteca",
+      "favorites": "Favoritas",
+      "videos": "Vídeos",
+      "screenshots": "Capturas de tela"
+    },
+    "empty": {
+      "all": "Nenhuma foto",
+      "favorites": "Nenhuma favorita",
+      "videos": "Nenhum vídeo",
+      "screenshots": "Nenhuma captura de tela"
+    },
+    "emptyAlbum": "Este álbum está vazio",
+    "unknownDate": "Data desconhecida",
+    "photo": "Foto",
+    "video": "Vídeo",
+    "favorite": "Favorita",
+    "position": "{{position}} de {{total}}",
+    "previous": "Foto anterior",
+    "next": "Próxima foto",
+    "download": "Baixar original",
+    "downloadVideo": "Baixar vídeo",
+    "videoHint": "Vídeos não são reproduzidos aqui. Baixe o vídeo para assistir.",
+    "noFull": "Tamanho original indisponível aqui. Baixe o original.",
+    "needsSession": "Downloads, fotos em tamanho original e alterações precisam de uma sessão Apple ativa."
   }
 }

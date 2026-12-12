@@ -1,7 +1,9 @@
 {
   "services": {
     "reminders": "Reminders",
-    "notes": "Notes"
+    "notes": "Notes",
+    "drive": "iCloud Drive",
+    "photos": "Photos"
   },
   "undo": "Undo",
   "loadMore": "Load more",
@@ -245,6 +247,110 @@
     "APPLE_NOTE_NOT_IN_TRASH": "This note is not in Recently Deleted.",
     "APPLE_REFUSED": "Apple refused the change. Nothing changed.",
     "APPLE_UNCONFIRMED": "No answer from Apple. It may or may not have been done; check after the next sync.",
-    "APPLE_UNAVAILABLE": "Apple or the bridge could not do it now. Nothing changed: try again."
+    "APPLE_UNAVAILABLE": "Apple or the bridge could not do it now. Nothing changed: try again.",
+    "APPLE_DRIVE_CHANGED": "This item changed on another device. Check it and try again.",
+    "APPLE_DRIVE_NAME_TAKEN": "There is already an item with this name here. Nothing was changed."
+  },
+  "files": {
+    "title": "Files",
+    "root": "iCloud Drive",
+    "recents": "Recents",
+    "trashView": "Recently Deleted",
+    "tabsLabel": "Files view",
+    "newFolder": "New folder",
+    "uploadAction": "Upload",
+    "name": "Name",
+    "create": "Create",
+    "rename": "Rename",
+    "renameTitle": "Rename",
+    "trash": "Move to Recently Deleted",
+    "needsSession": "Downloads, full-size photos and changes need a live Apple session.",
+    "needsSessionView": "Recents and Recently Deleted need a live Apple session.",
+    "pathLabel": "Folder path",
+    "folders": "Folders",
+    "moveHere": "Move here",
+    "moveTitle": "Move \"{{name}}\"",
+    "noFolders": "No folders here",
+    "nameInvalid": "Use 1 to 255 characters, not starting with a dot and without : or /.",
+    "nameTaken": "There is already an item named {{name}} here. Nothing was changed.",
+    "gone": "This item no longer exists.",
+    "unconfirmed": "Apple did not confirm this. It may have happened: check the folder before trying again.",
+    "tooLarge": "Files over 50 MB cannot be uploaded here.",
+    "trashTitle": "Move to Recently Deleted?",
+    "trashMessage": "Move {{name}} to Recently Deleted? It stays there for 30 days, then Apple deletes it.",
+    "trashFolder": "Everything inside it goes too.",
+    "done": {
+      "folder": "Folder created",
+      "rename": "Renamed",
+      "move": "Moved",
+      "trash": "Moved to Recently Deleted",
+      "restore": "Restored"
+    },
+    "empty": "This folder is empty",
+    "emptyRecents": "No recent files",
+    "emptyTrash": "Recently Deleted is empty",
+    "noName": "(No name)",
+    "expires": "Deleted for good on {{date}}",
+    "opened": "Opened {{date}}",
+    "storage": "{{used}} of {{total}} used",
+    "storageFailed": "Storage could not be read",
+    "stale": "Apple did not answer; this is the last copy of this folder.",
+    "truncated": "Showing the first {{count}} items.",
+    "foldersSkipped": "Folders are not uploaded.",
+    "tooLargeToDownload": "Too large to download here",
+    "moreFor": "More actions for {{name}}",
+    "action": {
+      "download": "Download \"{{name}}\"",
+      "rename": "Rename \"{{name}}\"",
+      "move": "Move \"{{name}}\"",
+      "trash": "Move \"{{name}}\" to Recently Deleted",
+      "restore": "Restore \"{{name}}\""
+    },
+    "listLabel": {
+      "browse": "Files and folders",
+      "recents": "Recent files",
+      "trash": "Recently Deleted"
+    },
+    "upload": {
+      "label": "Uploads",
+      "tooLarge": "Files over 50 MB cannot be uploaded here.",
+      "empty": "Empty files cannot be uploaded.",
+      "badName": "iCloud does not accept this file name (no : or /, and not starting with a dot).",
+      "unconfirmed": "Apple did not confirm this upload. Check the folder before sending it again.",
+      "done": "Uploaded",
+      "queued": "Waiting",
+      "saving": "Saving to iCloud…",
+      "progress": "Sending {{name}}",
+      "dismiss": "Dismiss"
+    }
+  },
+  "photos": {
+    "title": "Photos",
+    "show": "Show",
+    "view": {
+      "all": "Library",
+      "favorites": "Favorites",
+      "videos": "Videos",
+      "screenshots": "Screenshots"
+    },
+    "empty": {
+      "all": "No photos",
+      "favorites": "No favorites",
+      "videos": "No videos",
+      "screenshots": "No screenshots"
+    },
+    "emptyAlbum": "This album is empty",
+    "unknownDate": "Unknown date",
+    "photo": "Photo",
+    "video": "Video",
+    "favorite": "Favorite",
+    "position": "{{position}} of {{total}}",
+    "previous": "Previous photo",
+    "next": "Next photo",
+    "download": "Download original",
+    "downloadVideo": "Download video",
+    "videoHint": "Videos are not played here. Download the video to watch it.",
+    "noFull": "Full size not available here. Download the original.",
+    "needsSession": "Downloads, full-size photos and changes need a live Apple session."
   }
 }

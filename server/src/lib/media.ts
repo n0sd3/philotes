@@ -4,11 +4,12 @@ import { createWriteStream } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join, posix, resolve, sep } from "node:path";
 import { randomBytes } from "node:crypto";
-import { Transform, type Readable } from "node:stream";
+import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Db } from "../db/client.js";
 import { mediaFiles } from "../db/schema.js";
 import { AppError } from "./errors.js";
+import { ByteCap } from "./stream.js";
 
 export type MediaConfig = { dataDir: string; maxBytes: number };
 
@@ -50,19 +51,6 @@ function keepTailBytes(text: string, max: number): string {
   return chars.slice(start).join("");
 }
 
-/** Counts bytes while they pass and fails as soon as the cap is crossed, before the rest is read. */
-class ByteCap extends Transform {
-  size = 0;
-  constructor(private readonly max: number) {
-    super();
-  }
-  override _transform(chunk: Buffer, _encoding: BufferEncoding, done: (error?: Error | null, data?: Buffer) => void) {
-    this.size += chunk.length;
-    if (this.size > this.max) done(new AppError(413, "PAYLOAD_TOO_LARGE", "File too large", { max: this.max }));
-    else done(null, chunk);
-  }
-}
-
 /** Streams a file of a conversation to disk (the cap enforced while reading) and records it. */
 export async function storeMedia(
   db: Db,
@@ -74,7 +62,7 @@ export async function storeMedia(
   const dir = posix.join(conversationId, randomBytes(8).toString("hex"));
   const name = sanitizeFileName(meta.name);
   const absoluteDir = join(mediaRoot(config), dir);
-  const cap = new ByteCap(config.maxBytes);
+  const cap = new ByteCap(config.maxBytes, (max) => new AppError(413, "PAYLOAD_TOO_LARGE", "File too large", { max }));
   // A file whose row was never written could not be found or deleted later: any failure removes it.
   try {
     await mkdir(absoluteDir, { recursive: true });

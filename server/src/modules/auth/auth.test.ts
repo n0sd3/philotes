@@ -162,6 +162,23 @@ describe("authentication guard", () => {
       `POST /apple/notes/${ID}/move`,
       `POST /apple/notes/${ID}/trash`,
       `POST /apple/notes/${ID}/restore`,
+      "GET /apple/photos/counts",
+      "GET /apple/photos",
+      `GET /apple/photos/albums/${ID}`,
+      `GET /apple/photos/${ID}/thumb`,
+      `GET /apple/photos/${ID}/full`,
+      `GET /apple/photos/${ID}/original`,
+      "GET /apple/drive/items",
+      "GET /apple/drive/recents",
+      "GET /apple/drive/trash",
+      "GET /apple/drive/storage",
+      `GET /apple/drive/items/${ID}/download`,
+      "POST /apple/drive/folders",
+      `POST /apple/drive/items/${ID}/rename`,
+      `POST /apple/drive/items/${ID}/move`,
+      `POST /apple/drive/items/${ID}/trash`,
+      `POST /apple/drive/trash/${ID}/restore`,
+      "POST /apple/drive/upload",
     ]) {
       const [method, path] = route.split(" ") as [string, string];
       expect(routes).toContainEqual({ method, path: `/api/v1${path}` });

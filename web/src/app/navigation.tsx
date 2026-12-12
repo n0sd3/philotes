@@ -1,6 +1,7 @@
 import CableOutlinedIcon from "@mui/icons-material/CableOutlined";
 import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
+import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
 import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
 import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
 import ImportExportIcon from "@mui/icons-material/ImportExport";
@@ -8,6 +9,7 @@ import MenuBookOutlinedIcon from "@mui/icons-material/MenuBookOutlined";
 import MergeIcon from "@mui/icons-material/Merge";
 import NotificationsActiveOutlinedIcon from "@mui/icons-material/NotificationsActiveOutlined";
 import PeopleOutlinedIcon from "@mui/icons-material/PeopleOutlined";
+import PhotoLibraryOutlinedIcon from "@mui/icons-material/PhotoLibraryOutlined";
 import StickyNote2OutlinedIcon from "@mui/icons-material/StickyNote2Outlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import { useMediaQuery, useTheme } from "@mui/material";
@@ -41,6 +43,9 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/journal", labelKey: "journal.title", icon: <MenuBookOutlinedIcon />, shows: ["topbar"], wideOnly: true },
   // Apple Notes (through the iCloud bridge): behind "more" on every surface, the top bar is full.
   { to: "/notes", labelKey: "apple.notes.title", icon: <StickyNote2OutlinedIcon />, shows: [] },
+  // iCloud Drive and Photos (same bridge): behind "more" as well.
+  { to: "/files", labelKey: "apple.files.title", icon: <FolderOutlinedIcon />, shows: [] },
+  { to: "/photos", labelKey: "apple.photos.title", icon: <PhotoLibraryOutlinedIcon />, shows: [] },
   // Behind "more" on the desktop bar too: six direct links is what the bar was laid out for at 900px.
   { to: "/groups", labelKey: "groups.title", icon: <GroupsOutlinedIcon />, shows: [] },
   { to: "/connections", labelKey: "connections.title", icon: <CableOutlinedIcon />, shows: [] },

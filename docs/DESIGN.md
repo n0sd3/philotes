@@ -152,7 +152,7 @@ and `shows` (the surfaces where it is a direct link). A feature adds its page th
   and popovers it opens (More, account, notifications, search suggestions) are dark too, in both modes: they
   belong to the bar and use its dark tokens. Menus opened from the page follow the page.
 - **1100 px and wider** (`TOPBAR_WIDE`): the top bar holds the links marked `topbar` (Home, Conversations,
-  E-mail, People, Calendar, Reminders, Journal) and a "More" menu with the rest (Notes, Groups, Connections, Duplicates,
+  E-mail, People, Calendar, Reminders, Journal) and a "More" menu with the rest (Notes, Files, Photos, Groups, Connections, Duplicates,
   Import and export, Trash, Settings).
 - **900 to 1099 px:** the items marked `wideOnly` (E-mail, Reminders, Journal) move into "More", so the bar shows
   Home, Conversations, People and Calendar. The unread badge of E-mail shows only on the link, so there it is
@@ -203,7 +203,7 @@ header with a toolbar of `RowActionIconButton`s.
   time) at every width. A read-only event is a view with a single Close. A repeating event always says that
   changes apply to every occurrence.
 
-## Apple Reminders and Notes
+## Apple services (Reminders, Notes, Files, Photos)
 
 `features/apple`, reached through the iCloud bridge (a separate program). Nothing is stored in Philotes; every page shows the
 bridge's state first (`AppleGate`): not linked, signed out, expired session, first copy still running, unreachable.
@@ -220,6 +220,39 @@ bridge's state first (`AppleGate`): not linked, signed out, expired session, fir
   the reader as the whole page with a Back button. The list header holds search, the folder select and "New note". The note's
   body is the sanitised HTML in the mail module's sandboxed frame (white paper in both modes, as e-mail); long content scrolls
   inside the page, never sideways. Locked, shared and trashed notes are read only and the reader says why.
+- **Files (`/files`, iCloud Drive).** The view and the open folder are in the address (`?view=recents|trash`, `?folder=`), so Back
+  walks the folders. Header: `Tabs` (iCloud Drive, Recents, Recently Deleted), then "New folder" (outlined) and "Upload"
+  (contained, last), both disabled until the folder's listing has loaded and outside a live session, with the reason in a
+  caption. The root and Recently Deleted always carry Philotes' own words, never the bridge's. Breadcrumb: `Breadcrumbs`, the
+  last step plain text; on a phone it collapses to "…" and the last two steps. Rows are a `List` in a `Paper`: icon by
+  extension, the name wrapping (never cut), a caption (date and size; "Deleted for good on…" in Recently Deleted), then
+  `RowActionIconButton`s by view:
+
+  | View | Row actions |
+  |---|---|
+  | iCloud Drive, folder | Open (the row), Rename, Move, Move to Recently Deleted |
+  | iCloud Drive, file | Download, Rename, Move, Move to Recently Deleted |
+  | Recents | Download |
+  | Recently Deleted | Restore |
+
+  Outside a live session only opening a folder remains. Below 600 px the actions fold into one "More actions" menu. While an
+  action of a row runs, every action of that row is disabled and other rows stay usable. Moving to Recently Deleted asks first
+  (`ConfirmDialog`, destructive); restore does not. The move dialog is a `BaseModal` with a folder picker: folders only,
+  loaded as they are opened, "Move here" enabled only for a folder whose listing has arrived and that is not where the item is.
+  A conflict, a missing item or an unconfirmed answer closes the form, shows a snackbar and rereads the folder; a taken name,
+  a refusal or a busy bridge keeps the form open. Upload rows sit above the list: name, a determinate `LinearProgress` and
+  Cancel while bytes go out; once the last byte has left the row says "Saving to iCloud…" and Cancel goes away.
+- **Photos (`/photos`, read only).** A "Show" select (Library, Favorites, Videos, Screenshots with counts, then the albums). A
+  grid of square tiles (`aspect-ratio: 1`, `object-fit: cover`; 3 columns on a phone, about 180 px tiles from 1200 px) grouped
+  under `subtitle2` month headings (an album has none; "Unknown date" last). Thumbnails load lazily; one that fails shows a
+  neutral tile with an icon. Videos show a play icon and their length, favourites a heart. More loads on reaching the end,
+  with "Load more" as the fallback. The viewer is a full-screen `Dialog` (the one raw `Dialog`: it shows a picture), the open
+  photo in the address (`?photo=`, Back closes it), Previous and Next (buttons, arrow keys, swipe), Close (Escape) and
+  Download original. A video is never played: its still, its length and "Download video". Without a live session the viewer
+  shows the medium thumbnail and Download is disabled with the reason.
+- **Bytes.** A byte route (thumbnail, full image, download) is only ever an `<img src>` or an `<a download>`, both plain GETs with
+  the session cookie. An upload is an `XMLHttpRequest` with the file as its body. The page never reads a file or an image into
+  memory and never makes a blob of one.
 - **Sign-in through the bridge.** The explanation (an info `Alert`) is always above the password field. The password and the code
   fields are emptied as the request leaves; the token is never shown back.
 

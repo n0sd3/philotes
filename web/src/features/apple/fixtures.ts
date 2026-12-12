@@ -11,9 +11,9 @@ export const status = (over: Partial<AppleStatus> = {}): AppleStatus => ({
   state: "alive",
   link: { url: BRIDGE_URL, updatedAt: "2027-03-01T10:00:00.000Z" },
   accountName: "ana@example.com",
-  offered: { reminders: true, notes: true },
+  offered: { reminders: true, notes: true, drive: true, photos: true },
   advancedProtection: false,
-  sync: { reminders: ready, notes: ready },
+  sync: { reminders: ready, notes: ready, drive: ready, photos: ready },
   ...over,
 });
 

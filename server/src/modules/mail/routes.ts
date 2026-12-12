@@ -13,13 +13,13 @@ import {
   mailUidValiditySchema,
   personMailParamsSchema,
 } from "@philotes/shared";
-import type { FastifyInstance, FastifyReply } from "fastify";
-import { pipeline } from "node:stream/promises";
+import type { FastifyInstance } from "fastify";
 import { AppError, notFound } from "../../lib/errors.js";
 import { readId } from "../../lib/ids.js";
+import { streamTo } from "../../lib/stream.js";
 import { mailNotFound, mailTooLarge } from "../../mail/errors.js";
 import { assertUidValidity, decodeFolderId } from "../../mail/folders.js";
-import { ByteCap, attachmentHeaders, findAttachmentPart } from "../../mail/messageView.js";
+import { attachmentHeaders, findAttachmentPart } from "../../mail/messageView.js";
 import { MAIL_LIMITS } from "../../mail/providers.js";
 import { MULTIPART_LIMITS, readSendUpload, sendMail } from "./send.js";
 import * as service from "./service.js";
@@ -98,7 +98,7 @@ export default async function mailRoutes(app: FastifyInstance): Promise<void> {
           if (attachment.size > MAIL_LIMITS.attachmentMaxBytes) throw mailTooLarge(attachment.size);
           const downloaded = await client.download(String(uid), part, { uid: true });
           if (!downloaded.content) throw mailNotFound("attachment");
-          await streamTo(reply, downloaded.content, attachmentHeaders(attachment.filename, attachment.contentType));
+          await streamTo(reply, downloaded.content, attachmentHeaders(attachment.filename, attachment.contentType), { maxBytes: MAIL_LIMITS.attachmentMaxBytes, tooLarge: mailTooLarge });
         },
         { lane: "transfer" },
       );
@@ -144,36 +144,4 @@ export default async function mailRoutes(app: FastifyInstance): Promise<void> {
   app.get("/people/:id/email", async (request) => service.personMail(mail, readId(request.params, "id", "Person"), personMailParamsSchema.parse(request.query)));
 
   app.get("/mail/unread", async () => service.unread(mail));
-}
-
-/** Sends the stream through the byte cap and resolves when the response is finished or the client went away. */
-async function streamTo(reply: FastifyReply, content: NodeJS.ReadableStream & { destroy(error?: Error): void }, headers: Record<string, string>): Promise<void> {
-  const cap = new ByteCap(MAIL_LIMITS.attachmentMaxBytes);
-  // Whichever comes first: a finished response, or a client that went away.
-  const closed = new Promise<void>((resolve) => {
-    reply.raw.once("finish", () => resolve());
-    reply.raw.once("close", () => resolve());
-  });
-  const piped = pipeline(content, cap);
-  piped.catch(() => undefined);
-  // Nothing is sent before the first byte (or the end) is in hand: an error until then is still an HTTP error the
-  // mailbox mapping can answer (502/504), not a cut connection.
-  await new Promise<void>((resolve, reject) => {
-    cap.once("readable", resolve);
-    cap.once("error", reject);
-  }).catch(async (error) => {
-    await piped.catch(() => undefined);
-    throw error;
-  });
-  reply.headers(headers);
-  void reply.send(cap);
-  try {
-    await piped;
-  } catch (error) {
-    content.destroy();
-    reply.raw.destroy();
-    throw error;
-  } finally {
-    await closed;
-  }
 }

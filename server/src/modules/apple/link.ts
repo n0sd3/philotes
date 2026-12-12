@@ -43,6 +43,7 @@ export async function removeLink(bridge: BridgeRuntime): Promise<void> {
 }
 
 const SESSION_STATES: readonly AppleState[] = ["alive", "away", "needs_code", "needs_sign_in"];
+const NOTHING_OFFERED = { reminders: false, notes: false, drive: false, photos: false };
 
 /** Always answers: the bridge's failures are states, never errors. */
 export async function status(bridge: BridgeRuntime): Promise<AppleStatus> {
@@ -51,9 +52,9 @@ export async function status(bridge: BridgeRuntime): Promise<AppleStatus> {
     state,
     link: link ? toLink(link) : null,
     accountName: null,
-    offered: { reminders: false, notes: false },
+    offered: NOTHING_OFFERED,
     advancedProtection: false,
-    sync: { reminders: null, notes: null },
+    sync: { reminders: null, notes: null, drive: null, photos: null },
   });
   if (!link) return answer("not_linked");
   let ctx;
@@ -75,10 +76,10 @@ export async function status(bridge: BridgeRuntime): Promise<AppleStatus> {
   const read = readStatus(raw);
   if (!read.state) return answer("unreachable");
   const result: AppleStatus = { ...answer(read.state), accountName: read.accountName, offered: read.offered, advancedProtection: read.advancedProtection };
-  if (!SESSION_STATES.includes(read.state)) return { ...result, accountName: null, offered: { reminders: false, notes: false } };
+  if (!SESSION_STATES.includes(read.state)) return { ...result, accountName: null, offered: NOTHING_OFFERED };
   try {
     const sync = await bridge.send({ method: "GET", path: "/sync/status", timeoutMs: BRIDGE_LIMITS.readMs, maxBytes: BRIDGE_LIMITS.smallMaxBytes }, ctx);
-    result.sync = { reminders: readServiceSync(sync, "reminders"), notes: readServiceSync(sync, "notes") };
+    result.sync = { reminders: readServiceSync(sync, "reminders"), notes: readServiceSync(sync, "notes"), drive: readServiceSync(sync, "drive"), photos: readServiceSync(sync, "photos") };
   } catch {
     // The state stands; only the sync part is unknown.
   }

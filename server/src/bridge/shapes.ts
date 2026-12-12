@@ -10,9 +10,24 @@ import {
   type ApplePhone,
   type AppleReminderList,
   appleReminderListIdSchema,
+  type AppleService,
   type AppleServiceSync,
   appleSyncErrors,
   appleCursorSchema,
+} from "@philotes/shared";
+import {
+  APPLE_DRIVE_LIMITS,
+  APPLE_DRIVE_ROOT,
+  type AppleDriveItem,
+  type AppleDrivePathStep,
+  type AppleDriveStorage,
+  appleDriveEtagSchema,
+  appleDriveIdSchema,
+  type ApplePhoto,
+  type ApplePhotoAlbum,
+  applePhotoAlbumIdSchema,
+  applePhotoCursorSchema,
+  applePhotoIdSchema,
 } from "@philotes/shared";
 import { contractError } from "./errors.js";
 import { isBridgeId } from "./reminderIds.js";
@@ -43,9 +58,9 @@ function bounded(raw: unknown, max = MAX_ITEMS): unknown[] {
   return raw;
 }
 
-/** Reads every item of an array; `dropped` counts the items the reader refused. */
-export function readAll<T>(raw: unknown, read: (item: unknown) => T | null): { items: T[]; dropped: number } {
-  const list = bounded(raw);
+/** Reads every item of an array (at most `max`, else `contract`); `dropped` counts the items the reader refused. */
+export function readAll<T>(raw: unknown, read: (item: unknown) => T | null, max = MAX_ITEMS): { items: T[]; dropped: number } {
+  const list = bounded(raw, max);
   const items: T[] = [];
   for (const item of list) {
     const value = read(item);
@@ -60,7 +75,12 @@ export const SESSION_STATES = ["signed_out", "awaiting_code", "alive", "away", "
 export type SessionState = (typeof SESSION_STATES)[number];
 export const isSessionState = (v: unknown): v is SessionState => typeof v === "string" && (SESSION_STATES as readonly string[]).includes(v);
 
-export type BridgeStatus = { state: SessionState | null; accountName: string | null; offered: { reminders: boolean; notes: boolean }; advancedProtection: boolean };
+export type BridgeStatus = {
+  state: SessionState | null;
+  accountName: string | null;
+  offered: { reminders: boolean; notes: boolean; drive: boolean; photos: boolean };
+  advancedProtection: boolean;
+};
 
 export function readStatus(raw: unknown): BridgeStatus {
   const r = isObject(raw) ? raw : {};
@@ -69,7 +89,7 @@ export function readStatus(raw: unknown): BridgeStatus {
   return {
     state: isSessionState(r.state) ? r.state : null,
     accountName: name || null,
-    offered: { reminders: services.reminders === true, notes: services.notes === true },
+    offered: { reminders: services.reminders === true, notes: services.notes === true, drive: services.drive === true, photos: services.photos === true },
     advancedProtection: Array.isArray(r.advancedProtectionWaiting) && r.advancedProtectionWaiting.length > 0,
   };
 }
@@ -93,7 +113,7 @@ export function readChallenge(raw: unknown): AppleChallenge | null {
 const SYNC_ERRORS: readonly string[] = appleSyncErrors;
 
 /** One service of `GET /sync/status`; the refused changes' reasons (Apple's words) are never read. */
-export function readServiceSync(raw: unknown, service: "reminders" | "notes"): AppleServiceSync | null {
+export function readServiceSync(raw: unknown, service: AppleService): AppleServiceSync | null {
   const entry = (isObject(raw) && Array.isArray(raw.services) ? raw.services.slice(0, 50) : []).find((s: unknown) => isObject(s) && s.service === service);
   if (!isObject(entry)) return null;
   const lastOkAt = instant(entry.lastOkAt);
@@ -207,3 +227,74 @@ export function readNoteItem(raw: unknown): AppleNoteItem | null {
     hasAttachments: flag(raw.hasAttachments),
   };
 }
+
+// ---- drive ----
+
+/** Philotes' own word for the top of iCloud Drive; the bridge's name for it is never shown. */
+export const DRIVE_ROOT_NAME = "iCloud Drive";
+const DRIVE_NAME_MAX = 1_000;
+
+const driveId = (v: unknown): string | null => (appleDriveIdSchema.safeParse(v).success ? (v as string) : null);
+
+export function readDriveItem(raw: unknown): AppleDriveItem | null {
+  const id = isObject(raw) ? driveId(raw.id) : null;
+  if (!isObject(raw) || id === null || (raw.kind !== "folder" && raw.kind !== "file")) return null;
+  const file = raw.kind === "file";
+  return {
+    id,
+    name: text(raw.name, DRIVE_NAME_MAX),
+    kind: raw.kind,
+    size: file && typeof raw.size === "number" && Number.isSafeInteger(raw.size) && raw.size >= 0 ? raw.size : null,
+    modifiedAt: instant(raw.modifiedAt),
+    ext: file && typeof raw.ext === "string" && raw.ext ? raw.ext.slice(0, 32) : null,
+    etag: appleDriveEtagSchema.safeParse(raw.etag).success ? (raw.etag as string) : null,
+    openedAt: instant(raw.openedAt),
+    expiresAt: instant(raw.expiresAt),
+  };
+}
+
+/** A Drive listing (a folder, Recents, Recently Deleted): not paged by the bridge, so it is cut at the limit, not refused. */
+export function readDriveItems(raw: unknown): { items: AppleDriveItem[]; dropped: number; truncated: boolean } {
+  const list = Array.isArray(raw) ? raw : [];
+  const max = APPLE_DRIVE_LIMITS.listMaxItems;
+  const { items, dropped } = readAll(list.slice(0, max), readDriveItem);
+  return { items, dropped, truncated: list.length > max };
+}
+
+/** The path from the top to `folder`; its last step must be the folder asked for. */
+export function readDrivePath(raw: unknown, folder: string): AppleDrivePathStep[] {
+  const steps = readAll(raw, (step) => {
+    const id = isObject(step) ? driveId(step.id) : null;
+    return id === null || !isObject(step) ? null : { id, name: id === APPLE_DRIVE_ROOT ? DRIVE_ROOT_NAME : text(step.name, DRIVE_NAME_MAX) };
+  });
+  if (steps.dropped > 0 || steps.items.at(-1)?.id !== folder || steps.items[0]?.id !== APPLE_DRIVE_ROOT) throw contractError();
+  return steps.items;
+}
+
+const bytes = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
+
+export const readDriveStorage = (raw: Raw): AppleDriveStorage => ({ usedBytes: bytes(raw.usedBytes), totalBytes: bytes(raw.totalBytes) });
+
+// ---- photos ----
+
+/** A Live Photo is a `photo` (its motion is not offered); names, places, people and captions are never read. */
+export function readPhoto(raw: unknown): ApplePhoto | null {
+  if (!isObject(raw) || !applePhotoIdSchema.safeParse(raw.id).success) return null;
+  const video = raw.kind === "video";
+  return {
+    id: raw.id as string,
+    takenAt: instant(raw.takenAt),
+    kind: video ? "video" : "photo",
+    width: count(raw.width),
+    height: count(raw.height),
+    durationMs: video && typeof raw.durationMs === "number" && Number.isSafeInteger(raw.durationMs) && raw.durationMs >= 0 ? raw.durationMs : null,
+    favorite: flag(raw.favorite),
+  };
+}
+
+export function readPhotoAlbum(raw: unknown): ApplePhotoAlbum | null {
+  if (!isObject(raw) || !applePhotoAlbumIdSchema.safeParse(raw.id).success) return null;
+  return { id: raw.id as string, name: text(raw.name, 500), count: count(raw.count) };
+}
+
+export const photoCursor = (v: unknown): string | null => (applePhotoCursorSchema.safeParse(v).success ? (v as string) : null);

@@ -72,9 +72,11 @@ export const appleSignInStates = ["signed_out", "needs_code", "needs_sign_in"] a
 /** Sign-out is offered from these (a stored session exists, even an expired one, or a sign-in waits for its code). */
 export const appleSignOutStates = ["alive", "away", "needs_code", "needs_sign_in", "awaiting_code"] as const satisfies readonly AppleState[];
 
-export const appleServices = ["reminders", "notes"] as const;
-export const appleServiceSchema = z.enum(appleServices);
+/** Every service of the feature (v0.7 adds iCloud Drive and Photos): the heartbeat's `service`, the gates, the sync lines. */
+export const appleServiceSchema = z.enum(["reminders", "notes", "drive", "photos"]);
 export type AppleService = z.infer<typeof appleServiceSchema>;
+/** The services of v0.6, kept so the v0.6 code builds unchanged. v0.7 screens list `appleServiceSchema.options`. */
+export const appleServices = ["reminders", "notes"] as const satisfies readonly AppleService[];
 
 /** The bridge's short reason for its last failed pass; any other value arrives as `failed`. */
 export const appleSyncErrors = ["failed", "paused", "preparing", "unavailable"] as const;
@@ -96,12 +98,21 @@ export const appleStatusSchema = z.object({
   link: appleBridgeLinkSchema.nullable(),
   /** The Apple Account's name as the bridge reports it; shown, never logged. Null unless a session exists. */
   accountName: z.string().nullable(),
-  /** The account offers the service (both use Apple's CloudKit). False while no session exists. */
-  offered: z.object({ reminders: z.boolean(), notes: z.boolean() }),
+  /**
+   * The account offers the service (reminders, notes and photos use Apple's CloudKit; drive its own service). False while
+   * no session exists. The v0.7 server always sends `drive` and `photos`; they are optional in the type only so the v0.6
+   * code that builds this object compiled while v0.7 was written. Screens read a missing key as false.
+   */
+  offered: z.object({ reminders: z.boolean(), notes: z.boolean(), drive: z.boolean().optional(), photos: z.boolean().optional() }),
   /** Advanced Data Protection: Apple waits for an approval on a device before giving data (not supported). */
   advancedProtection: z.boolean(),
-  /** Null when the bridge was not asked (no session) or did not answer this part. */
-  sync: z.object({ reminders: appleServiceSyncSchema.nullable(), notes: appleServiceSyncSchema.nullable() }),
+  /** Null when the bridge was not asked (no session) or did not answer this part. `drive`/`photos`: always sent from v0.7 (see `offered`). */
+  sync: z.object({
+    reminders: appleServiceSyncSchema.nullable(),
+    notes: appleServiceSyncSchema.nullable(),
+    drive: appleServiceSyncSchema.nullable().optional(),
+    photos: appleServiceSyncSchema.nullable().optional(),
+  }),
 });
 export type AppleStatus = z.infer<typeof appleStatusSchema>;
 
@@ -382,8 +393,8 @@ export type AppleNoteFiled = { folderId: string };
 
 // ---- errors ----
 
-/** `details.what` of 404 APPLE_NOT_FOUND. */
-export const appleNotFoundKinds = ["reminder", "list", "note", "folder"] as const;
+/** `details.what` of 404 APPLE_NOT_FOUND. `folder` is a note folder or a Drive folder; `item` a Drive file or folder (v0.7). */
+export const appleNotFoundKinds = ["reminder", "list", "note", "folder", "item", "photo", "album"] as const;
 /** `details.reason` of 409 APPLE_NOTE_READ_ONLY. */
 export const appleNoteReadOnlyReasons = ["locked", "shared", "in_trash"] as const;
 /** `details.reason` of 502 APPLE_BRIDGE_UNREACHABLE. */

@@ -78,6 +78,8 @@ export type AppOptions = {
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
+    // iCloud Drive and Photos ids travel in paths encoded: up to 256 UTF-8 bytes, so up to 768 characters.
+    maxParamLength: 800,
     // Trust only the hop that connects to us (the proxy); the hop count form is missing from the types.
     trustProxy: options.trustProxy ? (_address: string, hop: number) => hop < 1 : false,
     logger: options.logLevel
@@ -116,7 +118,10 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   await app.register(cookie);
   app.setErrorHandler(errorHandler);
   app.addHook("onSend", async (request, reply) => {
+    // A byte route sets a stricter policy of its own (no script, sandboxed); it is kept.
+    const ownPolicy = reply.getHeader("content-security-policy");
     reply.headers(SECURITY_HEADERS);
+    if (ownPolicy !== undefined) reply.header("content-security-policy", ownPolicy);
     // API answers (exports included) carry personal data: no browser or proxy may store them.
     if (!request.is404) reply.header("cache-control", "no-store");
   });

@@ -124,7 +124,7 @@ Deleting a person is a soft delete (`deleted_at`). Every query that lists or sea
 | `media`, `events` (v0.2) | `GET /media/:id`; SSE stream | used by `conversations` |
 | `mail` (v0.4) | mail accounts, folders, messages, actions, send, the person's e-mail, unread count, new-mail job; protocol code in `server/src/mail/` | E-mail page (`/email`), accounts section of the Connections page, Person page section |
 | `icloud` (v0.5) | iCloud accounts, calendar choices, the events of a month, event create/edit/delete, contacts import; protocol code in `server/src/dav/` | accounts section of the Connections page, iCloud events and dialogs on the Calendar page, contacts section of the Import page |
-| `apple` (v0.6) | the link to the iCloud bridge, Apple sign-in through it, Apple Reminders and Notes read and changed live; protocol code in `server/src/bridge/` | bridge section of the Connections page, Apple source of the Reminders page, Notes page (`/notes`) |
+| `apple` (v0.6, v0.7) | the link to the iCloud bridge, Apple sign-in through it, Apple Reminders and Notes read and changed live; iCloud Drive browsed and changed and iCloud Photos read live, bytes streamed through (v0.7); protocol code in `server/src/bridge/` | bridge section of the Connections page, Apple source of the Reminders page, Notes page (`/notes`), Files page (`/files`), Photos page (`/photos`) |
 
 The Person page is composed of sections exported by features: `web/src/features/<name>/PersonSection.tsx` exports `default function PersonSection({ personId }: { personId: string })`. The `people` feature owns the page shell and renders the sections of `relationships`, `dates` and `journal`.
 
@@ -2733,8 +2733,434 @@ Server:
 - **Logs.** A failed request logs one warning (`bridge: request failed`, with method, path with ids as `:id`, status and code); writes and sign-in steps log one line without content; the allow-list logs `{what, dropped}`. Nothing else.
 - **Development fake bridge** (`server/scripts/bridge-dev.mjs`): `GET /health` is open; while signed out or waiting for a code its data routes answer `not_synced`; `POST /_dev/mode {"mode":"not_synced"}` restarts the 10 s first copy; `expired` reports `needs_sign_in` until the next sign-in.
 
+## v0.7 contract: iCloud Drive and Photos through the iCloud bridge
+
+The owner's iCloud Drive and iCloud Photos, live, through the same iCloud bridge and the same stored link as v0.6. Everything in "v0.6 contract" holds unless this section says otherwise: the link, `bridgeCall` with one origin and no redirects, `X-Company-Id`, the session states, `AppleGate`, the error envelope, logs without content.
+
+- **Photos are read only.** Counts, the library by date, albums, an album's photos, a thumbnail, the full image, and the original as a download. Nothing is uploaded, changed or deleted.
+- **Drive** is browsed (folders with a breadcrumb, Recents, Recently Deleted, storage) and files are downloaded. Six writes reach the owner's real iCloud Drive: create folder, rename, move, move to Recently Deleted, restore from Recently Deleted, and upload one file into a folder. Nothing is ever deleted for good.
+- **Nothing of Drive or Photos is stored by Philotes:** no table, no migration, no file on disk, no job. Listings are asked for on every read. File and image bytes are streamed bridge → Philotes → browser and browser → Philotes → bridge, never held whole in memory.
+
+### Shared types
+
+`shared/src/appleFiles.ts` (exported from `shared/src/index.ts`) holds the v0.7 schemas and types named below. `shared/src/apple.ts` changes as follows:
+
+- **`appleServiceSchema`** is `reminders | notes | drive | photos`. It is the heartbeat's `service` (`appleSyncInputSchema`), the gates' argument and the sync lines' key. `appleServices` stays the v0.6 pair so v0.6 code builds; the v0.7 screens list `appleServiceSchema.options`.
+- **`AppleStatus.offered` and `AppleStatus.sync`** gain `drive` and `photos`. The v0.7 server always sends both. They are optional in the type only so that v0.6 code compiles while v0.7 is built, and the screens read a missing key as `false` / `null`. The lead makes them required once the server and the web land.
+- **`appleNotFoundKinds`** gains `item` (a Drive file or folder), `photo` and `album`. `folder` also names a Drive folder.
+
+### Files
+
+| Where | What |
+|---|---|
+| `server/src/bridge/client.ts` | New `BRIDGE_LIMITS` keys (below). `PATH_WORDS` gains `drive`, `items`, `recents`, `storage`, `download`, `rename`, `upload`, `photos`, `counts`, `albums`, `thumb`, `full`, `original`, so the logged path keeps those words and every id becomes `:id` |
+| `server/src/bridge/stream.ts` | `bridgeStream(ctx, {path, query?, timeoutMs, maxBytes})` → `{contentType, contentLength, disposition, body}`: GET to the bridge, the error body read and mapped like `bridgeCall` **before anything is answered**, the declared length checked against the cap. `bridgeUpload(ctx, {path, query, body, length, timeoutMs})` → parsed JSON: POST of a counted stream (`duplex: "half"`, `Content-Length` set) |
+| `server/src/bridge/shapes.ts` | Readers for the Drive and Photos answers (allow-list, as v0.6) |
+| `server/src/bridge/errors.ts` | The new codes (table below) |
+| `server/src/lib/stream.ts` | `ByteCap` (today exported from `server/src/mail/messageView.ts`, with a private twin in `lib/media.ts`) and `streamTo` (today private in `modules/mail/routes.ts`) move here; mail and media import them and keep their behaviour. This touches mail files. `streamTo(reply, content, headers, {maxBytes, deadline, expectedLength})` sends nothing before the first byte is in hand, and destroys the socket on any failure after it |
+| `server/src/app.ts` | The `onSend` hook leaves a `content-security-policy` that the route already set (today it overwrites it) |
+| `server/src/modules/apple/` | `drive.ts` and `photos.ts` (services), the routes added to `routes.ts`, the tests |
+| `server/src/test/bridgeStub.ts`, `server/scripts/bridge-dev.mjs` | Drive and Photos (see "Tests") |
+| `web/src/features/apple/files/` | `FilesPage` (lazy, `/files`), `DriveFolderPicker`, `DriveUpload` |
+| `web/src/features/apple/photos/` | `PhotosPage` (lazy, `/photos`), `PhotoViewer` |
+| `web/src/routes.tsx`, `web/src/app/navigation.tsx` | Two routes and two `NAV_ITEMS` entries |
+| `web/src/i18n/locales/{pt-BR,en}/apple.json` | `files.*`, `photos.*`, `services.drive`, `services.photos`, the new error codes |
+
+### Requests, deadlines and caps
+
+New `BRIDGE_LIMITS` keys. Each deadline is above the bridge's own, so the bridge answers first and Philotes' deadline only catches a bridge that hangs.
+
+| Key | Value | Used by | Why this value |
+|---|---|---|---|
+| `driveReadMs` | 75000 | a folder, Recents, Recently Deleted, storage | the bridge gives Apple 60 s for a folder and 30 s for the rest |
+| `driveWriteMs` | 70000 | create folder, rename, move, trash, restore | the bridge waits up to 10 s for its write turn, then cuts at 50 s |
+| `thumbMs` / `thumbMaxBytes` | 75000 / 16 MiB | a thumbnail | the bridge gives Apple 60 s and caps at 16 MiB |
+| `fullMs` / `fullMaxBytes` | 120000 / 64 MiB | a full image | |
+| `downloadMs` / `downloadMaxBytes` | 3600000 / 4 GiB | a Drive download, a photo's original | the whole transfer, at least 1.2 MB/s for the largest |
+| `uploadBodyMs` | 900000 | an upload, from the request to the last byte sent | 50 MB at 55 kB/s |
+| `uploadStallMs` | 60000 | an upload: the longest time without a byte from the browser | |
+| `uploadAnswerMs` | 85000 | an upload, from the last byte to the bridge's answer | the bridge gives Apple 70 s once the body is in |
+
+Photos counts and pages use `readMs` (they come from the bridge's copy, with no Apple call). Byte caps of the JSON answers: `pageMaxBytes` (8 MiB) for a folder, Recents and Recently Deleted; `listMaxBytes` (1 MiB) for a page of photos, an album's page and the counts; `smallMaxBytes` for storage and the writes.
+
+**Collections.**
+- A page of photos asks `limit=50` and has at most 50 items. Albums: at most 500, otherwise `contract` (as v0.6).
+- **A Drive folder, Recents and Recently Deleted are not paged by the bridge.** Philotes keeps the first 500 items in the bridge's order and sets `truncated: true`; the screen says "Showing the first 500 items." This is the one place v0.7 cuts instead of refusing over 500 (a folder of 600 files must still open). The byte cap still refuses a larger answer.
+
+**The id of the answer.**
+- The last step of a folder's `path` must be the folder asked for (`root` for the top), otherwise `contract`.
+- A created folder must be a `folder` with the name sent (compared after NFC).
+- An uploaded file must be a `file` with the name sent and `size` equal to the bytes sent, otherwise `contract`.
+
+### Streams: thumbnails, full images and downloads
+
+Rules for the five byte routes (`thumb`, `full`, `original`, Drive `download`; the upload is under "Upload"):
+
+1. **Range.** Philotes never sends `Range` and never answers with 206. A 206 or any 2xx other than 200 from the bridge is `contract`. No `Accept-Ranges` is passed on.
+2. **Before the first byte:**
+   - A non-2xx from the bridge is read (capped at `errorBodyMaxBytes`) and mapped to a JSON error: the table below.
+   - A declared `Content-Length` above the route's cap is refused: 502 `APPLE_BRIDGE_UNREACHABLE` (`too_large`).
+   - Up to here every failure is an ordinary JSON error with its status.
+3. **The answer's headers** are Philotes' own; nothing is copied from the bridge except a valid `Content-Length` (decimal, at most the cap). On every byte route:
+   - `X-Content-Type-Options: nosniff`;
+   - `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`;
+   - `Cache-Control: no-store` (the `onSend` hook), plus the other `SECURITY_HEADERS`.
+4. **Inline routes (`thumb`, `full`).** The bridge's type is reduced to its essence and looked up in `APPLE_INLINE_IMAGE_TYPES`: `image/jpeg`, `image/png`, `image/gif`, `image/webp`, `image/avif`, `image/heic`.
+   - A match is sent as Philotes' constant for that type, with `Content-Disposition: inline`.
+   - Anything else (SVG, HTML, a missing or unknown type) is refused before the first byte: 502 `APPLE_BRIDGE_ERROR` (`contract`). The `<img>` then shows its placeholder.
+   - SVG and HTML are never inline, on any route.
+5. **Download routes (`original`, `download`).** Always `Content-Type: application/octet-stream` and `Content-Disposition: attachment`.
+   - The name is read from the bridge's `Content-Disposition`: the `filename*=UTF-8''…` value (at most 1,024 characters, percent-decoded as strict UTF-8), else the quoted ASCII `filename`, else none.
+   - It then goes through Philotes' `sanitizeFileName` (no path separator, no control or format character, no `..`, at most 200 bytes, fallback `file`) and is written by `attachmentHeaders` (an ASCII `filename` and an RFC 5987 `filename*`).
+   - The name never appears in a URL or a log.
+6. **During the transfer**, the bytes are counted. Any of these destroys the socket, so the browser sees a failed download, never a short file that looks complete:
+   - the route's cap is passed;
+   - its deadline (the whole transfer) is reached;
+   - the bridge's stream fails;
+   - the stream ends with a count different from the declared length.
+
+   The bridge streams Apple's bytes as they come, and when Apple's stream fails it aborts its own answer: the connection closes before the declared length, or without the final chunk when no length was declared. Philotes' fetch sees that as a stream error, never as a clean end, so a file whose length was not declared is still never passed on short.
+7. **The browser going away** aborts the request to the bridge.
+8. Byte routes are registered with `exposeHeadRoute: false`.
+
+**Fetching images and files.**
+- The browser loads images with a plain `<img src>`, and downloads with a plain `<a href download>`, like mail attachments. Both are GET with the session cookie.
+- GET is a safe method, so the `X-Philotes-Request` rule does not apply (as `/media/:id` and the mail attachment route). These routes change nothing.
+- The session cookie is `SameSite=Strict`, so another site's `<img>` gets 401.
+- No blob URLs: nothing is assembled in the browser's memory.
+
+### Error codes (additions)
+
+v0.6's table holds. The bridge's Drive and Photos codes map as follows (each Philotes code has `apple.errors.<CODE>` in both locales):
+
+| Bridge `error` | Philotes | Meaning for the owner |
+|---|---|---|
+| `changed` | 409 `APPLE_DRIVE_CHANGED` (new) | The item changed since it was shown: nothing was written |
+| `name_taken` | 409 `APPLE_DRIVE_NAME_TAKEN` (new) | An item with this name is already there (case ignored): nothing was written, nothing was replaced |
+| `bad_name` | 400 `VALIDATION_ERROR` (path `name`) | Philotes checks the same rule first; the bridge disagreeing shows as a form error |
+| `bad_destination` | 400 `VALIDATION_ERROR` (path `destination`) | |
+| `refused` | 502 `APPLE_REFUSED` | Apple refused, and the bridge saw no change |
+| `unconfirmed` | 504 `APPLE_UNCONFIRMED` | No answer from Apple, and the bridge's reread did not show the change. It may or may not have happened |
+| `busy` | 503 `APPLE_UNAVAILABLE` | Another write held the bridge's turn for 10 s: nothing was written |
+| `too_large` | 413 `PAYLOAD_TOO_LARGE` (`details.max`: 50000000) | |
+| `unavailable` | 409 `APPLE_NOT_OFFERED` | The account (or this session) has no iCloud Drive |
+| `not_found` | 404 `APPLE_NOT_FOUND` (`what`: `item`, `folder`, `photo` or `album`, by route) | Gone, or not in the bridge's copy |
+| `no_thumb`, `no_full`, `no_original` | 404 `APPLE_NOT_FOUND` (`what: "photo"`) | This photo has no such version |
+| `bad_cursor` | 400 `VALIDATION_ERROR` (path `cursor`) | As v0.6 |
+| `bad_id`, `bad_range`, `bad_body`, `bad_query` | 502 `APPLE_BRIDGE_ERROR` (`contract`) | Philotes validated first |
+
+**On a Drive write** (create, rename, move, trash, restore, upload), the following mean "it may have happened" and are 504 `APPLE_UNCONFIRMED`, never `APPLE_UNAVAILABLE`:
+- `apple_timeout`, `apple_error`, `apple_unreachable`, `apple_unavailable` and `store_failed`;
+- Philotes' own deadline once the request (for an upload, its last byte) has left.
+
+The bridge's write deadline and its bookkeeping after Apple's answer can both fail after Apple already acted. Only `busy`, `changed`, `name_taken`, `refused`, `not_found`, `bad_*`, `not_connected`, `not_synced` and `unavailable` mean "nothing was written".
+
+### Routes (v0.7)
+
+All below `/api/v1`, behind the session. The writes (POST) need `X-Philotes-Request: 1`. The route walk in `auth.test.ts` covers them. A `:id` that fails its shared schema is 404 `NOT_FOUND`, as in v0.6. Ids go into bridge paths through `encodeURIComponent`.
+
+| Method and path | Request | Response | Bridge call | Other errors |
+|---|---|---|---|---|
+| `GET /apple/photos/counts` | | `ApplePhotoCounts` | `GET /photos/counts` | |
+| `GET /apple/photos` | `applePhotoParamsSchema` (`view`, `cursor`) | `ApplePhotoPage` | `GET /photos?view&limit=50&cursor` | 400 |
+| `GET /apple/photos/albums/:id` | `applePhotoAlbumParamsSchema` (`cursor`) | `ApplePhotoPage` | `GET /photos/albums/{id}?limit=50&cursor` | 400, 404 (`album`) |
+| `GET /apple/photos/:id/thumb` | `applePhotoThumbParamsSchema` (`size` `s` or `m`, default `s`) | image, inline | `GET /photos/{id}/thumb?size` | 404 (`photo`) |
+| `GET /apple/photos/:id/full` | | image, inline | `GET /photos/{id}/full` | 404 (`photo`: no full version) |
+| `GET /apple/photos/:id/original` | | file, attachment | `GET /photos/{id}/original` | 404 |
+| `GET /apple/drive/items` | `appleDriveFolderParamsSchema` (`parent`, default `root`) | `AppleDriveFolder` | `GET /drive/items?parent` | 404 (`folder`) |
+| `GET /apple/drive/recents` | | `AppleDriveList` | `GET /drive/recents` | |
+| `GET /apple/drive/trash` | | `AppleDriveList` | `GET /drive/trash` | |
+| `GET /apple/drive/storage` | | `AppleDriveStorage` | `GET /drive/storage` | |
+| `GET /apple/drive/items/:id/download` | | file, attachment | `GET /drive/items/{id}/download` | 404 (`item`); a folder is `contract` |
+| `POST /apple/drive/folders` | `appleDriveCreateFolderInputSchema` | 201 `AppleDriveItem` | `POST /drive/folders {parent, name}` | 400, 404 (`folder`), 409 `APPLE_DRIVE_NAME_TAKEN`, 502, 503, 504 |
+| `POST /apple/drive/items/:id/rename` | `appleDriveRenameInputSchema` | 204 | `POST /drive/items/{id}/rename {etag, name}` | 400, 404 (`item`), 409 `APPLE_DRIVE_CHANGED`, `APPLE_DRIVE_NAME_TAKEN`, 502, 503, 504 |
+| `POST /apple/drive/items/:id/move` | `appleDriveMoveInputSchema` | 204 | `POST /drive/items/{id}/move {etag, destination}` | 400 (`destination`), 404 (`item`: the bridge's `not_found` does not say whether the item or the destination is missing; the screen closes the picker and refetches either way), 409 `CHANGED`, `NAME_TAKEN`, 502, 503, 504 |
+| `POST /apple/drive/items/:id/trash` | `appleDriveEtagInputSchema` | 204 | `POST /drive/items/{id}/trash {etag}` | 404, 409 `APPLE_DRIVE_CHANGED`, 502, 503, 504 |
+| `POST /apple/drive/trash/:id/restore` | `appleDriveEtagInputSchema` | 204 | `POST /drive/trash/{id}/restore {etag}` | 404, 409 `APPLE_DRIVE_CHANGED`, `APPLE_DRIVE_NAME_TAKEN`, 502, 503, 504 |
+| `POST /apple/drive/upload` | `appleDriveUploadParamsSchema` `?parent=`; header `X-Philotes-File-Name`; body = the file | 201 `AppleDriveItem` | `POST /drive/upload?parent&name`, the body streamed | 400, 404, 409 `NAME_TAKEN`, 413, 502, 503, 504 |
+
+Every route can also answer v0.6's common errors (not linked, unreachable, token refused, owned elsewhere, bridge error) and the session errors of the D6 table: 409 `APPLE_SIGNED_OUT`, `APPLE_NOT_SYNCED`, `APPLE_NOT_OFFERED`, `APPLE_PAUSED`.
+
+- **No route lists albums alone:** the counts answer carries them.
+- **No month filter** on the library (see Gaps).
+- **No SSE event, no `invalidationsFor` change.**
+
+### Models (what the screens get, what is dropped)
+
+- **`AppleDriveItem`** `{id, name, kind, size, modifiedAt, ext, etag, openedAt, expiresAt}`.
+  - Dropped: every other field the bridge sends.
+  - `name` is cut at 1,000 characters; an empty name shows as "(No name)".
+  - `size` is null for folders and when absent; `ext` is null for folders.
+  - Without a valid `id` or `kind` the item is dropped and the count logged (as v0.6).
+- **`AppleDriveFolder`** `{path, items, stale, truncated}`.
+  - `path` runs from the top (`root`) to the folder. Philotes replaces the root step's name with its own label ("iCloud Drive") and never shows the bridge's.
+  - `stale` is the bridge's flag (a copy served while Apple did not answer).
+- **`AppleDriveList`** `{items, truncated}`: Recents carry `openedAt`, Recently Deleted carry `expiresAt`.
+- **`AppleDriveStorage`** `{usedBytes, totalBytes}`: the account's whole iCloud storage, either may be null.
+- **`ApplePhoto`** `{id, takenAt, kind, width, height, durationMs, favorite}`.
+  - Dropped: file names, locations, people, captions, edits and every other field.
+  - `durationMs` is set only for a video.
+- **`ApplePhotoCounts`** `{all, favorites, videos, screenshots, albums}`. **`ApplePhotoAlbum`** `{id, name, count}`.
+- **`ApplePhotoPage`** `{items, nextCursor}`. The cursor is the bridge's, opaque, at most 1,000 printable ASCII characters (`applePhotoCursorSchema`; v0.6's 200 is too short for it).
+- **Ids.**
+  - A Drive id (`appleDriveIdSchema`) is at most 256 UTF-8 bytes, with no `/`, `\` or control character, and not `.` or `..`. It travels in paths encoded; `root` is the top.
+  - Photo and album ids follow the same rule, at most 128 bytes.
+
+### Status and what each route answers per session state (D6)
+
+`GET /apple/status` adds `offered.drive` and `offered.photos` (the bridge's `services.drive` and `services.photos`) and `sync.drive` / `sync.photos` from `GET /sync/status`. `pending` and `refused` are 0 for both; `photos` counts are not read.
+
+Read from the bridge's source. "Copy" means the bridge's local copy, made by its sync passes; it exists after the first pass and is deleted by sign-out.
+
+| Route | `alive` | `away`, `needs_code`, `needs_sign_in` | `awaiting_code` | `signed_out` |
+|---|---|---|---|---|
+| Photos counts, library pages, album pages | from the copy | from the copy | from the copy if one survives, else `APPLE_NOT_SYNCED` | `APPLE_NOT_SYNCED` |
+| Thumbnail | yes | only those the bridge has cached on its disk; others `APPLE_SIGNED_OUT` | as `away` if a copy survives | `APPLE_NOT_SYNCED` |
+| Full image, original | yes | `APPLE_SIGNED_OUT` | `APPLE_SIGNED_OUT` or `APPLE_NOT_SYNCED` | `APPLE_NOT_SYNCED` |
+| Drive folder | the copy when under 10 min old, else Apple | the last copy of a folder already opened, `stale: true` once over 10 min; a folder never opened `APPLE_SIGNED_OUT` | as `away` if a copy survives | `APPLE_NOT_SYNCED` |
+| Recents, Recently Deleted, download | yes | `APPLE_SIGNED_OUT` | `APPLE_SIGNED_OUT` or `APPLE_NOT_SYNCED` | `APPLE_NOT_SYNCED` |
+| Storage | yes | `APPLE_SIGNED_OUT` | `APPLE_SIGNED_OUT` | `APPLE_SIGNED_OUT` |
+| Every Drive write, upload | yes | `APPLE_SIGNED_OUT` | `APPLE_SIGNED_OUT` or `APPLE_NOT_SYNCED` | `APPLE_NOT_SYNCED` |
+
+- **Before the first Drive or Photos pass,** every route but storage answers `APPLE_NOT_SYNCED`.
+- **An account without Drive** answers `APPLE_NOT_OFFERED` on the Drive routes.
+- **A sign-out during a write** can answer `APPLE_NOT_SYNCED` after Apple acted: on a write it is shown like `APPLE_UNCONFIRMED`.
+- **The screens:**
+  - Downloads, full images, Recents, Recently Deleted, storage and every write are offered only in `alive`.
+  - Outside `alive` the pages show what the copy holds, under the v0.6 warning `Alert`, plus one line: "Downloads, full-size photos and changes need a live Apple session."
+  - Upload above all: the bridge receives the whole file before it checks the session, so an upload outside `alive` would send every byte for nothing.
+
+### Drive
+
+**Reading.** A folder is `GET /apple/drive/items?parent=`. Recents and Recently Deleted are separate calls, made only when their view is open.
+
+**Writing.** Every write sends the `etag` of the item as listed (create and upload send none).
+- The etag and the item's name come from the same listing answer, so the version that authorises a write is never older than what the owner saw.
+- The bridge checks the etag against a fresh read of the parent from Apple (restore: against the live Recently Deleted list) and answers `changed` when they differ.
+- An item listed with `etag: null` offers no rename, move, trash or restore.
+- There is no idempotency key; nothing in the bridge takes one.
+  - Create and upload are made safe to retry by `name_taken`: the bridge never replaces an item, so a retry after `APPLE_UNCONFIRMED` either succeeds or answers 409 `APPLE_DRIVE_NAME_TAKEN` because the first one happened.
+  - When Apple does not answer, the bridge itself rereads the folder for a folder of that name (create) or a file of that name and size (upload) before it says `unconfirmed`.
+- **Move:**
+  - the screen never offers Recently Deleted, the item itself, a folder inside it, or its current folder (the bridge would answer `bad_destination`);
+  - a destination the bridge's copy has never seen answers 404 (`folder`), so the picker offers "Move here" only for a folder whose listing it has loaded.
+- **Trash** sends the item to Apple's Recently Deleted (kept about 30 days by Apple), with its etag; there is no other delete.
+- **Restore** returns the item to the folder it came from. A name taken there is 409 `APPLE_DRIVE_NAME_TAKEN`.
+
+**Outcomes on the screen**, for every write:
+
+| Answer | What the owner sees | Then |
+|---|---|---|
+| success | a snackbar ("Folder created", "Renamed", "Moved", "Moved to Recently Deleted", "Restored", "Uploaded") | the folder (and the other view touched) refetches |
+| `APPLE_DRIVE_CHANGED` | "This item changed on another device. Check it and try again." | the dialog closes, the folder refetches; no form stays open on the old version |
+| `APPLE_NOT_FOUND` | "This item no longer exists." | the dialog closes, the folder refetches |
+| `APPLE_DRIVE_NAME_TAKEN` | "There is already an item named <name> here." | the form stays open with the name field in error (nothing changed) |
+| `VALIDATION_ERROR` | the field's error | the form stays open |
+| `APPLE_UNCONFIRMED` | "Apple did not confirm this. It may have happened: check the folder before trying again." | the dialog closes, the folder refetches |
+| `APPLE_REFUSED` | "Apple refused this change. Nothing changed." | the form stays open |
+| `APPLE_UNAVAILABLE` | "Apple or the bridge is busy. Nothing changed: try again." | the form stays open |
+| `APPLE_SIGNED_OUT`, `APPLE_NOT_SYNCED`, unreachable | the error, and the status refetches (the page changes state) | the dialog closes |
+| `PAYLOAD_TOO_LARGE` | "Files over 50 MB cannot be uploaded here." | |
+
+### Upload
+
+- **One file at a time** into the folder on screen, from a file input or by dropping files on the list (desktop). A drop of several files queues them, one after another. Folders are skipped and counted ("Folders are not uploaded").
+- **In the browser:**
+  - A file over `APPLE_DRIVE_LIMITS.uploadMaxBytes` (50,000,000 bytes) or with a name that fails `appleDriveNameSchema` is refused before sending.
+  - A name already in the loaded listing (case ignored) asks no request: "There is already an item named <name> here."
+  - The request is an `XMLHttpRequest` (the fetch wrapper cannot report progress):
+    - `POST /api/v1/apple/drive/upload?parent=<id>`;
+    - `Content-Type: application/octet-stream`;
+    - `X-Philotes-Request: 1`;
+    - `X-Philotes-File-Name: encodeURIComponent(name)`;
+    - the body is the `File` itself, and the browser sets `Content-Length`.
+- **In Philotes:**
+  - A content-type parser for `application/octet-stream`, registered inside the apple plugin, leaves the body unread; the route streams `request.raw`. Any other type gets Fastify's own 415.
+  - Checks before the body is touched:
+    - the session and the CSRF header;
+    - `parent` (`appleDriveIdSchema`);
+    - the name: percent-decoded as strict UTF-8, then `appleDriveNameSchema`, else 400 `VALIDATION_ERROR` (path `name`);
+    - `Content-Length`: required, decimal, 1 to 50,000,000. Missing or malformed is 400 (path `body`); over the cap is 413 `PAYLOAD_TOO_LARGE` (`details.max`).
+  - The bytes then go to the bridge as they arrive, with the same `Content-Length`. Nothing is buffered beyond the stream's own chunks, and nothing is written to disk.
+- **Cuts:**
+
+  | When | What happens | Answer |
+  |---|---|---|
+  | the browser aborts (Cancel, tab closed), a stall of `uploadStallMs`, or `uploadBodyMs` passes before the last byte | the request to the bridge is aborted; the bridge receives a short body and stores nothing (`bad_body`) | nothing written; 502 `APPLE_BRIDGE_UNREACHABLE` (`timeout`) when the browser is still there |
+  | the last byte has left and `uploadAnswerMs` passes | it may have reached Apple | 504 `APPLE_UNCONFIRMED` |
+
+- **The screen** shows one row per file: the name, a determinate `LinearProgress` while bytes go out, and Cancel.
+  - At 100% the row says "Saving to iCloud…" (indeterminate) and Cancel goes away: the bytes are with the bridge, and cancelling would not undo it.
+  - On `APPLE_UNCONFIRMED` the folder refetches. If an item of the same name and size is there the row says "Uploaded"; otherwise the row keeps "Apple did not confirm this upload. Check the folder before sending it again."
+  - Upload is offered only in `alive`, only in a folder (not Recents or Recently Deleted), and only once that folder's listing has loaded.
+
+### Photos
+
+- **The library** (`view=all`): photos and videos, newest first, 50 per page, more pages loaded as the grid nears its end. It is grouped by month of `takenAt` in the account's time zone ("Unknown date" last).
+- **Views:** Library, Favorites, Videos, Screenshots, then the albums from the counts (name and count). An album shows its photos in the bridge's order, without month headings.
+- **Thumbnails:** `size=s` in the grid (`loading="lazy"`, `alt` = the date, or "Photo"/"Video"). A thumbnail that fails to load shows a neutral placeholder tile with an icon, never a broken image.
+- **What is shown and what is only downloadable:**
+  - A photo is shown full size (`/full`) in the viewer.
+  - When there is no full version (`APPLE_NOT_FOUND`), or the type is not on the inline list, the viewer shows the `m` thumbnail and the line "Full size not available here. Download the original."
+  - **A video** shows its thumbnail with its duration and a "Download video" button. It is never played in the page, because the bridge has no playable version.
+  - **A Live Photo** is shown as its still; its motion is not offered.
+  - **Download** is always the original as stored by Apple (HEIC, RAW, MOV…), without edits.
+- **Nothing** is uploaded, edited, favourited, hidden, deleted or shared from Philotes.
+
+### Refresh
+
+- **`useAppleLiveRefresh("drive" | "photos")`** runs while the page is mounted, visible and `alive`, as v0.6: a beat every 30 s (`POST /apple/sync {service}`).
+  - Photos: invalidates `["apple", "photos", "page"]`, `["apple", "photos", "counts"]` and the status.
+  - Drive: invalidates the open folder `["apple", "drive", "folder", parent]` and the status. The bridge serves a folder from its copy for 10 minutes, so a change made elsewhere can take that long to show.
+- **Recents, Recently Deleted and storage** go to Apple on every call. They load when their view opens, after a write, and on Retry, never on the beat.
+- **Query keys:** `["apple", "drive", "folder", parent]`, `["apple", "drive", "recents"]`, `["apple", "drive", "trash"]`, `["apple", "drive", "storage"]`, `["apple", "photos", "counts"]`, `["apple", "photos", "page", {view | album}]` (`useInfiniteQuery`). `retry: false` everywhere.
+- **Writes** are `useTransientMutation`. Each invalidates `["apple", "drive"]`.
+
+### Screens
+
+**Navigation.** Two `NAV_ITEMS` entries right after Notes, both with `shows: []` (in "More" on every surface; the top bar is full, `docs/DESIGN.md` "Navigation"):
+- `{ to: "/files", labelKey: "apple.files.title" }` ("Files" / "Arquivos");
+- `{ to: "/photos", labelKey: "apple.photos.title" }` ("Photos" / "Fotos").
+
+Both pages sit in `AppleGate` with the v0.6 states, per service (`drive`, `photos`): no link, blocked states, warning `Alert` outside `alive`, not offered, first copy, error with Retry.
+
+**Files page** (`/files`, `FilesPage`):
+- **The URL holds the view.** `?view=browse` (default), `recents` or `trash`, and `folder=<id>` in browse, so Back walks folders.
+- **Header:**
+  - `Tabs` "iCloud Drive", "Recents", "Recently Deleted";
+  - in browse: "New folder" (outlined) and "Upload" (contained, last).
+  - Both are disabled until the folder's listing has loaded, and outside `alive` (with the reason under the header).
+- **Breadcrumb** (browse): MUI `Breadcrumbs` from "iCloud Drive" to the open folder. Each step is a link, and the last is plain text. On a phone it collapses to "…" plus the last two steps.
+- **Storage line** (browse, `alive` only): "<used> of <total> used", with a determinate bar. When it fails: the line "Storage could not be read" with Retry.
+- **List** (`Paper` + `List`). Each row shows:
+  - a folder or file icon (by `ext`), the name (wraps, never cut), and a secondary line (modified date and size; in Recents the opened date; in Recently Deleted "Deleted for good on <expiresAt>");
+  - then the row actions (`RowActionIconButton`), which depend on the view:
+
+    | View | Row actions |
+    |---|---|
+    | browse, folder | Open (the row itself), Rename, Move, Move to Recently Deleted |
+    | browse, file | Download, Rename, Move, Move to Recently Deleted |
+    | Recents | Download |
+    | Recently Deleted | Restore |
+
+    Outside `alive` only Open remains.
+  - A file over 4 GB offers no Download ("Too large to download here").
+  - While an action of a row is running, every action of that row is disabled (one action at a time per item). Other rows stay usable.
+- **Dialogs:**
+  - **New folder:** `FormDialog`, Name, `appleDriveNameSchema`.
+  - **Rename:** the current name prefilled and selected up to the extension.
+  - **Move:** a `BaseModal` holding `DriveFolderPicker`.
+    - The picker opens at the item's folder and has its own breadcrumb.
+    - It lists folders only; the item itself and its descendants are shown disabled.
+    - "Move here" is disabled until the shown folder's listing has loaded, and when that folder is the item's current one.
+  - **Move to Recently Deleted:** `ConfirmDialog` "Move <name> to Recently Deleted? It stays there for 30 days, then Apple deletes it." For a folder it adds "Everything inside it goes too."
+  - **Restore:** no confirmation. The snackbar names the folder it went back to when the listing knows it.
+- **Banners:** `truncated` → caption "Showing the first 500 items." `stale` → warning `Alert` "Apple did not answer; this is the last copy of this folder."
+- **Upload rows** sit above the list (see "Upload").
+- **Empty:** "This folder is empty", "No recent files", "Recently Deleted is empty".
+- **Errors:** an error with Retry for any failed list, never an empty list.
+- **Labels:** the root and Recently Deleted always carry Philotes' labels.
+
+**Photos page** (`/photos`, `PhotosPage`):
+- **The URL:** `?view=` (`all` default, `favorites`, `videos`, `screenshots`) or `?album=<id>`, and `photo=<id>` while the viewer is open. Back closes the viewer.
+- **Header:** a "Show" select: Library, Favorites, Videos, Screenshots (each with its count), then the albums (name and count).
+- **Grid:** square tiles of the `s` thumbnail, `object-fit: cover`.
+  - From 900 px: 6 columns at 1200, and more at 1440 (about 160 px tiles). Below 600 px: 3 columns.
+  - Month headings are `subtitle2` ("March 2026").
+  - Videos show a play icon and their duration in a corner; favourites show a heart. Both have accessible names.
+  - Loading: skeleton tiles. More: loads on reaching the end, with a "Load more" button as the fallback.
+  - Empty: "No photos", "No favourites", "No videos", "No screenshots", "This album is empty".
+- **Viewer** (`PhotoViewer`, a full-screen `Dialog`; full screen because it shows a picture):
+  - the image fitted to the screen, the date, and the position "12 of 340" (from the counts);
+  - Previous and Next buttons, the left and right arrow keys, and swipe on touch. Next at the end of the loaded page loads the next page;
+  - Download (the original; "Download video" for a video);
+  - Close (Escape).
+  - Outside `alive` the viewer shows the `m` thumbnail (or the placeholder), and Download is disabled with "Needs a live Apple session".
+- **Phone layout (393×852):**
+  - Files: one column; the header actions wrap; the row actions fold into a "More" `RowActionIconButton` menu below 600 px.
+  - Photos: 3 columns; the viewer is full screen, with its controls at the bottom.
+
+**`docs/DESIGN.md`** (screens engineer):
+- add Files and Photos to the "More" list of "Navigation";
+- add under "Apple Reminders and Notes" (renamed "Apple services"): the Files row actions per view, the photo grid and viewer, and the rule that a byte route is only ever an `<img src>` or an `<a download>`.
+
+### Tests
+
+The stub (`bridgeStub.ts`) gains Drive and Photos:
+- folders with etags, and files of several types: `.txt`, `.pdf`, `.jpg`, one `.svg`, one `.html`, and one file with a hostile name (`../evil‮txt.exe` plus a control character);
+- Recents, Recently Deleted with expiry dates, and storage numbers;
+- forty photos over five months, three albums, and one video;
+- thumbnails and full images as tiny PNG/GIF bytes built in code;
+- every new error code;
+- switches for:
+  - a stream that stops mid-way;
+  - a wrong `Content-Length`;
+  - a 206;
+  - an `image/svg+xml` thumbnail;
+  - `unconfirmed` after a write that did happen;
+  - `stale`.
+
+v0.6 test 14 changes: `/drive/*` and `/photos/*` leave the forbidden list. The list gains every Photos write and Drive's permanent delete: any non-GET `/photos/*`, and any `DELETE`.
+
+| # | Trap | Required behaviour | Test |
+|---|---|---|---|
+| 17 | Stream cut mid-way | download, original, full and thumb: the socket is destroyed, and the client sees an error, not a short 200 | S |
+| 18 | Caps and deadlines | a declared length over the cap → 502 before any byte; an undeclared stream over the cap → cut; a trickle past the deadline → cut; a 206 → 502 | S |
+| 19 | Inline allow-list | jpeg/png/gif/webp inline with Philotes' own type; SVG or HTML on `thumb`/`full` → 502, never inline; `original` and `download` always `application/octet-stream` + attachment; `nosniff` and the sandbox CSP on every byte answer | S (table) |
+| 20 | Hostile file names | the name in `Content-Disposition` has no separator, control or bidi-control character, and has an RFC 5987 form; no name in any log | S |
+| 21 | Drive writes | each write sends the shown etag; `changed`, `name_taken`, `not_found`, `refused` map as the table; `apple_timeout` and `store_failed` on a write → 504 `APPLE_UNCONFIRMED`; outside `alive` → 409 and no write reaches the stub | S |
+| 22 | Upload | the bytes reach the stub unchanged with the same length; over 50,000,000 or no `Content-Length` → refused before any byte goes to the bridge; a client abort mid-body → the stub sees a short body and stores nothing; the answer deadline → 504 `APPLE_UNCONFIRMED`; the name never appears in a log | S |
+| 23 | Collections | a folder of 600 → 500 items and `truncated`; a folder answer whose last path step is another folder → 502; a photo cursor of 300 characters pages on | S |
+| 24 | D6 | each row of the D6 table against the stub's states | S (table) |
+| 25 | Screens | Files: the actions per view; writes disabled before the listing loads and outside `alive`; one action at a time per row; conflict closes the dialog and refetches; a failed list → error with Retry; Philotes' labels for the root and Recently Deleted; upload progress then "Saving to iCloud…". Photos: month grouping, the viewer's previous/next and its URL, a video offers download only | W |
+
+**The development fake bridge** (`bridge-dev.mjs`) gains the same synthetic Drive and Photos content:
+- images built in code (small PNGs of flat colours, no binary file in the repository);
+- writes kept in memory;
+- `POST /_dev/mode {"mode": "cut"}`, which ends every byte stream half-way.
+
+### Decisions made for v0.7
+
+- **Bytes pass through and are never kept.** No buffer of a whole file, no temporary file, no browser blob. Philotes' disk sees nothing of iCloud.
+- **The browser cache is told `no-store`** for every image too. The grid reloads thumbnails it scrolls back to (the bridge serves them from its own cache), in exchange for no photo of the owner sitting in the browser's disk cache.
+- **No Range.** Downloads are whole or fail. Videos are never played in the page, which is what Range would have served.
+- **Downloads are always `application/octet-stream`.** The saved file keeps its name, and the type adds nothing but risk.
+- **The upload is a raw body, not multipart,** and its name travels in a header, so no proxy logs it and nothing is parsed out of the body.
+- **Philotes' upload cap equals the bridge's** (50,000,000 bytes), so the owner learns it before sending, not after.
+- **Folders cut at 500** instead of being refused. A whole folder is one answer from the bridge.
+- **Writes only in `alive`** for Drive, unlike reminders (the bridge queues nothing for Drive).
+
+### Gaps of v0.7
+
+- **Etag check and write are not atomic.** The bridge compares the etag with a fresh read from Apple and then writes; a change arriving in between is not detected. A folder's etag changes when its contents change, so renaming a folder that someone is filling may be refused as `changed`.
+- **Create and upload have no idempotency key.** A retry after `APPLE_UNCONFIRMED` is safe only because the bridge never replaces a name; an item renamed elsewhere in between can make a duplicate.
+- **"Saving to iCloud…" cannot be cancelled,** and a reload of the page during it loses the row (the result shows in the folder later).
+- **A failed download shows in the browser's download list,** not on the page: an `<a download>` gives the page no error.
+- **A folder changed elsewhere can take up to 10 minutes** to show (the bridge's folder copy).
+- **Download from Recents** works while the bridge remembers its last Recents list; after a bridge restart, Recents must be opened again first.
+- **Photos:** no month filter or jump to a date; no video playback; no Live Photo motion; no edited versions; no hidden album; no people, places, captions or search; no uploading, editing, favouriting or deleting photos; shared albums are not shown.
+- **Drive:** no permanent delete, no emptying Recently Deleted, no bulk action, no folder upload, no previews of documents (PDF, office), no in-browser editing, no sharing, no shared folders beyond what the bridge lists, no files over 4 GB.
+- **Notes:** editing notes and note attachments remain out (as v0.6).
+- Advanced Data Protection.
+
+### Decisions made while building v0.7
+
+Server:
+
+- **Bridge errors on Drive.** `busy` and `apple_busy` are `503 APPLE_UNAVAILABLE` (nothing was written). On a Drive write, `apple_timeout`, `apple_error`, `apple_unreachable`, `apple_unavailable` and `store_failed` are `504 APPLE_UNCONFIRMED` (Apple may have acted); on a read they stay `503 APPLE_UNAVAILABLE`. `unavailable` (the account has no Drive web service) is `409 APPLE_NOT_OFFERED`. `refused` is `502 APPLE_REFUSED`, `unconfirmed` `504 APPLE_UNCONFIRMED`, `bad_name` and `bad_destination` `400 VALIDATION_ERROR` on `name` and `destination`, `too_large` `413 PAYLOAD_TOO_LARGE {max}`, `no_thumb`/`no_full`/`no_original` `404 APPLE_NOT_FOUND {what: "photo"}`.
+- **Upload deadlines.** The body has 15 minutes in all and 60 s without a byte; either cut is `502 APPLE_BRIDGE_UNREACHABLE {reason: "timeout"}` and the bridge receives a short body (it stores nothing). Once the last byte has left, the answer has 85 s; no answer, or any transport failure from then on, is `504 APPLE_UNCONFIRMED`.
+- **Byte deadlines and caps** (whole transfer): thumbnail 75 s and 16 MiB, full image 120 s and 64 MiB, download and original 1 h and 4 GiB. A declared length above the cap is `502 {reason: "too_large"}` before a byte; a length that is not a plain decimal number is ignored (the body is still counted against the cap). A `206`, a coded body (`Content-Encoding` other than identity) or a missing body is `502 {reason: "contract"}`.
+- **The upload's body rules.** The route refuses a type other than `application/octet-stream` before any parser runs, and a missing or non-decimal `Content-Length` (a chunked body included), as `400 VALIDATION_ERROR` on `body`. A name header that is not percent-encoded UTF-8 is `400` on `name`. The octet-stream parser is registered in the Apple plugin only and leaves the body unread.
+- **The folder path's first step** is named `iCloud Drive` by the server, whatever the bridge sends.
+- **A download without a usable name** is saved as `file`. The bridge's `filename*=UTF-8''` form wins over its ASCII `filename`; both are cleaned as mail attachment names are.
+- **`maxParamLength` is 800** (Fastify's default is 100): a Drive id of 256 UTF-8 bytes is up to 768 characters once percent-encoded.
+- **The `onSend` hook keeps a `Content-Security-Policy` that the route set,** and adds the other security headers and `Cache-Control: no-store` as before.
+- **Shared stream code.** `lib/stream.ts` holds `ByteCap` and `streamTo` (mail and media use them unchanged; `mail/messageView.ts` keeps a `ByteCap` with the mail error so its callers do not change). The bridge's byte requests are in `bridge/stream.ts`; the byte headers and `serveBytes` in `modules/apple/bytes.ts`. Each stream answer carries its own cap, so the route cannot pass another.
+- **The stub refuses** any non-GET under `/photos` and any `DELETE` under `/drive` (a forbidden-route check, not any `DELETE`: v0.6 deletes reminders).
+- **The development fake bridge** adds two modes: `away` (the session is away) and `cut` (every file and image stops half-way; an upload is stored and never answered).
+
 ## Not built yet
 
-Tasks, cloud files and photos (Drive and Photos through the iCloud bridge), assistant, automation, Pix, voice calls, external integrations, two-way CardDAV sync, network graph, map, gifts and loans, API tokens, two-factor authentication, PWA offline mode. The data model leaves room for them; do not build stubs for them.
+Tasks, assistant, automation, Pix, voice calls, external integrations, two-way CardDAV sync, network graph, map, gifts and loans, API tokens, two-factor authentication, PWA offline mode. The data model leaves room for them; do not build stubs for them.
 
 Gaps of v0.2 conversations: typing indicators and read receipts sent to the channel (no routes; the drivers have `sendTyping`/`markRead`), thumbnails, archive/mute/block state coming from the device (no host method), paging newer messages after an `around` jump (`after`), mute durations, retrying a failed media send, downloading media of the initial history sync, a check for the same account linked on two connections, a watchdog for a silent socket, poll votes. A file of a deleted message stays on disk until its connection is deleted. Deletes by group admins of other participants' messages are ignored (only the author's edit or delete applies). A send that answers after its 60 s limit stays uncertain unless the channel's echo brings its id. Order inside a second assumes our clock and the channel's agree within that second. A start that never resolves is not timed out (it only no longer delays the other connections). Logging out a WhatsApp connection that is not running clears its credentials but cannot unlink the device on the phone (remove it there under linked devices); its stored keys are cleared at the next start.

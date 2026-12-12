@@ -22,9 +22,12 @@ export function useAppleLiveRefresh(service: AppleService, enabled: boolean) {
       try {
         await beatApple(service);
         if (stopped) return;
-        const side = service === "reminders" ? appleKeys.reminderLists : appleKeys.noteFolders;
-        const pages = ["apple", service, "page"];
-        await Promise.all([side, pages, appleKeys.status].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+        // Drive: only the folders (Recents, Recently Deleted and storage go to Apple on every call, and are not read on a beat).
+        const keys: Array<readonly string[]> =
+          service === "drive"
+            ? [["apple", "drive", "folder"]]
+            : [service === "reminders" ? appleKeys.reminderLists : service === "notes" ? appleKeys.noteFolders : appleKeys.photoCounts, ["apple", service, "page"]];
+        await Promise.all([...keys, appleKeys.status].map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       } catch {
         // Silent: a beat that failed is simply the next one.
       } finally {

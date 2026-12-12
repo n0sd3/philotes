@@ -31,6 +31,24 @@ export const BRIDGE_LIMITS = {
   pageSize: 50,
   liveSyncGapMs: 25_000,
   noteHtmlMaxRuns: 100_000,
+  /** A Drive folder, Recents, Recently Deleted and storage: the bridge gives Apple 60 s for a folder, 30 s for the rest. */
+  driveReadMs: 75_000,
+  /** Drive writes: the bridge waits up to 10 s for its write turn, then cuts its own work at 50 s. */
+  driveWriteMs: 70_000,
+  /** A thumbnail: the bridge gives Apple 60 s and caps at 16 MiB. */
+  thumbMs: 75_000,
+  thumbMaxBytes: 16 * 1024 * 1024,
+  fullMs: 120_000,
+  fullMaxBytes: 64 * 1024 * 1024,
+  /** A Drive download or a photo's original, the whole transfer (at least 1.2 MB/s for the largest). */
+  downloadMs: 3_600_000,
+  downloadMaxBytes: 4 * 1024 ** 3,
+  /** An upload, from the request to the last byte sent (50 MB at 55 kB/s). */
+  uploadBodyMs: 900_000,
+  /** An upload: the longest time without a byte from the browser. */
+  uploadStallMs: 60_000,
+  /** An upload, from the last byte to the bridge's answer: the bridge gives Apple 70 s once the body is in. */
+  uploadAnswerMs: 85_000,
 };
 
 /** Failures of the exchange itself, as opposed to an `error` code the bridge answered. */
@@ -67,7 +85,10 @@ export type BridgeRequest = {
   allowEmpty?: boolean;
 };
 
-const PATH_WORDS = new Set(["status", "login", "resend", "sms", "code", "logout", "sync", "notes", "folders", "move", "trash", "restore", "reminders", "lists", "batch"]);
+const PATH_WORDS = new Set([
+  ...["status", "login", "resend", "sms", "code", "logout", "sync", "notes", "folders", "move", "trash", "restore", "reminders", "lists", "batch"],
+  ...["drive", "items", "recents", "storage", "download", "rename", "upload", "photos", "counts", "albums", "thumb", "full", "original"],
+]);
 
 /** The path as logs may show it: every segment that is not one of the bridge's words is an id. No query. */
 export const logPath = (path: string) =>
@@ -128,11 +149,23 @@ export function linkAllowed(origin: string): boolean {
   }
 }
 
+type Opened = { response: Response; signal: AbortSignal; fail: (error: BridgeError) => never };
+
+export type OpenRequest = {
+  method: BridgeRequest["method"];
+  path: string;
+  query?: BridgeRequest["query"];
+  /** Aborts the request and its body: the deadline, and for streams the browser going away. */
+  signal: AbortSignal;
+  headers?: Record<string, string>;
+  body?: RequestInit["body"];
+};
+
 /**
- * Sends one request. Success is a 2xx with a JSON object (without `error`) or array; anything else throws a
- * BridgeError: the bridge's own code when it gave one, else a transport code.
+ * Sends one request to the stored origin and returns the answer's head: never a redirect. Before any byte, and before
+ * the token is put in a header, the address is checked against the link again. Shared by JSON calls and streams.
  */
-export async function bridgeCall(ctx: BridgeContext, request: BridgeRequest): Promise<unknown> {
+export async function openRequest(ctx: BridgeContext, request: OpenRequest): Promise<Opened> {
   const { method, path } = request;
   const fail = (error: BridgeError): never => {
     ctx.log.warn({ method, path: logPath(path), status: error.status, code: error.code }, "bridge: request failed");
@@ -140,53 +173,77 @@ export async function bridgeCall(ctx: BridgeContext, request: BridgeRequest): Pr
   };
   const url = new URL(path, ctx.origin);
   for (const [key, value] of Object.entries(request.query ?? {})) if (value !== undefined && value !== "") url.searchParams.set(key, String(value));
-  // Before any byte, and before the token is put in a header.
   if (!linkAllowed(ctx.origin) || url.origin !== ctx.origin || !path.startsWith("/")) return fail(new BridgeError("protocol", null, true));
 
-  const deadline = AbortSignal.timeout(request.timeoutMs);
-  const headers: Record<string, string> = {
-    authorization: `Bearer ${ctx.token}`,
-    "x-company-id": BRIDGE_OWNER_ID,
-    accept: "application/json",
-    ...(request.body !== undefined ? { "content-type": "application/json" } : {}),
-  };
+  const headers: Record<string, string> = { authorization: `Bearer ${ctx.token}`, "x-company-id": BRIDGE_OWNER_ID, accept: "application/json", ...request.headers };
   let response: Response;
   try {
     response = await ctx.fetch(url.toString(), {
       method,
       headers,
-      body: request.body !== undefined ? JSON.stringify(request.body) : undefined,
+      body: request.body,
       redirect: "manual",
-      signal: deadline,
-    });
+      signal: request.signal,
+      // A streamed body (an upload) is sent as it is read.
+      ...(request.body instanceof ReadableStream ? { duplex: "half" } : {}),
+    } as RequestInit);
   } catch {
     // Only the kind: a fetch error message can quote the address.
-    return fail(new BridgeError(deadline.aborted ? "timeout" : "network", null, true));
+    return fail(new BridgeError(request.signal.aborted ? "timeout" : "network", null, true));
   }
-
-  const { status } = response;
-  if (status >= 300 && status < 400) {
+  if (response.status >= 300 && response.status < 400) {
     await response.body?.cancel().catch(() => undefined);
-    return fail(new BridgeError("protocol", status, true));
+    return fail(new BridgeError("protocol", response.status, true));
   }
-  const ok = status >= 200 && status < 300;
+  return { response, signal: request.signal, fail };
+}
+
+/** The error of a non-2xx answer: the bridge's own code when its (capped) body gives one, else a transport code. */
+export async function answerError(opened: Opened): Promise<BridgeError> {
+  const { response, signal } = opened;
   let parsed: unknown;
   try {
-    parsed = parseJson(await readCapped(response, ok ? Math.min(request.maxBytes ?? BRIDGE_LIMITS.responseMaxBytes, BRIDGE_LIMITS.responseMaxBytes) : BRIDGE_LIMITS.errorBodyMaxBytes, deadline));
+    parsed = parseJson(await readCapped(response, BRIDGE_LIMITS.errorBodyMaxBytes, signal));
   } catch (error) {
-    if (error instanceof BridgeError) return fail(error);
-    return fail(new BridgeError(deadline.aborted ? "timeout" : "network", status, true));
-  }
-
-  if (ok) {
-    if (Array.isArray(parsed)) return parsed;
-    if (isObject(parsed) && !("error" in parsed)) return parsed;
-    if (parsed === undefined && request.allowEmpty) return null;
-    // A 2xx carrying `error`, an empty or non-JSON body: not an answer of the contract.
-    return fail(new BridgeError("protocol", status, true));
+    return error instanceof BridgeError ? error : new BridgeError(signal.aborted ? "timeout" : "network", response.status, true);
   }
   const code = isObject(parsed) && typeof parsed.error === "string" && ERROR_CODE.test(parsed.error) ? parsed.error : null;
-  if (code) return fail(new BridgeError(code, status));
+  if (code) return new BridgeError(code, response.status);
   // Without the bridge's error body, a 404 is a route an older bridge does not have.
-  return fail(new BridgeError(status === 404 ? "outdated" : "protocol", status, true));
+  return new BridgeError(response.status === 404 ? "outdated" : "protocol", response.status, true);
+}
+
+/** Reads a 2xx JSON answer: an object without `error`, or an array; anything else is `protocol`. */
+export async function answerJson(opened: Opened, maxBytes: number, allowEmpty = false): Promise<unknown> {
+  const { response, signal, fail } = opened;
+  let parsed: unknown;
+  try {
+    parsed = parseJson(await readCapped(response, Math.min(maxBytes, BRIDGE_LIMITS.responseMaxBytes), signal));
+  } catch (error) {
+    if (error instanceof BridgeError) return fail(error);
+    return fail(new BridgeError(signal.aborted ? "timeout" : "network", response.status, true));
+  }
+  if (Array.isArray(parsed)) return parsed;
+  if (isObject(parsed) && !("error" in parsed)) return parsed;
+  if (parsed === undefined && allowEmpty) return null;
+  // A 2xx carrying `error`, an empty or non-JSON body: not an answer of the contract.
+  return fail(new BridgeError("protocol", response.status, true));
+}
+
+/**
+ * Sends one request. Success is a 2xx with a JSON object (without `error`) or array; anything else throws a
+ * BridgeError: the bridge's own code when it gave one, else a transport code.
+ */
+export async function bridgeCall(ctx: BridgeContext, request: BridgeRequest): Promise<unknown> {
+  const opened = await openRequest(ctx, {
+    method: request.method,
+    path: request.path,
+    query: request.query,
+    // One deadline for the whole request, body included.
+    signal: AbortSignal.timeout(request.timeoutMs),
+    ...(request.body !== undefined ? { headers: { "content-type": "application/json" }, body: JSON.stringify(request.body) } : {}),
+  });
+  const { status } = opened.response;
+  if (status < 200 || status >= 300) return opened.fail(await answerError(opened));
+  return answerJson(opened, request.maxBytes ?? BRIDGE_LIMITS.responseMaxBytes, request.allowEmpty);
 }
