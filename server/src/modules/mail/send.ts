@@ -14,7 +14,7 @@ import { AppError, validationError } from "../../lib/errors.js";
 import { publish } from "../../lib/events.js";
 import { buildRawMessage, forwardSubject, type OutgoingAttachment, referencesFor, replySubject } from "../../mail/compose.js";
 import { mailNotFound } from "../../mail/errors.js";
-import { assertUidValidity, decodeFolderId, roleFolders } from "../../mail/folders.js";
+import { assertCommandOk, assertUidValidity, decodeFolderId, roleFolders } from "../../mail/folders.js";
 import { MAIL_LIMITS, sentCopyRule } from "../../mail/providers.js";
 import type { MailRuntime } from "../../mail/runtime.js";
 import type { MailClient } from "../../mail/sessions.js";
@@ -153,10 +153,10 @@ export async function copyToSent(client: MailClient, messageId: string, raw: Buf
   return (await client.append(sent.path, raw, ["\\Seen"], new Date())) ? "appended" : "failed";
 }
 
-async function flagOrigin(client: MailClient, origin: Origin, flag: string): Promise<void> {
+export async function flagOrigin(client: MailClient, origin: Origin, flag: string): Promise<void> {
   const box = await client.mailboxOpen(origin.path);
   if (String(box.uidValidity) !== origin.uidValidity) return;
-  await client.messageFlagsAdd(String(origin.uid), [flag], { uid: true });
+  assertCommandOk(await client.messageFlagsAdd(String(origin.uid), [flag], { uid: true }));
 }
 
 async function ownerName(db: Db): Promise<string> {

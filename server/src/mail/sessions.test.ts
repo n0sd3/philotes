@@ -11,11 +11,12 @@ class StubClient extends EventEmitter {
   capabilities = new Map<string, boolean>();
   constructor(
     readonly options: { auth: { user: string; pass: string } },
-    private readonly behaviour: { refuse?: boolean },
+    private readonly behaviour: { refuse?: boolean; hold?: Promise<void> },
   ) {
     super();
   }
   async connect() {
+    await this.behaviour.hold;
     if (this.behaviour.refuse) throw Object.assign(new Error("refused"), { authenticationFailed: true, serverResponseCode: "AUTHENTICATIONFAILED" });
     this.usable = true;
   }
@@ -39,7 +40,7 @@ function setup(options: { refuse?: boolean; now?: () => number } = {}) {
   const clients: StubClient[] = [];
   let secret = "sealed-1";
   const marks: Array<[string, string, string]> = [];
-  const behaviour = { refuse: options.refuse ?? false };
+  const behaviour: { refuse: boolean; hold?: Promise<void> } = { refuse: options.refuse ?? false };
   const sessions = new MailSessions({
     loadAccount: async (accountId): Promise<AccountConnection> => ({
       accountId,
@@ -173,6 +174,49 @@ describe("MailSessions", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("a server that ignores LOGOUT does not keep the socket: idle close and closeAll hard-close after logoutMs", async () => {
+    vi.useFakeTimers();
+    try {
+      const { sessions, clients } = setup();
+      await sessions.run("a", async () => 1);
+      await sessions.run("b", async () => 1);
+      for (const client of clients) client.logout = () => new Promise(() => undefined);
+      vi.advanceTimersByTime(MAIL_LIMITS.commandIdleMs + 1);
+      expect(clients[0]!.closed).toBe(false);
+      vi.advanceTimersByTime(MAIL_LIMITS.logoutMs + 1);
+      expect(clients.map((c) => c.closed)).toEqual([true, true]);
+      await sessions.run("c", async () => 1);
+      const closing = sessions.closeAll();
+      vi.advanceTimersByTime(MAIL_LIMITS.logoutMs + 1);
+      await closing;
+      expect(clients[2]!.closed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("after forgetAccount no connection of that account stays open or opens: not even work that had already loaded the row", async () => {
+    const { sessions, clients, behaviour } = setup();
+    let release!: () => void;
+    behaviour.hold = new Promise<void>((resolve) => (release = resolve));
+    const inFlight = sessions.run("a", async () => 1);
+    const settled = inFlight.catch((error) => error);
+    await vi.waitFor(() => expect(clients).toHaveLength(1));
+    sessions.forgetAccount("a");
+    release();
+    expect(await settled).toMatchObject({ code: "NOT_FOUND" });
+    expect(clients[0]!.closed).toBe(true);
+    await expect(sessions.run("a", async () => 2)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(clients).toHaveLength(1);
+    expect(sessions.connections()).toBe(0);
+    // The removal failed: the account is back.
+    sessions.allow("a");
+    behaviour.hold = undefined;
+    await sessions.run("a", async () => 3);
+    expect(clients).toHaveLength(2);
+    await sessions.closeAll();
   });
 
   it("the memo is bounded: entries, size, a quarter per entry, and forgetAccount", () => {

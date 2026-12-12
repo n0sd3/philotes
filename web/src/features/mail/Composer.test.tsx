@@ -86,6 +86,37 @@ describe("Composer", () => {
     expect(onSent).not.toHaveBeenCalled();
   });
 
+  it("keeps no body or file in the mutation cache once a send failed", async () => {
+    const { queryClient } = setup(NEW, [failed("MAIL_SEND_FAILED")]);
+    await type("To", "ana@example.com,");
+    await userEvent.type(screen.getByRole("textbox", { name: "Message" }), "confidential body");
+    await userEvent.upload(screen.getByTestId("mail-attach"), new File(["secret"], "secret.pdf"));
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    // The error stays on screen (the composer copies it); the payload does not stay behind it.
+    expect(await screen.findByText(/The message was not sent/)).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.getMutationCache().getAll()).toEqual([]));
+  });
+
+  it("shows that it is sending for the whole wait, and a second submit sends nothing", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { fetchMock, sends, onSent } = setup(NEW);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input, init) => {
+      await gate;
+      return answer(input, init);
+    });
+    await type("To", "ana@example.com,");
+    await userEvent.type(screen.getByRole("textbox", { name: "Subject" }), "Hello");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(/Sending/);
+    await userEvent.type(screen.getByRole("textbox", { name: "Subject" }), "{Enter}");
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+    release();
+    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+    expect(sends()).toHaveLength(1);
+  });
+
   it("says honestly that an uncertain send may have gone out, and asks before sending again with a new key", async () => {
     const { sends, onSent } = setup(NEW, [failed("MAIL_SEND_UNCERTAIN")]);
     await type("To", "ana@example.com,");

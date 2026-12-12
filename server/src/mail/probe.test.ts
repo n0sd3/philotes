@@ -99,3 +99,33 @@ describe("IMAP user candidates", () => {
     expect(tried).toEqual(["ana"]);
   });
 });
+
+describe("IMAP probe deadline", () => {
+  it("is one budget for all user candidates, not one per candidate", async () => {
+    const saved = MAIL_LIMITS.probeMs;
+    MAIL_LIMITS.probeMs = 200;
+    try {
+      const connectors = {
+        ...defaultConnectors,
+        createImapClient: (options: { auth?: { user: string } }) => ({
+          on: () => undefined,
+          close: () => undefined,
+          connect: async () => {
+            // The first candidate is refused after 120 ms; the second never answers.
+            if (options.auth!.user === "ana") {
+              await new Promise((resolve) => setTimeout(resolve, 120));
+              throw Object.assign(new Error("no"), { authenticationFailed: true });
+            }
+            await new Promise(() => undefined);
+          },
+        }),
+      };
+      const started = Date.now();
+      const result = await probeImap(connectors as never, "icloud", { host: "imap.mail.me.com", port: 993, security: "tls" }, ["ana", "ana@icloud.com"], "pw");
+      expect(result.ok).toBe(false);
+      expect(Date.now() - started).toBeLessThan(280);
+    } finally {
+      MAIL_LIMITS.probeMs = saved;
+    }
+  });
+});

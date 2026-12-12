@@ -54,12 +54,25 @@ async function readPart(client: MailClient, uid: number, part: string, maxBytes:
     const buffer = Buffer.from(chunk as Buffer);
     chunks.push(buffer.subarray(0, Math.max(0, maxBytes - total)));
     total += buffer.length;
-    if (total >= maxBytes) {
+    // Past the cap, not at it: a part of exactly maxBytes ends by itself and is complete.
+    if (total > maxBytes) {
       downloaded.content.destroy();
       break;
     }
   }
   return { bytes: Buffer.concat(chunks), cut: total > maxBytes };
+}
+
+/**
+ * The part's bytes as text in its declared charset. imapflow undoes the transfer encoding only, so the bytes are
+ * handed to mailparser as a one-part message (the same decoder the small messages go through).
+ */
+async function decodeBody(bytes: Buffer, type: "text/html" | "text/plain", charset: string | null): Promise<string> {
+  // Anything that is not a plain token never reaches the synthetic header.
+  if (!charset || /^utf-?8$/i.test(charset) || !/^[\w.:-]+$/.test(charset)) return bytes.toString("utf8");
+  const head = Buffer.from(`Content-Type: ${type}; charset=${charset}\r\nContent-Transfer-Encoding: 8bit\r\n\r\n`);
+  const parsed = await simpleParser(Buffer.concat([head, bytes]), PARSE_OPTIONS);
+  return (type === "text/html" ? parsed.html || "" : parsed.text) || "";
 }
 
 async function readPartial(client: MailClient, uid: number, parts: BodyParts): Promise<RawContent> {
@@ -79,8 +92,8 @@ async function readPartial(client: MailClient, uid: number, parts: BodyParts): P
     inlineImages.set(image.contentId, dataUri(image.contentType, content.bytes));
   }
   return {
-    html: html ? html.bytes.toString("utf8") : null,
-    text: text ? text.bytes.toString("utf8") : null,
+    html: html ? await decodeBody(html.bytes, "text/html", parts.html!.charset) : null,
+    text: text ? await decodeBody(text.bytes, "text/plain", parts.text!.charset) : null,
     inlineImages,
     headers,
     cut: Boolean(html?.cut || text?.cut),

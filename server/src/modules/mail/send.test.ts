@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { MAIL_LIMITS } from "../../mail/providers.js";
 import type { MailClient } from "../../mail/sessions.js";
-import { copyToSent, sendFingerprint } from "./send.js";
+import { copyToSent, flagOrigin, sendFingerprint } from "./send.js";
 
 const saved = MAIL_LIMITS.sentProbeDelayMs;
 afterEach(() => {
@@ -67,5 +67,20 @@ describe("send fingerprint", () => {
     ]) {
       expect(changed).not.toBe(base);
     }
+  });
+});
+
+describe("flagOrigin", () => {
+  const origin = { path: "INBOX", uidValidity: "7", uid: 1 } as never;
+  const flagging = (result: unknown, uidValidity = 7n) =>
+    ({ mailboxOpen: async () => ({ uidValidity }), messageFlagsAdd: async () => result }) as unknown as MailClient;
+
+  it("a STORE the server refuses is an error the caller logs, not a silent success", async () => {
+    await expect(flagOrigin(flagging(false), origin, "\\Answered")).rejects.toMatchObject({ code: "MAIL_COMMAND_FAILED" });
+    await expect(flagOrigin(flagging(true), origin, "\\Answered")).resolves.toBeUndefined();
+  });
+
+  it("another UIDVALIDITY flags nothing", async () => {
+    await expect(flagOrigin(flagging(false, 8n), origin, "\\Answered")).resolves.toBeUndefined();
   });
 });

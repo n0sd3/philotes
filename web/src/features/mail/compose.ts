@@ -55,7 +55,7 @@ type Origin = Pick<MailMessage, "from" | "to" | "cc" | "replyTo">;
 export function replyTargets(message: Origin, own: string, all: boolean): { to: MailAddress[]; cc: MailAddress[] } {
   const me = own.trim().toLowerCase();
   const fromMe = message.from !== null && key(message.from) === me;
-  const primary = fromMe ? message.to : message.replyTo.length > 0 ? message.replyTo.slice(0, 1) : message.from ? [message.from] : [];
+  const primary = fromMe ? message.to : message.replyTo.length > 0 ? message.replyTo : message.from ? [message.from] : [];
   const skip = new Set([me]);
   const to = unique(primary, skip);
   // A message to ourselves only: the reply goes back to us rather than nowhere.

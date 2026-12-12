@@ -31,6 +31,10 @@ describe("replyTargets", () => {
     expect(replyTargets({ ...origin, replyTo: [bob] }, "me@example.com", false).to).toEqual([bob]);
   });
 
+  it("keeps every Reply-To address, not only the first", () => {
+    expect(replyTargets({ ...origin, replyTo: [bob, { name: "", address: "audit@example.com" }] }, "me@example.com", false).to).toEqual([bob, { name: "", address: "audit@example.com" }]);
+  });
+
   it("goes back to the recipients of a message this account sent", () => {
     expect(replyTargets({ from: me, to: [ana, bob], cc: [], replyTo: [] }, "me@example.com", false).to).toEqual([ana, bob]);
   });

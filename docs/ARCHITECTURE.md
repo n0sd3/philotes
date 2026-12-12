@@ -1035,7 +1035,7 @@ Gmail and iCloud answer `NO [AUTHENTICATIONFAILED]` to temporary blocks too (too
    - the subject on one line;
    - `text/plain; charset=utf-8` only (no HTML alternative in v0.4);
    - `Message-ID: <uuid@domain of the account's address>`, `Date`, and the threading headers;
-   - attachments with names through `sanitizeFileName`. Their type is kept, except html, xhtml, svg, xml, javascript and css, which go out as `application/octet-stream` (kept).
+   - attachments with names through `sanitizeFileName`. Their type is kept, except html, xhtml, svg, any xml type, javascript/ecmascript and css (`isActiveType`), which go out as `application/octet-stream` (kept).
    
    The envelope is from = the account address, to = to + cc + bcc.
 6. **SMTP** (`smtp.ts`): TLS rules above; connect, greeting and socket 30 s.
@@ -1285,6 +1285,9 @@ Server side (the server engineer):
 12. **`MailSessions.opened`** counts the connections opened since start (read by the tests that prove reuse and reconnection).
 13. **STARTTLS is required, verified.** With `doSTARTTLS: true` imapflow does not log in to a server that does not offer STARTTLS, and nodemailer with `requireTLS` does not authenticate (unit test with a local fake server, `mail/probe.test.ts`). Left unset, imapflow upgrades only when offered and otherwise logs in over clear text, which is why the option is always set.
 14. **The architect's question 5** (an `srcdoc` frame under `default-src 'self'` with no `frame-src`): not verified in a browser by the server engineer. The header change (`img-src … https:`) is made.
+15. **Screens after review.** A list selection is dropped when the folder's `uidValidity` changes (the same uid is another message). A refused password (`MAIL_ACCOUNT_AUTH_ERROR`/`MAIL_AUTH_FAILED`) in any mail query or mutation refreshes the account list. A send's body and files leave the mutation cache as soon as it settles (`useTransientMutation`); the composer keeps the error. Reply and Reply all use every `Reply-To` address. The search box follows `?q=` when history changes it.
+
+16. **After the first review.** A graceful LOGOUT is bounded by `MAIL_LIMITS.logoutMs` (3 s), then the socket is closed, so an idle or removed connection never outlives its slot. Removing an account marks it in `MailSessions` before the row is deleted: work that had already loaded the row fails with 404 instead of opening a connection (`allow()` lifts the mark when the delete fails). An attachment download sends nothing until the first byte (or the end) is in hand, so an early IMAP failure is the mapped 502/504 and not a cut connection. A passing `POST /test` clears the account's refusal streak. A partial read decodes the body part in the charset of its `BODYSTRUCTURE` through mailparser (token charsets only; anything else is read as UTF-8); a part is "cut" only when more bytes than the cap exist. The probe deadline is one budget for all user candidates; the purge of old send keys runs inside the job's budget (skipped for that tick when it is spent); a refused `\Answered`/`$Forwarded` STORE is logged. `isActiveType` (`lib/media.ts`) is the outgoing denylist: html, any xml (`+xml`), svg, css and every java/ecmascript type. Serving uses the stricter allow-list `isInlineType`, which no active type can pass, so the two cannot disagree.
 
 ## Not built yet
 

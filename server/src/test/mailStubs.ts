@@ -39,6 +39,7 @@ class StubImap extends EventEmitter {
     return ["INBOX", "Trash", "Archive"].map((path) => ({ path, name: path, delimiter: "/", flags: new Set<string>() }));
   }
   async status() {
+    this.state.statusCalls += 1;
     if (this.state.statusRefused) return false;
     return { path: "INBOX", messages: this.state.inbox.messages, unseen: this.state.inbox.unseen, uidNext: this.state.inbox.messages + 1, uidValidity: 1n };
   }
@@ -66,7 +67,7 @@ class StubImap extends EventEmitter {
   }
   async download() {
     this.state.changes.push("download");
-    return {};
+    return this.state.downloadStream ? { content: this.state.downloadStream() } : {};
   }
   async search() {
     return this.state.searchResult;
@@ -96,6 +97,10 @@ type StubState = {
   messageSize: number;
   searchResult: number[] | false;
   statusRefused: boolean;
+  /** STATUS commands the stub received. */
+  statusCalls: number;
+  /** Content of `download()` (default: none). */
+  downloadStream: (() => Readable) | null;
   imapLogins: string[];
   sent: Array<{ envelope: { from: string; to: string[] }; raw: Buffer }>;
   inbox: { messages: number; unseen: number };
@@ -115,6 +120,8 @@ export const stubState = (): StubState => ({
   messageSize: 1000,
   searchResult: [],
   statusRefused: false,
+  statusCalls: 0,
+  downloadStream: null,
   imapLogins: [],
   sent: [],
   inbox: { messages: 0, unseen: 0 },

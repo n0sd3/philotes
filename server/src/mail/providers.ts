@@ -61,6 +61,8 @@ export const MAIL_LIMITS = {
   transferIdleMs: 45_000,
   socketIdleMs: 300_000,
   probeMs: 20_000,
+  // A server may ignore LOGOUT: past this the socket is closed, so a dropped connection never outlives its slot.
+  logoutMs: 3_000,
   probePhaseMs: 10_000,
   smtpMs: 30_000,
   // A hostile server cannot make one literal or one response exhaust memory.

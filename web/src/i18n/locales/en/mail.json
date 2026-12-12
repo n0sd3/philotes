@@ -146,6 +146,7 @@
     "textTooLong": "At most {{max}} characters.",
     "attach": "Attach files",
     "attachmentLimits": "{{files}} of {{maxFiles}} files · {{size}} of {{maxSize}}",
+    "sending": "Sending… this can take a few seconds. Do not close this window.",
     "uncertain": "The message may have been sent. Look in Sent before sending it again.",
     "sendAgainTitle": "Send again?",
     "sendAgainMessage": "The earlier attempt may have reached the recipients. Sending again can deliver the message twice.",

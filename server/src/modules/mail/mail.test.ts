@@ -1,5 +1,6 @@
 // Mail routes with stub IMAP and SMTP (no network): accounts, the secret, the send key states and the gates.
 // The protocol itself is tested against a real server in the *.mail.test.ts files.
+import { Readable } from "node:stream";
 import { and, eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mailAccounts, mailSends } from "../../db/schema.js";
@@ -132,7 +133,15 @@ describe("accounts", () => {
     const [row] = await ctx.db.select().from(mailAccounts);
     expect(row).toMatchObject({ status: "auth_error", lastErrorCode: "SECRET_UNREADABLE" });
     const test = await call({ method: "POST", url: `/api/v1/mail/accounts/${id}/test` });
-    expect(test.json().error.code).toBe("MAIL_ACCOUNT_AUTH_ERROR");
+    expect(test.json().error).toMatchObject({ code: "MAIL_ACCOUNT_AUTH_ERROR", details: { lastErrorCode: "SECRET_UNREADABLE" } });
+  });
+
+  it("a passing test of an active account clears its streak of refusals", async () => {
+    const { id } = await addAccount();
+    const [row] = await ctx.db.select().from(mailAccounts);
+    const recordSuccess = vi.spyOn(ctx.app.mail.gate, "recordSuccess");
+    expect((await call({ method: "POST", url: `/api/v1/mail/accounts/${id}/test` })).statusCode).toBe(200);
+    expect(recordSuccess).toHaveBeenCalledWith(id, row!.secret);
   });
 
   it("removes an account and its send keys", async () => {
@@ -142,6 +151,7 @@ describe("accounts", () => {
     expect(res.statusCode).toBe(204);
     expect(await ctx.db.$count(mailAccounts)).toBe(0);
     expect(await ctx.db.$count(mailSends)).toBe(0);
+    expect(ctx.app.mail.sessions.connections()).toBe(0);
     expect((await call({ method: "DELETE", url: `/api/v1/mail/accounts/${id}` })).statusCode).toBe(404);
   });
 
@@ -297,6 +307,19 @@ describe("sending", () => {
 describe("mailbox preconditions", () => {
   const INBOX = "SU5CT1g";
 
+  it("an attachment stream that fails before its first byte is a mailbox error, not a cut connection", async () => {
+    const { id } = await addAccount();
+    stub.state.downloadStream = () =>
+      new Readable({
+        read() {
+          this.destroy(Object.assign(new Error("reset"), { code: "ECONNRESET" }));
+        },
+      });
+    const res = await call({ method: "GET", url: `/api/v1/mail/accounts/${id}/folders/SU5CT1g/messages/7/1/attachments/2` });
+    expect(res.statusCode).toBe(502);
+    expect(res.json().error.code).toMatch(/^MAIL_/);
+  });
+
   it("a stale UIDVALIDITY changes and reads nothing: read, attachment, flags, move, delete and a reply's source", async () => {
     const { id } = await addAccount();
     const base = `/api/v1/mail/accounts/${id}/folders/${INBOX}`;
@@ -386,8 +409,10 @@ describe("unread and the person's e-mail", () => {
     stub.state.inbox = { messages: 5, unseen: 3 };
     await mailJob.run({ db: ctx.db, log: ctx.app.log, now: new Date(), mail: ctx.app.mail });
     const logins = stub.state.imapLogins.length;
+    const statuses = stub.state.statusCalls;
     expect((await call({ method: "GET", url: "/api/v1/mail/unread" })).json()).toEqual({ total: 3, accounts: [{ accountId: id, unseen: 3 }] });
     expect(stub.state.imapLogins).toHaveLength(logins);
+    expect(stub.state.statusCalls).toBe(statuses);
   });
 
   it("a person with no address answers empty without contacting any provider", async () => {

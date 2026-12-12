@@ -12,7 +12,7 @@ import StarBorderIcon from "@mui/icons-material/StarBorder";
 import StarIcon from "@mui/icons-material/Star";
 import type { MailListItem } from "@philotes/shared";
 import { Alert, Box, Button, Checkbox, IconButton, List, ListItem, ListItemButton, Menu, MenuItem, Paper, TextField, Typography } from "@mui/material";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link as RouterLink } from "react-router";
 import { useAccountTimeZone } from "../../app/auth";
@@ -96,6 +96,7 @@ export function MailList({ ctx, selectedUid, onSearch, onOpenFolders }: Props) {
   const flags = useFlagMessages();
   const move = useMoveMessages();
   const remove = useDeleteMessages();
+  const uidValidity = list.data?.pages[0]?.uidValidity ?? "";
   const [text, setText] = useState(q);
   const typed = useDebouncedValue(text.trim());
   const [selected, setSelected] = useState<number[]>([]);
@@ -103,12 +104,25 @@ export function MailList({ ctx, selectedUid, onSearch, onOpenFolders }: Props) {
   const [moveAnchor, setMoveAnchor] = useState<HTMLElement | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  // The last ?q= this box wrote itself: a q that differs came from outside (Back/Forward) and the box follows it.
+  const written = useRef(q);
   useEffect(() => {
-    if (typed !== q) onSearch(typed);
+    // A debounced value the box no longer shows (history moved it meanwhile) must not overwrite the address.
+    if (typed !== q && typed === text.trim()) {
+      written.current = typed;
+      onSearch(typed);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typed]);
-  // A new search or folder is another list: what was ticked in the old one is not ticked here.
-  useEffect(() => setSelected([]), [q, folderId, account.id]);
+  useEffect(() => {
+    if (q !== written.current) {
+      written.current = q;
+      setText(q);
+    }
+  }, [q]);
+  // A new search or folder is another list, and a renumbered folder (new uidValidity) reuses uids for other messages:
+  // what was ticked before is not ticked here, or an action would hit a different message.
+  useEffect(() => setSelected([]), [q, folderId, account.id, uidValidity]);
   useEffect(() => {
     if (isUidValidityChanged(list.error)) ctx.onUidValidityChanged();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -119,10 +133,13 @@ export function MailList({ ctx, selectedUid, onSearch, onOpenFolders }: Props) {
     // Paging by sequence can repeat a row when mail arrives between two pages.
     return (list.data?.pages ?? []).flatMap((page) => page.items.map((item) => ({ item, uidValidity: page.uidValidity }))).filter(({ item }) => !seen.has(item.uid) && !!seen.add(item.uid));
   }, [list.data]);
-  const uidValidity = list.data?.pages[0]?.uidValidity ?? "";
   const selection = { accountId: account.id, folderId, uidValidity, uids: selected };
   const destinations = ctx.folders.filter((f) => f.id !== folderId);
-  const failed = (error: unknown) => isUidValidityChanged(error) && ctx.onUidValidityChanged();
+  const failed = (error: unknown) => {
+    if (!isUidValidityChanged(error)) return;
+    setSelected([]);
+    ctx.onUidValidityChanged();
+  };
   const actionError = flags.error ?? move.error ?? remove.error;
   const busy = flags.isPending || move.isPending || remove.isPending;
   const showCheckbox = !ctx.narrow || selecting;

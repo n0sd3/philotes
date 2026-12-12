@@ -2,7 +2,7 @@
 // The body is plain text in v0.4; Bcc travels only in the envelope.
 import { randomUUID } from "node:crypto";
 import MailComposer from "nodemailer/lib/mail-composer";
-import { mimeEssence, sanitizeFileName } from "../lib/media.js";
+import { isActiveType, mimeEssence, sanitizeFileName } from "../lib/media.js";
 
 export type Recipient = { name: string; address: string };
 
@@ -57,13 +57,10 @@ export function referencesFor(parent: { messageId: string | null; references: st
   return { ...(id ? { inReplyTo: `<${id}>` } : {}), references: chain.slice(-MAX_REFERENCES).map((item) => `<${item}>`) };
 }
 
-// Types a browser renders (and runs) when opened: an attachment never goes out with them.
-const ACTIVE_TYPES = new Set(["text/html", "application/xhtml+xml", "image/svg+xml", "text/xml", "application/xml", "text/javascript", "application/javascript", "text/css"]);
-
 /** The type an outgoing attachment is labelled with. */
 export function outgoingType(mime: string | undefined): string {
   const type = mimeEssence(mime ?? "");
-  if (!/^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/.test(type) || ACTIVE_TYPES.has(type)) return "application/octet-stream";
+  if (!/^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/.test(type) || isActiveType(type)) return "application/octet-stream";
   return type;
 }
 

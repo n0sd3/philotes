@@ -182,13 +182,13 @@ export function sendMail(accountId: string, payload: MailSendInput, files: SendF
   return api.post<MailSendResult>(`${base(accountId)}/send`, form);
 }
 
-/** The variables hold the files: nothing of them stays in the cache once the send ended. */
-export function useSendMail() {
+/** The variables hold the body and the files: they are dropped from the mutation cache as soon as the send settles (see connections/api.ts). */
+export function useSendMail(onSent: (result: MailSendResult) => void, onFailure: (error: Error) => void) {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: ({ accountId, payload, files }: { accountId: string; payload: MailSendInput; files: SendFiles }) => sendMail(accountId, payload, files),
-    networkMode: "always",
-    gcTime: 0,
-    onSuccess: (_, vars) => void queryClient.invalidateQueries({ queryKey: ["mail", "list", vars.accountId] }),
-  });
+  return useTransientMutation(
+    ({ accountId, payload, files }: { accountId: string; payload: MailSendInput; files: SendFiles }) => sendMail(accountId, payload, files),
+    onSent,
+    () => void queryClient.invalidateQueries({ queryKey: ["mail", "list"] }),
+    onFailure,
+  );
 }

@@ -43,10 +43,15 @@ describe("attachment parts", () => {
 
   it("picks the body parts for a partial read", () => {
     expect(pickBodyParts(structure)).toEqual({
-      text: { part: "1.1.1", size: 10 },
-      html: { part: "1.1.2", size: 20 },
+      text: { part: "1.1.1", size: 10, charset: null },
+      html: { part: "1.1.2", size: 20, charset: null },
       inline: [{ part: "1.2", contentId: "logo@x", contentType: "image/png", size: 100 }],
     });
+  });
+
+  it("carries the declared charset of the text part", () => {
+    const latin = { type: "text/plain", part: "1", size: 5, parameters: { charset: "iso-8859-1" } } as unknown as MessageStructureObject;
+    expect(pickBodyParts(latin).text).toEqual({ part: "1", size: 5, charset: "iso-8859-1" });
   });
 });
 
@@ -58,6 +63,8 @@ describe("attachment safety", () => {
     ["text/html", "application/octet-stream"],
     ["image/svg+xml", "application/octet-stream"],
     ["application/xml", "application/octet-stream"],
+    ["application/ecmascript", "application/octet-stream"],
+    ["application/atom+xml", "application/octet-stream"],
     ["text/javascript", "application/octet-stream"],
   ])("%s is served as %s, always as a download", (type, served) => {
     const headers = attachmentHeaders("file", type);

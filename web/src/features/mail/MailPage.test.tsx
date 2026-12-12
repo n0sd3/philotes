@@ -117,6 +117,30 @@ describe("the list", () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("messages?q=lunch"))).toBe(true);
   });
 
+  it("follows ?q= when the address changes from outside (Back)", async () => {
+    const { router } = setup(`/email/${ACCOUNT_ID}/${INBOX}?q=lunch`, [route(`${BASE}/folders/${INBOX}/messages?q=lunch`, page([listItem(2)]))]);
+    const box = await screen.findByRole("searchbox", { name: "Search this folder" });
+    expect(box).toHaveValue("lunch");
+    await act(() => router.navigate(`/email/${ACCOUNT_ID}/${INBOX}?q=dinner`));
+    await waitFor(() => expect(box).toHaveValue("dinner"));
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(box).toHaveValue("lunch"));
+  });
+
+  it("asks the account list again when any mail answer says the password was refused", async () => {
+    const state = { accounts: ACCOUNTS as unknown };
+    const refused = { error: { code: "MAIL_ACCOUNT_AUTH_ERROR", message: "x" } };
+    const fetchMock = mockApi([
+      { method: "GET", path: "/mail/accounts", get body() { return state.accounts; }, status: 200 },
+      route(`${BASE}/folders`, { items: FOLDERS }),
+      // The list answers last; by then the server has marked the account.
+      { method: "GET", path: `${BASE}/folders/${INBOX}/messages`, get body() { state.accounts = { items: [account({ status: "auth_error" })], providers: ["icloud"] }; return refused; }, status: 409 },
+    ]);
+    renderPage(<MailPage />, PATTERN, `/email/${ACCOUNT_ID}/${INBOX}`);
+    expect(await screen.findByRole("button", { name: "Update password" })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([u]) => String(u) === "/api/v1/mail/accounts")).toHaveLength(2);
+  });
+
   it("selects several messages and applies one action to all of them, then clears the selection", async () => {
     const { posted } = setup(`/email/${ACCOUNT_ID}/${INBOX}`, [route(`${BASE}/folders/${INBOX}/move`, { moved: 2, destination: { folderId: "QXJjaGl2ZQ", role: "archive" }, counts: [] }, 200, "POST")]);
     await userEvent.click(await screen.findByRole("checkbox", { name: "Select Subject 3" }));
@@ -126,6 +150,21 @@ describe("the list", () => {
     await userEvent.click(within(bar).getByRole("button", { name: "Archive" }));
     await waitFor(() => expect(posted(`${BASE}/folders/${INBOX}/move`)).toEqual([{ uidValidity: "100", uids: [3, 2], to: { role: "archive" } }]));
     await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Actions for the selected messages" })).not.toBeInTheDocument());
+  });
+
+  it("drops the selection when the folder is renumbered, so an old uid never hits another message", async () => {
+    const answer = page([listItem(3), listItem(2)]);
+    const del = route(`${BASE}/folders/${INBOX}/delete`, { deleted: 1, permanent: false, counts: [] }, 200, "POST");
+    const fetchMock = mockApi([route("/mail/accounts", ACCOUNTS), route(`${BASE}/folders`, { items: FOLDERS }), route(`${BASE}/folders/${INBOX}/messages`, answer), del]);
+    const { queryClient } = renderPage(<MailPage />, PATTERN, `/email/${ACCOUNT_ID}/${INBOX}`);
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Select Subject 3" }));
+    expect(screen.getByRole("toolbar", { name: "Actions for the selected messages" })).toBeInTheDocument();
+    // Same uid, new uidValidity: another message now.
+    answer.uidValidity = "200";
+    await act(() => queryClient.invalidateQueries({ queryKey: ["mail", "list"] }));
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Actions for the selected messages" })).not.toBeInTheDocument());
+    expect(screen.getByRole("checkbox", { name: "Select Subject 3" })).not.toBeChecked();
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
 
   it("asks before deleting for good in the Trash", async () => {

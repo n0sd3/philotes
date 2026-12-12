@@ -8,7 +8,7 @@ class ProbeTimeout extends Error {
   code = "ETIMEOUT";
 }
 
-async function withDeadline<T>(work: Promise<T>, onTimeout: () => void): Promise<T> {
+async function withDeadline<T>(work: Promise<T>, onTimeout: () => void, ms: number = MAIL_LIMITS.probeMs): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
@@ -17,7 +17,7 @@ async function withDeadline<T>(work: Promise<T>, onTimeout: () => void): Promise
         timer = setTimeout(() => {
           onTimeout();
           reject(new ProbeTimeout("timeout"));
-        }, MAIL_LIMITS.probeMs);
+        }, ms);
       }),
     ]);
   } finally {
@@ -42,13 +42,15 @@ export async function probeImap(
   password: string,
 ): Promise<MailProbe & { user: string | null }> {
   let last: MailProbe = { ok: false, code: "UNKNOWN", hint: null };
+  // One deadline for the whole call, not one per user candidate.
+  const until = Date.now() + MAIL_LIMITS.probeMs;
   for (const user of users) {
     const client = connectors.createImapClient(
       imapOptions(endpoint, { user, pass: password }, { verifyOnly: true, connectionTimeout: MAIL_LIMITS.probePhaseMs, greetingTimeout: MAIL_LIMITS.probePhaseMs, socketTimeout: MAIL_LIMITS.probeMs }),
     );
     client.on("error", () => undefined);
     try {
-      await withDeadline(client.connect(), () => safeClose(client));
+      await withDeadline(client.connect(), () => safeClose(client), Math.max(1, until - Date.now()));
       safeClose(client);
       return { ok: true, code: null, hint: null, user };
     } catch (error) {

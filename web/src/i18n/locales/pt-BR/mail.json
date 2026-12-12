@@ -154,6 +154,7 @@
     "textTooLong": "No máximo {{max}} caracteres.",
     "attach": "Anexar arquivos",
     "attachmentLimits": "{{files}} de {{maxFiles}} arquivos · {{size}} de {{maxSize}}",
+    "sending": "Enviando… isso pode levar alguns segundos. Não feche esta janela.",
     "uncertain": "A mensagem pode ter sido enviada. Olhe em Enviados antes de enviar de novo.",
     "sendAgainTitle": "Enviar de novo?",
     "sendAgainMessage": "A tentativa anterior pode ter chegado aos destinatários. Enviar de novo pode entregar a mensagem duas vezes.",

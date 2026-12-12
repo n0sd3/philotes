@@ -9,7 +9,7 @@ import type { ImapFlow, ImapFlowOptions } from "imapflow";
 import type { AuthGate } from "./authGate.js";
 import { classifyImapError, isOversized, mailAuthFailed, mailTimeout, mailTooLarge, mailUnavailable, mapCommandError } from "./errors.js";
 import { MAIL_LIMITS, type MailEndpoint, imapOptions } from "./providers.js";
-import { AppError } from "../lib/errors.js";
+import { AppError, notFound } from "../lib/errors.js";
 
 export type MailClient = ImapFlow;
 export type MailLane = "command" | "transfer";
@@ -59,6 +59,26 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
 }
 
+/** Graceful LOGOUT, bounded: a server that ignores it must not keep the socket (and the account's connection budget) open. */
+function bye(client: MailClient): Promise<void> {
+  const hardClose = () => {
+    try {
+      client.close();
+    } catch {
+      // already closed
+    }
+  };
+  const timer = setTimeout(hardClose, MAIL_LIMITS.logoutMs);
+  timer.unref();
+  return client
+    .logout()
+    .catch(() => undefined)
+    .finally(() => {
+      clearTimeout(timer);
+      hardClose();
+    });
+}
+
 const sizeOf = (value: unknown, depth = 0): number => {
   if (typeof value === "string") return value.length;
   if (Buffer.isBuffer(value)) return value.length;
@@ -68,6 +88,8 @@ const sizeOf = (value: unknown, depth = 0): number => {
 
 export class MailSessions {
   private readonly entries = new Map<string, Entry>();
+  // Accounts being removed: work that already loaded the row must not open a connection after the removal.
+  private readonly removed = new Set<string>();
   // Immutable content already read (a message under one UIDVALIDITY never changes): a navigation shortcut, not
   // a store. Few entries, short life, bounded in characters.
   private readonly memo = new Map<string, { expiresAt: number; value: unknown; size: number }>();
@@ -124,8 +146,14 @@ export class MailSessions {
     while (this.memo.size > MAIL_LIMITS.memoEntries || this.memoSize > MAIL_LIMITS.memoMaxChars) this.forgetMemo(this.memo.keys().next().value!);
   }
 
-  /** Closes both lanes of the account and drops what is remembered of it. */
+  /** The account stays (the removal failed): its connections may open again. */
+  allow(accountId: string): void {
+    this.removed.delete(accountId);
+  }
+
+  /** Closes both lanes of the account, drops what is remembered of it and refuses new connections until `allow`. */
   forgetAccount(accountId: string): void {
+    this.removed.add(accountId);
     for (const full of [...this.memo.keys()]) if (full.startsWith(`${accountId}\u0000`)) this.forgetMemo(full);
     for (const lane of ["command", "transfer"] as const) {
       const entry = this.entries.get(`${accountId}:${lane}`);
@@ -143,7 +171,7 @@ export class MailSessions {
       entry.client = undefined;
       return client ? [client] : [];
     });
-    await Promise.all(clients.map((client) => client.logout().catch(() => client.close())));
+    await Promise.all(clients.map(bye));
   }
 
   private forgetMemo(full: string): void {
@@ -182,6 +210,7 @@ export class MailSessions {
       if (entry.client) this.drop(entry, entry.client);
       throw error;
     }
+    if (this.removed.has(accountId)) throw notFound("Mail account");
     if (entry.client && entry.fingerprint !== fingerprintOf(account)) this.drop(entry, entry.client);
     const client = await this.ensure(entry, account);
     try {
@@ -230,6 +259,10 @@ export class MailSessions {
       }
       throw await this.connectionError(error, account);
     }
+    if (this.removed.has(account.accountId)) {
+      client.close();
+      throw notFound("Mail account");
+    }
     entry.client = client;
     entry.fingerprint = fingerprintOf(account);
     this.deps.gate.recordSuccess(account.accountId, account.secret);
@@ -259,7 +292,7 @@ export class MailSessions {
       () => {
         if (entry.client !== client) return;
         entry.client = undefined;
-        client.logout().catch(() => client.close());
+        void bye(client);
         this.release(entry);
       },
       entry.lane === "command" ? MAIL_LIMITS.commandIdleMs : MAIL_LIMITS.transferIdleMs,
@@ -271,7 +304,7 @@ export class MailSessions {
     clearTimeout(entry.idleTimer);
     if (entry.client === client) entry.client = undefined;
     if (politely) {
-      client.logout().catch(() => client.close());
+      void bye(client);
       return;
     }
     try {

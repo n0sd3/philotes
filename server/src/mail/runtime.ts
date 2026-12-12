@@ -14,7 +14,8 @@ import { MailSessions } from "./sessions.js";
 
 export type MailAccountRow = typeof mailAccounts.$inferSelect;
 
-export const accountAuthError = () => new AppError(409, "MAIL_ACCOUNT_AUTH_ERROR", "The provider refused the saved password of this account");
+export const accountAuthError = (lastErrorCode?: string) =>
+  new AppError(409, "MAIL_ACCOUNT_AUTH_ERROR", "The provider refused the saved password of this account", lastErrorCode ? { lastErrorCode } : undefined);
 export const providerUnavailable = () => new AppError(409, "MAIL_PROVIDER_UNAVAILABLE", "This provider is not offered by this installation");
 
 export type MailRuntimeOptions = {
@@ -85,7 +86,7 @@ export class MailRuntime {
     } catch {
       // SECRET_KEY changed: nothing to ask the provider until the owner types the password again.
       await this.markAuthError(row.id, "SECRET_UNREADABLE", row.secret);
-      throw accountAuthError();
+      throw accountAuthError("SECRET_UNREADABLE");
     }
     return { row, endpoints, password };
   }

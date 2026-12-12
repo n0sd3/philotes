@@ -133,17 +133,26 @@ export async function testAccount(mail: MailRuntime, id: string): Promise<MailLo
     password = mail.secrets.open(row.secret);
   } catch {
     await mail.markAuthError(row.id, "SECRET_UNREADABLE", row.secret);
-    throw accountAuthError();
+    throw accountAuthError("SECRET_UNREADABLE");
   }
   const { test } = await testLogin(mail, provider, row.address, [row.imapUser], password);
-  if (test.imap.ok) await mail.clearAuthError(row.id, row.secret);
+  if (test.imap.ok) {
+    // An active account has no auth_error row to heal, but a streak of earlier refusals must not carry over.
+    mail.gate.recordSuccess(row.id, row.secret);
+    await mail.clearAuthError(row.id, row.secret);
+  }
   return test;
 }
 
 export async function removeAccount(mail: MailRuntime, id: string): Promise<void> {
   await accountRow(mail.db, id);
   mail.forgetAccount(id);
-  await mail.db.delete(mailAccounts).where(eq(mailAccounts.id, id));
+  try {
+    await mail.db.delete(mailAccounts).where(eq(mailAccounts.id, id));
+  } catch (error) {
+    mail.sessions.allow(id);
+    throw error;
+  }
   publish({ type: "mail", accountId: id });
 }
 

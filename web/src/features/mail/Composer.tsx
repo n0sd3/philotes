@@ -59,7 +59,6 @@ type Props = { spec: ComposeSpec; accounts: MailAccount[]; onClose: () => void; 
 export function Composer({ spec, accounts, onClose, onSent }: Props) {
   const { t, i18n } = useTranslation();
   const timeZone = useAccountTimeZone();
-  const send = useSendMail();
   const [initial] = useState(() => initialDraft(spec, t, i18n.language, timeZone));
   const [accountId, setAccountId] = useState(spec.account.id);
   const [to, setTo] = useState(initial.to);
@@ -75,6 +74,19 @@ export function Composer({ spec, accounts, onClose, onSent }: Props) {
   const retryable = useRef(false);
   const [uncertain, setUncertain] = useState(false);
   const [askAgain, setAskAgain] = useState(false);
+  const send = useSendMail(
+    (result) => onSent(result, result.rejected.join(", ")),
+    (error) => {
+      const code = error instanceof ApiError ? error.code : "";
+      if (isUncertain(error)) {
+        // It may have gone out: never retried with this key; sending again is a new message the owner confirms.
+        setUncertain(true);
+        retryable.current = false;
+        setClientId(newClientId());
+      } else if (code === "MAIL_SEND_CONFLICT") setClientId(newClientId());
+      else retryable.current = true;
+    },
+  );
   const picker = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLTextAreaElement>(null);
   // The cursor starts above the quote of a reply or forward.
@@ -119,22 +131,7 @@ export function Composer({ spec, accounts, onClose, onSent }: Props) {
       text,
       ...(spec.source ? { source: { folderId: spec.source.folderId, uidValidity: spec.source.uidValidity, uid: spec.source.uid } } : {}),
     };
-    send.mutate(
-      { accountId, payload, files },
-      {
-        onSuccess: (result) => onSent(result, result.rejected.join(", ")),
-        onError: (error) => {
-          const code = error instanceof ApiError ? error.code : "";
-          if (isUncertain(error)) {
-            // It may have gone out: never retried with this key; sending again is a new message the owner confirms.
-            setUncertain(true);
-            retryable.current = false;
-            setClientId(newClientId());
-          } else if (code === "MAIL_SEND_CONFLICT") setClientId(newClientId());
-          else retryable.current = true;
-        },
-      },
-    );
+    send.mutate({ accountId, payload, files });
   };
 
   const submit = () => {
@@ -150,7 +147,7 @@ export function Composer({ spec, accounts, onClose, onSent }: Props) {
     if (chosen.length > 0) edited(setFiles)([...files, ...chosen]);
   };
 
-  const errorText = send.isError && !isUncertain(send.error) ? mailErrorMessage(t, send.error) : undefined;
+  const errorText = send.error && !isUncertain(send.error) ? mailErrorMessage(t, send.error) : undefined;
   const title = t(`mail.compose.title.${spec.mode}`);
 
   return (
@@ -166,6 +163,7 @@ export function Composer({ spec, accounts, onClose, onSent }: Props) {
         onSubmit={submit}
         onClose={onClose}
       >
+        {send.isPending && <Alert severity="info" role="status">{t("mail.compose.sending")}</Alert>}
         {uncertain && <Alert severity="warning">{t("mail.compose.uncertain")}</Alert>}
         {fixedAccount || accounts.length < 2 ? (
           <TextField label={t("mail.compose.from")} value={account.address} disabled fullWidth slotProps={{ htmlInput: { readOnly: true } }} />

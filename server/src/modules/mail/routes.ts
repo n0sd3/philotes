@@ -154,10 +154,21 @@ async function streamTo(reply: FastifyReply, content: NodeJS.ReadableStream & { 
     reply.raw.once("finish", () => resolve());
     reply.raw.once("close", () => resolve());
   });
+  const piped = pipeline(content, cap);
+  piped.catch(() => undefined);
+  // Nothing is sent before the first byte (or the end) is in hand: an error until then is still an HTTP error the
+  // mailbox mapping can answer (502/504), not a cut connection.
+  await new Promise<void>((resolve, reject) => {
+    cap.once("readable", resolve);
+    cap.once("error", reject);
+  }).catch(async (error) => {
+    await piped.catch(() => undefined);
+    throw error;
+  });
   reply.headers(headers);
   void reply.send(cap);
   try {
-    await pipeline(content, cap);
+    await piped;
   } catch (error) {
     content.destroy();
     reply.raw.destroy();

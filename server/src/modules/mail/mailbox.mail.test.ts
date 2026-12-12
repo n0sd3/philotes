@@ -212,8 +212,8 @@ describe("actions", () => {
     expect((await page(owner, base)).items[0]).toMatchObject({ seen: true, flagged: true });
     await owner({ method: "POST", url: `${base}/folders/${INBOX}/flags`, payload: { uidValidity, uids: [items[0]!.uid], remove: ["flagged"] } });
     expect((await page(owner, base)).items[0]).toMatchObject({ seen: true, flagged: false });
-    const stale = await owner({ method: "POST", url: `${base}/folders/${INBOX}/flags`, payload: { uidValidity: "1", uids: [items[0]!.uid], add: ["seen"] } });
-    if (uidValidity !== "1") expect(stale.json().error.code).toBe("MAIL_UIDVALIDITY_CHANGED");
+    const stale = await owner({ method: "POST", url: `${base}/folders/${INBOX}/flags`, payload: { uidValidity: String(BigInt(uidValidity) + 1n), uids: [items[0]!.uid], add: ["seen"] } });
+    expect(stale.json().error.code).toBe("MAIL_UIDVALIDITY_CHANGED");
   });
 
   it("archives, deletes to the trash and deletes for good", async () => {

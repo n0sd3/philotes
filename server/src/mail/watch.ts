@@ -78,6 +78,7 @@ export async function runMailWatch(runtime: MailRuntime, now: Date): Promise<voi
   const work = (async () => {
     await checkNewMail(runtime, isStopped);
     await selfHeal(runtime, isStopped);
+    if (!isStopped()) await purgeSends(runtime, now);
   })();
   // Past the budget the work goes on alone; its failure then is only logged by the sessions.
   work.catch(() => undefined);
@@ -93,5 +94,4 @@ export async function runMailWatch(runtime: MailRuntime, now: Date): Promise<voi
     clearTimeout(timer);
     stopped = true;
   }
-  await purgeSends(runtime, now);
 }

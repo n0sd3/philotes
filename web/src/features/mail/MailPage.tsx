@@ -100,10 +100,16 @@ function MailView({ account, accounts }: { account: MailAccount; accounts: MailA
   const [notice, setNotice] = useState<Notice | null>(null);
   const [changed, setChanged] = useState(false);
 
-  // A refusal learned from any answer: the account list says what state the account is in now.
+  // A refusal learned from any answer (folders, list, reader, actions, send): the account list says what state the account is in now.
   useEffect(() => {
-    if (isAccountProblem(folders.error)) void queryClient.invalidateQueries({ queryKey: mailKeys.accounts });
-  }, [folders.error, queryClient]);
+    const refresh = (error: unknown) => isAccountProblem(error) && void queryClient.invalidateQueries({ queryKey: mailKeys.accounts });
+    const stopQueries = queryClient.getQueryCache().subscribe((event) => event.type === "updated" && event.action.type === "error" && refresh(event.action.error));
+    const stopMutations = queryClient.getMutationCache().subscribe((event) => event.type === "updated" && event.action.type === "error" && refresh(event.action.error));
+    return () => {
+      stopQueries();
+      stopMutations();
+    };
+  }, [queryClient]);
   useEffect(() => setChanged(false), [folderId, account.id]);
 
   const toFolder = (message?: { uidValidity: string; uid: number }) => mailPath(account.id, folderId, message, q);

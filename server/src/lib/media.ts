@@ -124,6 +124,11 @@ export function isInlineType(mime: string): boolean {
   return INLINE_TYPES.test(mimeEssence(mime));
 }
 
+/** Types a browser renders or runs when opened (html, any xml/svg, scripts, css): never labelled as themselves in an attachment. */
+export function isActiveType(mime: string): boolean {
+  return /^text\/(html|xml|css)$|^application\/(xhtml\+xml|xml|css)$|\+xml$|(java|ecma)script/.test(mimeEssence(mime));
+}
+
 /** Kind of message for an uploaded file. */
 export function mediaKindOf(mime: string): "image" | "video" | "audio" | "document" {
   const type = mimeEssence(mime);

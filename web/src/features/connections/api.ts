@@ -74,9 +74,19 @@ export function useConnectionLogin(id: string, pollMs: number) {
  * `onSuccess`; only the error (it holds no variables) is kept, for display. `networkMode: "always"` makes an
  * offline request fail at once instead of pausing and sending a stale code when the network returns.
  */
-export function useTransientMutation<V, R>(mutationFn: (variables: V) => Promise<R>, onSuccess: (answer: R) => void, onSettled: () => void) {
+export function useTransientMutation<V, R>(mutationFn: (variables: V) => Promise<R>, onSuccess: (answer: R) => void, onSettled: () => void, onFailure?: (error: Error) => void) {
   const [error, setError] = useState<Error | null>(null);
-  const m = useMutation({ mutationFn, networkMode: "always", gcTime: 0, onSuccess, onError: setError, onSettled });
+  const m = useMutation({
+    mutationFn,
+    networkMode: "always",
+    gcTime: 0,
+    onSuccess,
+    onError: (e) => {
+      setError(e);
+      onFailure?.(e);
+    },
+    onSettled,
+  });
   const { reset, status } = m;
   // Settled: drop the observed mutation (and with it the variables) now, not when the dialog unmounts.
   useEffect(() => {

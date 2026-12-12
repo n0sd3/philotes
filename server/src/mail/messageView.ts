@@ -57,8 +57,8 @@ export function collectAttachmentParts(structure: MessageStructureObject | undef
 export const hasAttachments = (structure: MessageStructureObject | undefined) => collectAttachmentParts(structure).some((p) => !p.inline);
 
 export type BodyParts = {
-  text: { part: string; size: number } | null;
-  html: { part: string; size: number } | null;
+  text: { part: string; size: number; charset: string | null } | null;
+  html: { part: string; size: number; charset: string | null } | null;
   inline: Array<{ part: string; contentId: string; contentType: string; size: number }>;
 };
 
@@ -74,8 +74,9 @@ export function pickBodyParts(structure: MessageStructureObject | undefined): Bo
     }
     if (!node.part) return;
     const size = node.size ?? 0;
-    if (type === "text/plain" && !picked.text) picked.text = { part: node.part, size };
-    else if (type === "text/html" && !picked.html) picked.html = { part: node.part, size };
+    const charset = node.parameters?.charset ?? null;
+    if (type === "text/plain" && !picked.text) picked.text = { part: node.part, size, charset };
+    else if (type === "text/html" && !picked.html) picked.html = { part: node.part, size, charset };
     else if (type.startsWith("image/") && normalizeMessageId(node.id)) picked.inline.push({ part: node.part, contentId: normalizeMessageId(node.id)!, contentType: type, size });
   };
   if (structure) visit(structure);
