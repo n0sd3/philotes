@@ -1,6 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
+/** The bridged networks this build knows (docs/ARCHITECTURE.md, "v0.3 contract"). */
+export const MATRIX_CHANNELS = ["instagram", "messenger", "discord", "telegram"] as const;
+export type MatrixChannel = (typeof MATRIX_CHANNELS)[number];
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1),
   HOST: z.string().default("0.0.0.0"),
@@ -14,9 +18,55 @@ const envSchema = z.object({
   MEDIA_MAX_BYTES: z.coerce.number().int().positive().default(64 * 1024 * 1024),
   NODE_ENV: z.string().default("development"),
   ENABLE_DEMO_CHANNEL: z.enum(["true", "false"]).default("false"),
+  MATRIX_HOMESERVER_URL: z.url().default("http://synapse:8008"),
+  MATRIX_SERVER_NAME: z.string().default(""),
+  MATRIX_REGISTRATION_SECRET: z.string().default(""),
+  MATRIX_PROVISIONING_SECRET: z
+    .string()
+    .default("")
+    .refine((v) => v === "" || v.length >= 16, "MATRIX_PROVISIONING_SECRET must have at least 16 characters"),
+  MATRIX_CHANNELS: z
+    .string()
+    .default(MATRIX_CHANNELS.join(","))
+    .transform((v) => v.split(",").map((c) => c.trim()).filter(Boolean))
+    .pipe(z.array(z.enum(MATRIX_CHANNELS, { error: `MATRIX_CHANNELS accepts only ${MATRIX_CHANNELS.join(", ")}` }))),
+  MATRIX_PROVISIONING_URL_INSTAGRAM: z.url().default("http://mautrix-instagram:29336"),
+  MATRIX_PROVISIONING_URL_MESSENGER: z.url().default("http://mautrix-messenger:29335"),
+  MATRIX_PROVISIONING_URL_DISCORD: z.url().default("http://mautrix-discord:29334"),
+  MATRIX_PROVISIONING_URL_TELEGRAM: z.url().default("http://mautrix-telegram:29337"),
 });
 
 export type Config = ReturnType<typeof loadConfig>;
+
+/** Null when Matrix is not configured: the four channels are then listed as unavailable. */
+export type MatrixConfig = {
+  homeserverUrl: string;
+  serverName: string;
+  registrationSecret: string;
+  provisioningSecret: string;
+  /** The bridges this installation runs. */
+  channels: MatrixChannel[];
+  provisioningUrls: Record<MatrixChannel, string>;
+};
+
+const noTrailingSlash = (url: string) => url.replace(/\/+$/, "");
+
+function matrixConfig(parsed: z.infer<typeof envSchema>): MatrixConfig | null {
+  if (!parsed.MATRIX_SERVER_NAME || !parsed.MATRIX_REGISTRATION_SECRET || !parsed.MATRIX_PROVISIONING_SECRET) return null;
+  return {
+    homeserverUrl: noTrailingSlash(parsed.MATRIX_HOMESERVER_URL),
+    serverName: parsed.MATRIX_SERVER_NAME,
+    registrationSecret: parsed.MATRIX_REGISTRATION_SECRET,
+    provisioningSecret: parsed.MATRIX_PROVISIONING_SECRET,
+    channels: [...new Set(parsed.MATRIX_CHANNELS)],
+    provisioningUrls: {
+      instagram: noTrailingSlash(parsed.MATRIX_PROVISIONING_URL_INSTAGRAM),
+      messenger: noTrailingSlash(parsed.MATRIX_PROVISIONING_URL_MESSENGER),
+      discord: noTrailingSlash(parsed.MATRIX_PROVISIONING_URL_DISCORD),
+      telegram: noTrailingSlash(parsed.MATRIX_PROVISIONING_URL_TELEGRAM),
+    },
+  };
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const parsed = envSchema.parse(env);
@@ -32,5 +82,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     mediaMaxBytes: parsed.MEDIA_MAX_BYTES,
     // The demo channel exists for tests and for trying the screens.
     enableDemoChannel: parsed.NODE_ENV !== "production" || parsed.ENABLE_DEMO_CHANNEL === "true",
+    matrix: matrixConfig(parsed),
   };
 }

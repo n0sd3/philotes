@@ -1,6 +1,9 @@
 import cookie from "@fastify/cookie";
 import Fastify, { type FastifyInstance } from "fastify";
+import { createMatrixDrivers } from "./channels/matrix/index.js";
+import { registerDriver } from "./channels/registry.js";
 import { ChannelRuntime } from "./channels/runtime.js";
+import type { MatrixConfig } from "./config.js";
 import type { Db } from "./db/client.js";
 import { requireOwner } from "./lib/auth.js";
 import { requireRequestHeader } from "./lib/csrf.js";
@@ -43,6 +46,8 @@ export type AppOptions = {
   mediaMaxBytes: number;
   /** Offer the built-in demo channel. */
   enableDemoChannel: boolean;
+  /** Homeserver and bridges of Instagram, Messenger, Discord and Telegram; absent or null = those channels are listed as unavailable. */
+  matrix?: MatrixConfig | null;
 };
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -59,6 +64,8 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   app.decorate("db", options.db);
+  // Always registered, so the screens can list them and say why one is unavailable.
+  for (const driver of createMatrixDrivers({ matrix: options.matrix ?? null, secretKey: options.secretKey })) registerDriver(driver);
   app.decorate("media", { dataDir: options.dataDir, maxBytes: options.mediaMaxBytes });
   const channels = new ChannelRuntime({
     db: options.db,

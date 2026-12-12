@@ -45,6 +45,8 @@ A licença acima cobre o código escrito para o Philotes. Alguns recursos, princ
 
 Hoje isso vale para a conexão opcional com o WhatsApp (`connectors/whatsapp/`): ela instala a biblioteca `libsignal`, licenciada sob a **GPL-3.0**, e decodificadores de áudio que usam código sob a **LGPL-3.0**. Nada no núcleo do Philotes depende delas. Quem não quiser essas licenças pode remover o conector, como explica `connectors/whatsapp/README.md`.
 
+Vale também para as conexões opcionais com Instagram, Messenger, Discord e Telegram: elas usam o Synapse e as pontes mautrix, programas sob a **AGPL-3.0** que rodam sem modificação, cada um no próprio contêiner (veja a seção "Instagram, Messenger, Discord e Telegram"). O Philotes não inclui código deles: só conversa com eles pela rede.
+
 ### Metadados
 
 Onde um campo de licença for exigido (por exemplo, em `package.json`), o valor é `SEE LICENSE IN LICENSE`. O identificador usado em cabeçalhos e ferramentas é `LicenseRef-Personal-Use-Only-Source-Available-1.0`.
@@ -80,3 +82,102 @@ Por padrão, o aplicativo só aceita conexões da própria máquina. Para acess�
 **Remover o conector do WhatsApp.** Apague a pasta `connectors/whatsapp`; tire `connectors/whatsapp` e `@philotes/connector-whatsapp` dos scripts `typecheck`, `build` e `test` e a entrada `libsignal` de `overrides` no `package.json` da raiz; tire de `docker/Dockerfile` as linhas do conector e a do `ffmpeg`; rode `tools/check.sh install` para atualizar o `package-lock.json` e reconstrua a imagem. O Philotes continua funcionando, só sem esse canal.
 
 **Canal de demonstração.** Para conhecer as telas de conversa sem uma conta de verdade, defina `ENABLE_DEMO_CHANNEL=true` no `.env`: aparece o canal "demo", que responde cada texto com o mesmo texto. Comece uma conversa com o endereço `echo` para ver a resposta na mesma conversa. Deixe `false` no uso normal.
+
+## Instagram, Messenger, Discord e Telegram
+
+Opcional. Essas quatro redes chegam ao Philotes por um servidor [Matrix](https://matrix.org) próprio (o Synapse) e por uma "ponte" mautrix para cada rede. A ponte entra na sua conta da rede como se fosse mais um aparelho seu e entrega as conversas ao Synapse; o Philotes lê e envia mensagens pelo Synapse como um cliente Matrix comum.
+
+### O que roda onde
+
+- **Contêineres:** `synapse` e uma ponte por rede ligada (`mautrix-instagram`, `mautrix-messenger`, `mautrix-discord`, `mautrix-telegram`), descritos em `docker-compose.bridges.yml`. Só sobem as pontes das redes que você configurou.
+- **Rede:** tudo fala pela rede interna do Docker Compose; nenhuma porta é aberta no computador. O Synapse não federa (não conversa com outros servidores Matrix) e não aceita cadastro: só o Philotes cria contas nele, com um segredo compartilhado, uma conta por conexão.
+- **Dados:** os bancos `synapse` e `mautrix_<rede>` ficam no mesmo PostgreSQL do Philotes, com um usuário próprio (`philotes_matrix`) que não enxerga o banco do Philotes. Configurações, chaves e arquivos ficam nos volumes `synapse-data` e `mautrix-<rede>-data`. As sessões das suas contas nas redes ficam nas pontes, não no Philotes.
+
+### Licença
+
+O Synapse (Element) e as pontes mautrix (Discord, Meta e Telegram) são software livre sob a **AGPL-3.0**. Eles rodam **sem modificação**, a partir das imagens oficiais, cada um no próprio contêiner; o Philotes não inclui código deles e só se comunica com eles pela rede. O código-fonte está em [element-hq/synapse](https://github.com/element-hq/synapse), [mautrix/meta](https://github.com/mautrix/meta), [mautrix/discord](https://github.com/mautrix/discord) e [mautrix/telegram](https://github.com/mautrix/telegram). As versões usadas estão fixadas em `docker-compose.bridges.yml` e listadas em `THIRD_PARTY_LICENSES.md`.
+
+### Risco: termos de uso das redes
+
+As pontes são **clientes não oficiais**. A Meta (Instagram e Messenger) não permite clientes não oficiais, e o Discord proíbe automatizar contas de usuário. A rede pode pedir nova verificação, bloquear temporariamente ou suspender a conta que você conectar. O Telegram permite clientes de terceiros, mas pede que cada um use a própria chave de aplicativo. Use por sua conta e risco, de preferência com contas que você aceite arriscar.
+
+### Instalar
+
+Antes, faça a instalação básica (seção "Instalação"): o `.env` precisa ter `DB_PASSWORD` e `SECRET_KEY`.
+
+1. **Para o Telegram (só se for usar):** entre em [my.telegram.org](https://my.telegram.org), abra "API development tools" e crie um aplicativo (qualquer nome). Copie o `api_id` e o `api_hash` para o `.env`:
+
+   ```bash
+   MATRIX_TELEGRAM_API_ID=1234567
+   MATRIX_TELEGRAM_API_HASH=0123456789abcdef0123456789abcdef
+   ```
+
+   Se faltarem, o script pergunta (ou, sem terminal, pula o Telegram e avisa).
+
+2. **Prepare as redes que você quer**, na pasta do Philotes:
+
+   ```bash
+   tools/bridges-setup.sh instagram discord
+   ```
+
+   As redes são `instagram`, `messenger`, `discord` e `telegram`. O script cria os segredos no `.env` (sem mostrá-los), os bancos, a configuração do Synapse e a de cada ponte. Pode rodá-lo de novo quantas vezes quiser: ele só cria o que falta e nunca muda o que já existe. Para acrescentar uma rede depois, rode-o só com ela (`tools/bridges-setup.sh telegram`).
+
+   Ele também acrescenta ao `.env` as linhas `COMPOSE_FILE`, `COMPOSE_PROFILES` e `MATRIX_CHANNELS`: a partir daí, `docker compose` já usa os dois arquivos e só as redes preparadas.
+
+3. **Suba tudo:**
+
+   ```bash
+   docker compose up -d
+   docker compose ps
+   ```
+
+   Em um ou dois minutos, `synapse` e as pontes aparecem como `healthy`.
+
+4. **No Philotes**, em Conexões, crie uma conexão da rede, inicie-a e entre na sua conta pela janela que se abre: QR code (Discord e Telegram), telefone e código (Telegram) ou cookies do navegador (Instagram e Messenger), conforme a rede oferecer. Cada conexão é uma conta da rede.
+
+O `.env` passa a guardar mais segredos: deixe-o legível só por você (o script já grava com permissão `600`). Inclua os volumes `synapse-data` e `mautrix-<rede>-data` nas cópias de segurança, junto com `db-data`. Se a `SECRET_KEY` mudar, as conexões dessas redes param com erro de autenticação: apague-as e crie de novo.
+
+### Remover
+
+Antes de tirar uma rede, apague no Philotes as conexões dela: assim a ponte sai da sua conta na rede. Rode os comandos na pasta do Philotes e só edite o `.env` no fim: enquanto isso, o `COMPOSE_PROFILES=...` na frente de cada comando liga todas as redes, para o Compose enxergar a ponte que vai sair. Os volumes levam o nome da pasta como prefixo (por padrão `philotes_`); confira com `docker volume ls`.
+
+**Uma rede** (exemplo: `discord`; se for a última que resta, siga "Tudo"):
+
+```bash
+P=instagram,messenger,discord,telegram
+COMPOSE_PROFILES=$P docker compose rm -sf mautrix-discord
+COMPOSE_PROFILES=$P docker compose run --rm --no-deps --entrypoint rm synapse -f /data/appservices/discord.yaml
+# opcional, apaga os dados da ponte:
+COMPOSE_PROFILES=$P docker compose exec db dropdb -U philotes --if-exists mautrix_discord
+docker volume rm philotes_mautrix-discord-data
+```
+
+Depois tire `discord` de `MATRIX_CHANNELS` e de `COMPOSE_PROFILES` no `.env` e aplique:
+
+```bash
+docker compose up -d
+docker compose restart synapse
+```
+
+**Tudo:**
+
+```bash
+P=instagram,messenger,discord,telegram
+COMPOSE_PROFILES=$P docker compose rm -sf synapse mautrix-instagram mautrix-messenger mautrix-discord mautrix-telegram
+# opcional, apaga os dados:
+for d in synapse mautrix_instagram mautrix_messenger mautrix_discord mautrix_telegram; do
+  COMPOSE_PROFILES=$P docker compose exec db dropdb -U philotes --if-exists "$d"
+done
+COMPOSE_PROFILES=$P docker compose exec db psql -U philotes -d postgres -c 'DROP ROLE IF EXISTS philotes_matrix'
+docker volume rm philotes_synapse-data philotes_mautrix-instagram-data philotes_mautrix-messenger-data philotes_mautrix-discord-data philotes_mautrix-telegram-data
+```
+
+`docker volume rm` reclama dos volumes que nunca existiram; pode ignorar. Depois tire do `.env` as linhas `MATRIX_*`, `COMPOSE_FILE` e `COMPOSE_PROFILES` e rode `docker compose up -d`: o Philotes volta a funcionar sem essas redes.
+
+### O que não é suportado
+
+- Importar o histórico antigo das conversas: só chegam as mensagens a partir da conexão.
+- Conversas com criptografia de ponta a ponta nas pontes (são descartadas e registradas no log).
+- "Double puppeting", APIs oficiais da Meta e tokens de bot (Discord e Telegram).
+- Uma sessão encerrada pela própria rede (senha trocada, por exemplo) só é percebida quando a conexão reinicia.
+- Apagar uma conexão deixa a conta Matrix dela no Synapse.

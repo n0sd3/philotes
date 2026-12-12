@@ -161,7 +161,15 @@
     "address": "Telefone ou endereço",
     "addressHelp": "Com o código do país, por exemplo +55 11 90000-0001.",
     "noConnections": "Adicione uma conexão antes, na página Conexões.",
-    "incomplete": "Escolha uma conexão e uma pessoa ou um número."
+    "incomplete": "Escolha uma conexão e uma pessoa ou um número.",
+    "byUser": "Um usuário",
+    "searchLabel": "Buscar na rede",
+    "searchHelp": "Digite ao menos 2 letras do nome ou do usuário.",
+    "searchHint": "Digite ao menos 2 caracteres.",
+    "searchEmpty": "Ninguém encontrado",
+    "searchFailed": "A busca falhou. Tente de novo.",
+    "addressHelpDiscord": "O id de usuário do Discord da pessoa (um número longo: no Discord, ligue o modo desenvolvedor e copie o id).",
+    "addressHelpOther": "O endereço da pessoa nesta rede."
   },
   "search": {
     "label": "Buscar conversas",

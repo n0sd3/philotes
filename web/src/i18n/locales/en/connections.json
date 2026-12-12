@@ -65,6 +65,49 @@
   "errors": {
     "CHANNEL_UNAVAILABLE": "This channel is not available in this installation.",
     "CHANNEL_UNSUPPORTED": "This channel does not support this action.",
-    "CHANNEL_REFUSED": "The channel refused the action."
+    "CHANNEL_REFUSED": "The channel refused the action.",
+    "CONNECTION_NOT_RUNNING": "Start the connection first.",
+    "LOGIN_STEP_STALE": "That step is out of date. Follow the one on the screen now.",
+    "LOGIN_ALREADY_DONE": "This connection is already logged in to an account."
+  },
+  "unavailableReason": {
+    "matrix_not_configured": "Needs the Matrix bridges. See the README, section “Instagram, Messenger, Discord e Telegram”.",
+    "bridge_not_configured": "The bridge for this network is not installed. See the README, section “Instagram, Messenger, Discord e Telegram”."
+  },
+  "login": {
+    "title": "Log in: {{name}}",
+    "chooseFlow": "Ways to log in",
+    "noFlows": "This network offers no way to log in right now.",
+    "next": "Continue",
+    "required": "Required",
+    "waiting": "Waiting for the network…",
+    "qrTitle": "Login QR code",
+    "codeLabel": "Login code",
+    "done": "Logged in. You can close this window.",
+    "doneAs": "Logged in as {{account}}. You can close this window.",
+    "failed": "The login did not work.",
+    "tryAgain": "Try again",
+    "risk": "These networks have no official way in for this. Using an unofficial client can make the network limit or suspend the account. Use it at your own risk.",
+    "help": {
+      "instagram": "Log in to the Instagram account whose messages you want here. Philotes keeps no password: what you type goes straight to the bridge.",
+      "messenger": "Log in to the Facebook account whose Messenger you want here. Philotes keeps no password: what you type goes straight to the bridge.",
+      "discord": "You will scan a QR code with the Discord app on your phone.",
+      "telegram": "Telegram needs your own API id and API hash (from my.telegram.org), set when Philotes is installed. See the README.",
+      "other": "Follow the steps to log in to the network."
+    },
+    "qrHelp": {
+      "discord": "On the phone, open Discord, go to Settings and choose Scan QR code. The code renews itself.",
+      "telegram": "On the phone, open Telegram, go to Settings, Devices and choose Link device. The code renews itself.",
+      "other": "Scan this code with the network's app. The code renews itself."
+    },
+    "cookies": {
+      "label": "Cookies",
+      "steps": "With the account already open in your browser on {{domain}}, press F12, go to Application (or Storage), Cookies, and choose the site. Each cookie has its own value: copy them and paste here as name=value separated by “;” or one per line. A JSON, the rows copied from the table or a “Copy as cURL” also work.",
+      "needed": "Needed: {{names}}",
+      "found": "Found: {{names}}",
+      "missing": "Missing: {{names}}",
+      "none": "No cookie found. Paste name=value pairs, a JSON or a “Copy as cURL”.",
+      "same": "Every cookie has the same value. Each one has its own: copy them one by one."
+    }
   }
 }

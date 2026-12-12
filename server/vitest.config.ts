@@ -9,6 +9,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
+    // Tests against a real homeserver run with `tools/check.sh test-matrix` (vitest.matrix.config.ts).
+    exclude: ["src/**/*.matrix.test.ts", "**/node_modules/**"],
     testTimeout: 20_000,
     hookTimeout: 60_000,
   },

@@ -135,6 +135,11 @@ Every dialog is `BaseModal`; `FormDialog` (a form) and `ConfirmDialog` (a questi
 - `dirty`: closing (Cancel, close button, Escape, backdrop) asks "Discard changes?" first.
 - Form dialogs are full screen below 600 px, with the action bar fixed at the bottom above the keyboard and the
   safe area; that bar's top edge is one of the approved lines. Confirmations stay small and centred.
+- Login dialog of a bridge connection (`features/connections/LoginDialog`): one `BaseModal`, `xs`, whose body follows
+  the bridge's current step: flows as a list of buttons on the hover fill (no lines), typed fields or one cookie
+  field (the Continue button submits; the field masks what was pasted and the helper names only the cookies found),
+  a QR on a white ground (as in the pairing dialog) that is replaced when a new one arrives, a large code, a
+  spinner, a check mark, or an error alert with "Try again". The risk warning of unofficial clients sits under the flows.
 - A dialog always uses the page theme, even when a control of the dark top bar opens it (none does today):
   render it outside the bar's nested theme.
 

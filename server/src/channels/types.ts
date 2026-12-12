@@ -1,6 +1,6 @@
 // The contract of every channel (docs/ARCHITECTURE.md, "Channels"). A driver touches the application only
 // through the ChannelHost it receives in start(); its own tables are reached through host.db.
-import type { ConnectionCapabilities, ConnectionStatus, MessageKind } from "@philotes/shared";
+import type { ChannelUnavailableReason, ConnectionCapabilities, ConnectionLogin, ConnectionStatus, MessageKind, NetworkUser } from "@philotes/shared";
 import type { FastifyBaseLogger } from "fastify";
 import type { Readable } from "node:stream";
 import type { Db } from "../db/client.js";
@@ -67,6 +67,42 @@ export interface ChannelDriver {
   sendTyping?(target: SendTarget, state: "composing" | "recording" | "paused"): Promise<void>;
   markRead?(target: SendTarget, messageIds: string[]): Promise<void>;
   setBlocked?(target: SendTarget, blocked: boolean): Promise<void>;
+
+  // ---- v0.3 (docs/ARCHITECTURE.md, "v0.3 contract") ----
+
+  /**
+   * Set when the channel is known to this build but cannot be used in this installation: the runtime lists it with
+   * `available: false` and this reason, and driverFor() refuses it.
+   */
+  readonly unavailableReason?: ChannelUnavailableReason | null;
+  /**
+   * The login step machine (pairing method "login"). Called only while the connection runs. They throw
+   * ChannelLoginError for a stale step, a login already done or invalid values; a refusal by the network is an
+   * "error" step in the answer, and any other error becomes 502 CHANNEL_REFUSED.
+   */
+  getLogin?(connectionId: string): Promise<ConnectionLogin>;
+  startLogin?(connectionId: string, flowId: string): Promise<ConnectionLogin>;
+  submitLoginStep?(connectionId: string, stepId: string, values: Record<string, string>): Promise<ConnectionLogin>;
+  /** Abandons a login in progress; idempotent. */
+  cancelLogin?(connectionId: string): Promise<void>;
+  /** People on the network matching `query`; their `address` starts a conversation (resolveAddress). Only while running. */
+  searchUsers?(connectionId: string, query: string): Promise<NetworkUser[]>;
+}
+
+export type ChannelLoginErrorCode = "LOGIN_STEP_STALE" | "LOGIN_ALREADY_DONE" | "LOGIN_VALUES_INVALID";
+
+/**
+ * Thrown by the login methods. LOGIN_STEP_STALE and LOGIN_ALREADY_DONE become 409 with that code;
+ * LOGIN_VALUES_INVALID becomes 400 VALIDATION_ERROR at `values.<field>`.
+ */
+export class ChannelLoginError extends Error {
+  constructor(
+    readonly code: ChannelLoginErrorCode,
+    readonly field?: string,
+  ) {
+    super(code);
+    this.name = "ChannelLoginError";
+  }
 }
 
 /** A participant as the channel knows it: the chat of a conversation, or the author of a group message. */
@@ -144,7 +180,13 @@ export interface ChannelHost {
   /** Ignored (logged at debug) unless `ref.by` matches the stored message's from_me and, in groups, its author. */
   applyEdit(ref: AuthoredMessageRef, body: string, editedAt?: Date): Promise<void>;
   applyDelete(ref: AuthoredMessageRef): Promise<void>;
-  upsertIdentity(party: InboundParty): Promise<{ identityId: string; personId: string | null }>;
+  /** `metadata` (v0.3): the identity's stored metadata after the upsert, so a driver can tell what it already saved. */
+  upsertIdentity(party: InboundParty): Promise<{ identityId: string; personId: string | null; metadata?: Record<string, unknown> | null }>;
+  /**
+   * v0.3. Our messages in the chat's conversation whose order (sort_at, seq, id) is at or before `throughId` (all of
+   * them when absent) and whose ack is lower move to `ack`: cumulative read receipts and acks inferred from activity.
+   */
+  updateAckThrough?(chatId: string, ack: number, throughId?: string | null): Promise<void>;
   /**
    * The QR text is kept in memory only, until the status leaves "pairing". `disable` also clears
    * connections.enabled, so the connection does not start again by itself at the next boot (logged out, QR limit).
@@ -153,6 +195,8 @@ export interface ChannelHost {
   saveSecret(value: string | null): Promise<void>;
   loadSecret(): Promise<string | null>;
   saveCursor(cursor: string | null): Promise<void>;
+  /** v0.3. The login state changed (new step, QR renewed, done, error): publishes {type: "connection", id}; the screens refetch GET /connections/:id/login. */
+  loginChanged?(): void;
   /** Streams to DATA_DIR/media; rejects (and deletes the partial file) past MEDIA_MAX_BYTES. */
   storeMedia(stream: Readable, meta: StoreMediaMeta): Promise<{ mediaId: string; size: number }>;
   readonly logger: FastifyBaseLogger;

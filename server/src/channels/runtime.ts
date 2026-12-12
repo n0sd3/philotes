@@ -54,16 +54,29 @@ export class ChannelRuntime {
 
   constructor(private readonly options: ChannelRuntimeOptions) {}
 
-  /** The driver of a channel, when this installation offers it. */
+  /** The driver of a channel, when this installation offers it (a driver with an unavailableReason is not offered). */
   driverFor(channel: string): ChannelDriver | undefined {
     if (channel === "demo" && !this.options.enableDemo) return undefined;
-    return getDriver(channel);
+    const driver = getDriver(channel);
+    return driver?.unavailableReason ? undefined : driver;
   }
 
+  /** Every registered channel except the disabled demo; unavailable ones are listed so the screens can say why. */
   channels(): ConnectionChannel[] {
     return listDrivers()
-      .filter((d) => this.driverFor(d.channel))
-      .map((d) => ({ channel: d.channel, capabilities: d.capabilities }));
+      .filter((d) => d.channel !== "demo" || this.options.enableDemo)
+      .map((d) => ({
+        channel: d.channel,
+        capabilities: d.capabilities,
+        available: !d.unavailableReason,
+        unavailableReason: d.unavailableReason ?? null,
+        userSearch: typeof d.searchUsers === "function",
+      }));
+  }
+
+  /** The connection's driver started and was not stopped since. */
+  isRunning(connectionId: string): boolean {
+    return this.running.has(connectionId);
   }
 
   qrOf(connectionId: string): string | null {
@@ -191,8 +204,10 @@ export class ChannelRuntime {
       upsertIdentity: async (party) => {
         open();
         const identity = await inbound.resolveIdentity(db, connectionId, party);
-        return { identityId: identity.id, personId: identity.personId };
+        return { identityId: identity.id, personId: identity.personId, metadata: identity.metadata };
       },
+      updateAckThrough: async (chatId, ack, throughId) => (open(), inbound.updateAckThrough(db, connectionId, chatId, ack, throughId)),
+      loginChanged: () => publish({ type: "connection", id: connectionId }),
       setStatus: async (status, detail, opts) => {
         open();
         if (status === "pairing" && opts?.qr) this.qr.set(connectionId, opts.qr);

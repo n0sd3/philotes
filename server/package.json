@@ -15,6 +15,7 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json && cp -r src/db/migrations dist/db/migrations",
     "start": "node dist/main.js",
     "test": "vitest run",
+    "test:matrix": "vitest run --config vitest.matrix.config.ts",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
@@ -24,10 +25,12 @@
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.9",
     "pg": "8.23.1",
+    "ws": "8.23.2",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/pg": "8.23.1",
+    "@types/ws": "8.18.1",
     "drizzle-kit": "0.31.11"
   }
 }

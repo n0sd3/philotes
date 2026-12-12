@@ -1,11 +1,20 @@
 // Connections: accounts on a channel. Status changes come from the drivers (host.setStatus); the sealed secret
 // never leaves the server.
-import type { Connection, ConnectionCreateInput, ConnectionDetail, ConnectionList, ConnectionUpdateInput } from "@philotes/shared";
+import type {
+  Connection,
+  ConnectionCreateInput,
+  ConnectionDetail,
+  ConnectionList,
+  ConnectionLogin,
+  ConnectionUpdateInput,
+  NetworkUserList,
+} from "@philotes/shared";
 import { asc, eq } from "drizzle-orm";
 import type { ChannelRuntime } from "../../channels/runtime.js";
+import { type ChannelDriver, ChannelLoginError } from "../../channels/types.js";
 import type { Db } from "../../db/client.js";
 import { connections, conversations } from "../../db/schema.js";
-import { AppError, notFound } from "../../lib/errors.js";
+import { AppError, notFound, validationError } from "../../lib/errors.js";
 import { publish } from "../../lib/events.js";
 import { removeConversationMedia, type MediaConfig } from "../../lib/media.js";
 
@@ -119,4 +128,59 @@ export async function requestPairingCode(db: Db, runtime: ChannelRuntime, id: st
   } catch (error) {
     throw refused(error);
   }
+}
+
+// ---- v0.3: logging in to a network through the channel's own steps ----
+
+type LoginMethod = "getLogin" | "startLogin" | "submitLoginStep" | "cancelLogin" | "searchUsers";
+
+/** The driver of a running connection that has `method`: 404, then 409 CHANNEL_UNAVAILABLE / CHANNEL_UNSUPPORTED / CONNECTION_NOT_RUNNING. */
+async function runningDriver(db: Db, runtime: ChannelRuntime, id: string, method: LoginMethod): Promise<ChannelDriver> {
+  const found = await row(db, id);
+  const driver = runtime.driverFor(found.channel);
+  if (!driver) throw new AppError(409, "CHANNEL_UNAVAILABLE", "This channel is not available in this installation");
+  if (typeof driver[method] !== "function") throw new AppError(409, "CHANNEL_UNSUPPORTED", "This channel does not support this action");
+  if (!runtime.isRunning(id)) throw new AppError(409, "CONNECTION_NOT_RUNNING", "Start the connection first");
+  return driver;
+}
+
+async function loginCall<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (error instanceof ChannelLoginError) {
+      if (error.code === "LOGIN_VALUES_INVALID") {
+        const field = error.field ?? "values";
+        throw validationError(field === "flowId" ? "flowId" : `values.${field}`, "Invalid value for this step");
+      }
+      throw new AppError(409, error.code, error.code === "LOGIN_STEP_STALE" ? "This login step is no longer current" : "This connection is already logged in");
+    }
+    if (error instanceof AppError) throw error;
+    throw refused(error);
+  }
+}
+
+export async function getLogin(db: Db, runtime: ChannelRuntime, id: string): Promise<ConnectionLogin> {
+  const driver = await runningDriver(db, runtime, id, "getLogin");
+  return loginCall(() => driver.getLogin!(id));
+}
+
+export async function startLogin(db: Db, runtime: ChannelRuntime, id: string, flowId: string): Promise<ConnectionLogin> {
+  const driver = await runningDriver(db, runtime, id, "startLogin");
+  return loginCall(() => driver.startLogin!(id, flowId));
+}
+
+export async function submitLoginStep(db: Db, runtime: ChannelRuntime, id: string, stepId: string, values: Record<string, string>): Promise<ConnectionLogin> {
+  const driver = await runningDriver(db, runtime, id, "submitLoginStep");
+  return loginCall(() => driver.submitLoginStep!(id, stepId, values));
+}
+
+export async function cancelLogin(db: Db, runtime: ChannelRuntime, id: string): Promise<void> {
+  const driver = await runningDriver(db, runtime, id, "cancelLogin");
+  await loginCall(() => driver.cancelLogin!(id));
+}
+
+export async function searchNetworkUsers(db: Db, runtime: ChannelRuntime, id: string, query: string): Promise<NetworkUserList> {
+  const driver = await runningDriver(db, runtime, id, "searchUsers");
+  return { items: await loginCall(() => driver.searchUsers!(id, query)) };
 }

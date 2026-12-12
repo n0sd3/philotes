@@ -40,6 +40,7 @@ server/src/
   db/client.ts          pool + drizzle instance
   db/migrations/        generated SQL
   channels/             channel contract (types.ts), registry, runtime (running connections), demo driver
+  channels/matrix/      built-in Matrix client: Instagram, Messenger, Discord, Telegram through mautrix bridges (v0.3)
   lib/                  errors, auth guard, pagination, text normalization, phone matching, media files, events bus, secretBox
   modules/<name>/       routes.ts, service.ts, <name>.test.ts
   modules/index.ts      registers every module (one line per module)
@@ -55,7 +56,9 @@ web/src/
   i18n/                 index.ts + locales/<lang>/<feature>.json
 docs/ARCHITECTURE.md, docs/DESIGN.md
 docker/Dockerfile, docker-compose.yml, .env.example
-tools/check.sh          install | typecheck | lint | build | test-server | test-web | test-connectors | run
+docker-compose.bridges.yml   optional overlay: Synapse and the mautrix bridges (v0.3)
+tools/check.sh          install | typecheck | lint | build | test-server | test-web | test-connectors | test-matrix | run
+tools/bridges-setup.sh  prepares the bridges of the networks given as arguments (v0.3)
 ```
 
 A feature owns its `server/src/modules/<name>/` and `web/src/features/<name>/` directories and its `web/src/i18n/locales/*/<name>.json` files. Shared files (`db/schema.ts`, `modules/index.ts`, `routes.tsx`, navigation) are written once by the foundation and already reference every v0.1 feature; a feature fills in its own directories and does not edit shared files unless there is no alternative (and then says so in its report).
@@ -241,7 +244,7 @@ All ids `uuid` (`uuidv7()`), timestamps `timestamptz`.
 ```ts
 interface ChannelDriver {
   channel: string;                                   // "whatsapp", "telegram", "discord", "instagram", "messenger", "demo"
-  capabilities: { media: boolean; reactions: boolean; edit: boolean; delete: boolean; typing: boolean; readReceipts: boolean; pairing: Array<"qr" | "code" | "form"> };
+  capabilities: { media: boolean; reactions: boolean; edit: boolean; delete: boolean; typing: boolean; readReceipts: boolean; pairing: Array<"qr" | "code" | "login"> };
   start(connection: ConnectionRow, host: ChannelHost): Promise<void>;   // idempotent
   stop(connectionId: string, opts: { logout: boolean }): Promise<void>;
   requestPairingCode?(connectionId: string, phone: string): Promise<string>;
@@ -301,6 +304,464 @@ Web pages: `/conversations`, `/conversations/:id` (one page component; list and 
 ### WhatsApp connector (`connectors/whatsapp/`)
 
 Optional workspace package with its own `package.json`, `README.md` and license notes; it is the only place that imports the WhatsApp library (`libzapitu-rf`, patched after install by `scripts/patch-lib.mjs`, which the Dockerfile also runs explicitly so a skipped postinstall fails the build). Removing it removes the channel and its dependencies: delete the directory, its entries in the root `package.json` scripts and the `libsignal` override, its lines in `docker/Dockerfile`, then `tools/check.sh install` (steps in its README). One session object per connection: credentials saved through a serialized queue; events buffered from the first instant and replayed in order once the listener is ready; reconnect with backoff, jitter and a generation counter so only one socket lives per connection; `getMessage` answered from stored sent messages; alternate-id (LID) map kept and replies sent to the id the contact wrote from; phone ids always taken from the server's answer, never built from typed digits; presence never set to available on connect; batches processed in order with one failure not stopping the rest.
+
+## v0.3 contract: Instagram, Messenger, Discord and Telegram through Matrix
+
+The four networks are reached through a Matrix homeserver (Synapse) and mautrix bridges that run as **separate containers** (AGPL software stays there, reached over HTTP). Philotes is only a plain Matrix client that long-polls `GET /_matrix/client/v3/sync`, plus a client of each bridge's provisioning API. It is not an appservice. The client is built into the server at `server/src/channels/matrix/`. Its only new dependency is `ws` (MIT, already in the lockfile, pinned to `8.23.2`, with `@types/ws` in dev): the WebSocket for the Discord QR, which needs an `Authorization` header, and the stub WebSocket server in the tests.
+
+Engineers own these paths. **Server**: `server/src/channels/matrix/**`, `server/src/channels/{registry,runtime}.ts`, `server/src/config.ts`, `server/src/db/schema.ts` and migration `0005`, `server/src/modules/{connections,conversations}/**`, `server/src/test/matrix.ts`, `server/vitest*.ts`, `server/package.json`. **Screens**: `web/src/features/{connections,conversations}/**` and their locale files. **Installation**: `docker-compose.bridges.yml`, `tools/bridges-setup.sh`, `.env.example`, the README section and `THIRD_PARTY_LICENSES.md` (the server engineer adds the `ws` line there). The contract's types are already in `shared/src/connections.ts` and `server/src/channels/types.ts`; a field or host method marked *optional* there is optional only so v0.2 code keeps compiling, and the server engineer's first task is to fill it everywhere this section says it is set.
+
+### Environment and availability
+
+Parsed in `server/src/config.ts` into `config.matrix` (`null` when not configured).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MATRIX_HOMESERVER_URL` | `http://synapse:8008` | Client-server API of the homeserver |
+| `MATRIX_SERVER_NAME` | none | `server_name` of the homeserver (the part after `:` in every Matrix id) |
+| `MATRIX_REGISTRATION_SECRET` | none | Synapse `registration_shared_secret` |
+| `MATRIX_PROVISIONING_SECRET` | none | Shared secret of every bridge's provisioning API (at least 16 characters) |
+| `MATRIX_CHANNELS` | `instagram,messenger,discord,telegram` | The bridges this installation runs, comma separated; unknown names are a startup error |
+| `MATRIX_PROVISIONING_URL_INSTAGRAM` | `http://mautrix-instagram:29336` | Provisioning API base of each bridge (no path) |
+| `MATRIX_PROVISIONING_URL_MESSENGER` | `http://mautrix-messenger:29335` | |
+| `MATRIX_PROVISIONING_URL_DISCORD` | `http://mautrix-discord:29334` | |
+| `MATRIX_PROVISIONING_URL_TELEGRAM` | `http://mautrix-telegram:29337` | |
+
+- Matrix is **configured** when `MATRIX_SERVER_NAME`, `MATRIX_REGISTRATION_SECRET` and `MATRIX_PROVISIONING_SECRET` are all non-empty.
+- A channel is **available** when Matrix is configured and the channel is in `MATRIX_CHANNELS`. Otherwise its driver carries `unavailableReason`: `matrix_not_configured`, or `bridge_not_configured` when Matrix is configured but the channel is left out (Telegram without its API keys).
+- The four drivers are always registered. `runtime.channels()` lists every registered driver except the disabled demo, with `available` and `unavailableReason`. `runtime.driverFor()` returns `undefined` for a driver with an `unavailableReason`, so creating or starting one is 409 `CHANNEL_UNAVAILABLE` as in v0.2.
+- `ConnectionChannel.userSearch` = the driver has `searchUsers`.
+- URLs and secrets come only from the environment. Nothing in a connection's `config` is read by the Matrix driver. This keeps the provisioning secret confined to the configured bridges (trap 13).
+
+### Files under `server/src/channels/matrix/`
+
+| File | Holds |
+|---|---|
+| `index.ts` | `createMatrixDrivers({ matrix, secretKey }): ChannelDriver[]`: one factory makes the four drivers from `networks.ts`; per-connection state (`Map<connectionId, MatrixConnection>`); `start`, `stop` and the driver methods that delegate to the files below |
+| `networks.ts` | The per-network table (below): ghost prefix, bridge API (`v1`/`v3`), capabilities, media caps, ack source, markup and wire-text rules, hidden login flows; and `MATRIX_LIMITS`, the one exported mutable object of times and counts that tests lower (like `CHANNEL_LIMITS`): `syncTimeoutMs` 30000, `syncMarginMs` 10000, `actionMs` 20000, `mediaHeadersMs` 60000, `mediaBodyMs` 1800000, `provisionMs` 60000, `waitMs` 180000, `waitRounds` 20, `retryMs` 5000, `backoffMaxMs` 300000, `failuresBeforeDemotion` 3, `quarantineAttempts` 5, `quarantineWindowMs` 300000, `joinTimeoutMs` 15000, `joinPollMs` 500, `gapPages` 3, `profileTtlMs` 1800000, `identifierRetryMs` 300000, `qrSocketMs` 600000 |
+| `http.ts` | Matrix client API and provisioning API calls (fetch, timeouts); `MatrixHttpError {status, errcode, transport}` whose message is only `"<METHOD> <path-template> <status> <errcode>"` and never includes a response or request body; `isInfraFailure(err)`; shared-secret registration and password login; derived account name and password |
+| `login.ts` | The login step machine of one connection: maps bridge steps to `ConnectionLoginStep`, keeps the current step and the bridge's login id in memory, runs the `display_and_wait` loop and the Discord QR WebSocket, and validates submitted values |
+| `sync.ts` | The `/sync` loop of one connection: first sync, cursor, invites, gap recovery, ephemeral events (receipts, typing), status changes, dead-letter use |
+| `rooms.ts` | Room descriptors (participants, group or one-to-one, name, avatar), chat key, orphan-portal choice, portal creation (`create_dm`, or `createRoom` plus invite for Discord), serialised per connection and ghost |
+| `inbound.ts` | Pure conversion of one timeline event into an `InboundMessage`, edit, delete or drop reason; HTML-to-Philotes-markup conversion; Instagram card and share handling |
+| `outbound.ts` | Text, media, reaction, edit, delete, typing and read-receipt sends; Philotes-markup-to-HTML; Instagram wire text; media caps; audio conversion to m4a |
+| `media.ts` | Streamed download (`/_matrix/client/v1/media/download`) and upload (`/_matrix/media/v3/upload`), safe file names (extension allow-list) |
+| `deadLetter.ts` | Poison-event tracking: in-memory cache over `matrix_dead_letters`, thresholds, rehydration; takes `now: () => number` so tests move the clock |
+
+Tests sit next to these files. `*.test.ts` run in `tools/check.sh test-server`, with stubs. `*.matrix.test.ts` run in `tools/check.sh test-matrix` against the throwaway Synapse. Shared helpers live in `server/src/test/matrix.ts`: `registerMatrixUser(localpart)` uses the shared-secret API, fake ghosts are users such as `@instagram_100:philotes.test`, and it also provides the stub provisioning server (`node:http` + `ws`) and a recording `ChannelHost`. Wiring: `server/vitest.config.ts` excludes `src/**/*.matrix.test.ts`, `server/vitest.matrix.config.ts` includes only them, and `server/package.json` adds `"test:matrix": "vitest run --config vitest.matrix.config.ts"`. The test container has no `ffmpeg`, so the m4a conversion test is `it.skipIf(!ffmpeg)`. The choice of when to convert is a pure function tested always.
+
+### Data (migration `0005_matrix.sql`)
+
+| Table | Columns | Notes |
+|---|---|---|
+| `matrix_dead_letters` | `connection_id uuid not null` (cascade), `event_id text not null`, `room_id text not null`, `attempts integer not null`, `first_failed_at timestamptz not null`, `last_failed_at timestamptz not null`, `quarantined boolean not null default false`, `last_error text` (our own error text, at most 500 characters) | PK `(connection_id, event_id)`; no `id`/timestamps (like `wa_keys`). The event itself is not stored |
+
+No new column anywhere else. How the existing ones are used:
+
+- `connections.secret` (sealed) = the Matrix access token.
+- `connections.sync_cursor` = `next_batch` of the last batch processed in full.
+- `connections.self_external_id` = the own-account ghost on the network (below), or null.
+- `identities.external_id` = ghost Matrix id (one-to-one) or room id (group).
+- `identities.phone` = the Telegram phone the bridge reports.
+- `identities.metadata` keys: `handle` (the user name on the network), `avatarMxc` (the `mxc://` the current avatar came from).
+
+### The Matrix account of a connection
+
+One Matrix account per connection, never shared. It is derived from the connection, so no extra state is needed and a crash or a cleared secret is recoverable:
+
+- localpart `philotes_<connection id without dashes>`, so `userId = @philotes_<hex>:<MATRIX_SERVER_NAME>`;
+- password = hex of `HKDF-SHA256(SECRET_KEY, salt "", info "philotes-matrix-password-v1:" + connectionId, 32 bytes)`;
+- device id `PHILOTES`, so every login replaces the same device.
+
+To get a token: `loadSecret()`. If there is none, register through `/_synapse/admin/v1/register`: GET the nonce, then POST `{nonce, username, password, admin: false, mac}` with `mac = HMAC-SHA1(secret, nonce\0username\0password\0notadmin)`. If the answer is `M_USER_IN_USE` (registered before a crash, or after a logout cleared the secret), log in with the password (`POST /_matrix/client/v3/login`, `m.login.password`, `device_id: PHILOTES`). Then `saveSecret(token)`. A token refused later (401, `M_UNKNOWN_TOKEN`/`M_MISSING_TOKEN`) gets one password login. If that also fails, the connection is in error (below). The bridges' provisioning API needs only `?user_id=` plus the provisioning secret, so logging out a connection that is **not running** still works (D8): the user id is derived. Consequence: after a change of `SECRET_KEY` (already "pair everything again" in v0.2) the derived password no longer matches the existing account, so these connections end in `matrix_auth_failed` and logging out does not help (the user name stays). The owner deletes and recreates them: a new connection id is a new account. The README says so.
+
+### Channel contract additions (v0.3)
+
+In `server/src/channels/types.ts` (types only; see the file for the doc comments):
+
+```ts
+interface ChannelDriver {
+  readonly unavailableReason?: ChannelUnavailableReason | null;     // "matrix_not_configured" | "bridge_not_configured"
+  getLogin?(connectionId: string): Promise<ConnectionLogin>;
+  startLogin?(connectionId: string, flowId: string): Promise<ConnectionLogin>;
+  submitLoginStep?(connectionId: string, stepId: string, values: Record<string, string>): Promise<ConnectionLogin>;
+  cancelLogin?(connectionId: string): Promise<void>;
+  searchUsers?(connectionId: string, query: string): Promise<NetworkUser[]>;
+}
+class ChannelLoginError extends Error { code: "LOGIN_STEP_STALE" | "LOGIN_ALREADY_DONE" | "LOGIN_VALUES_INVALID"; field?: string }
+interface ChannelHost {
+  upsertIdentity(party): Promise<{ identityId; personId; metadata?: Record<string, unknown> | null }>;  // runtime returns the stored metadata
+  updateAckThrough?(chatId: string, ack: number, throughId?: string | null): Promise<void>;
+  loginChanged?(): void;
+}
+```
+
+- The login methods are called by the server only while the connection runs (`runtime.isRunning(id)`, a new runtime method). Otherwise 409 `CONNECTION_NOT_RUNNING`.
+- `updateAckThrough`: every message of ours in the chat's conversation whose order `(sort_at, seq, id)` is at or before `throughId` (all of them when absent), and whose ack is lower, moves to `ack`. This is how cumulative read receipts and inferred acks work. It publishes one `message` event per changed message.
+- `loginChanged` publishes `{type: "connection", id}`. **No new SSE event**: the existing one already invalidates `["connections"]`, and the login query lives under it (`["connections", "login", id]`). The step itself (QR text included) stays in the driver's memory and is read with `GET /connections/:id/login`, like the WhatsApp QR in v0.2.
+- `ConnectionCapabilities.pairing` value `"form"` (unused in v0.2) is renamed `"login"`: the channel is paired through the login routes. The four Matrix channels declare `pairing: ["login"]`.
+- Server changes in `modules/conversations/inbound.ts`, needed by these channels:
+  - `applyDelete` on a row of kind `reaction` deletes that row, after the same author check.
+  - When `applyReaction` replaces a reaction, the row takes the incoming id if that id is not `local:…`. Otherwise a later redaction of the newer reaction misses.
+- Driver errors reach the browser as `details.reason` of 502 `CHANNEL_REFUSED`. Every error the Matrix driver throws carries only a method, a path template, a status and an errcode: never a request or response body, a token or a secret.
+
+### Login step machine
+
+The bridge drives the steps; `login.ts` maps them to `ConnectionLoginStep` (`shared/src/connections.ts`), so the screens never see mautrix field names.
+
+| Bridge (`/_matrix/provision/v3`) | `ConnectionLoginStep` |
+|---|---|
+| `GET /whoami` → `login_flows[]` | `flows` of `ConnectionLogin` (minus the network's hidden flows: Telegram `manual`; if one mautrix-meta binary offers both Messenger and Instagram flows, each instance hides the other platform's, or the setup pins the platform. To be checked with `whoami` on the running bridges, then fixed in `networks.ts`) |
+| step `user_input` (`user_input.fields[{type,id,name,description,options}]`) | `fields`. Type map: `password`→`password`, `phone_number`→`phone`, `email`→`email`, `2fa_code` and `token`→`code`, `select`→`select` (with `options`), anything else→`text` |
+| step `cookies` (`cookies.url`, `cookies.fields[{id,required,sources[{cookie_domain}]}]`) | `cookies` with `url`, `domain` (first `cookie_domain`), `fields[{id, required}]` |
+| step `display_and_wait` (`display_and_wait.type` `qr`/`emoji`/`code`/`nothing`, `data`) | `display` with `display` and `data` |
+| step `complete` | `done` with `account` (the login's name from `whoami`) |
+| HTTP 4xx from start/step/wait (the bridge drops a failed login) | `error` with `reason` = `"<status> <errcode>"` |
+
+- `stepId` is the bridge's `step_id`. The bridge's `login_id` stays on the server. Submitting posts to `/login/step/{loginId}/{stepId}/{user_input|cookies}`.
+- **Values are a trust boundary.** The driver checks submitted values against the current step before forwarding:
+  - keys must be among the step's field ids;
+  - required fields must be present and non-empty;
+  - no value may contain CR or LF (the shared schema already refuses line breaks);
+  - for `select`, the value must be one of the options.
+  
+  A bad value throws `ChannelLoginError("LOGIN_VALUES_INVALID", field)`. A `stepId` that is not the current one throws `LOGIN_STEP_STALE`.
+- `display_and_wait` runs in the background: `POST …/display_and_wait` with a 180 s timeout, at most 20 rounds. Every new step is stored and followed by `loginChanged()`. A renewed QR is a new `display` step. A long-poll timeout counts as a round; after 20 rounds the step becomes `error` `timed_out`. `cancelLogin` and `stop` abort it.
+- `startLogin` when the bridge already reports a login for this Matrix user throws `LOGIN_ALREADY_DONE`: a connection is one network account.
+- **Discord** (bridge v1, `/_matrix/provision/v1`):
+  - `flows` = `[{id: "qr", name: "QR code", description: null}]`.
+  - `startLogin("qr")` opens a WebSocket to `ws://<provisioning>/_matrix/provision/v1/login/qr?user_id=…` with the header `Authorization: Bearer <secret>`. Our earlier work found that the bridge refuses the subprotocol form.
+  - Each `{code}` message becomes `display` `qr` with `stepId` `qr-<n>`. `{success, username}` becomes `done`, and `{error}` becomes `error`. The socket is closed after 10 minutes.
+- **After `done`**:
+  - Ask the bridge again: v3 `whoami`, or v1 `GET /ping`.
+  - Set `selfExternalId` to the own-account ghost. Meta and Telegram: `<ghost prefix><whoami logins[0].id>:<server name>`, from **whoami's login id, not the step's `login_id`**. Discord: `<ghost prefix><ping discord.id>:<server name>`, or null when the ping gives no id.
+  - Call `setStatus("connected", null, { selfExternalId })`.
+  - The running `/sync` loop picks up the portals the bridge now creates. No restart is needed.
+- `getLogin` returns the cached flows and the current step. The step is `null` until a login starts. `done` and `error` stay until the next `startLogin` or `cancelLogin`.
+
+### Routes (v0.3)
+
+All below `/api/v1`, behind the session; writes need `X-Philotes-Request: 1`. They are added to `modules/connections`. Each is 404 for an unknown connection, 409 `CHANNEL_UNAVAILABLE` without a usable driver, 409 `CHANNEL_UNSUPPORTED` when the driver lacks the method, and 409 `CONNECTION_NOT_RUNNING` when the connection is not running.
+
+| Method and path | Request | Response | Other errors |
+|---|---|---|---|
+| `GET /connections/:id/login` | | `ConnectionLogin` (`{flows, step}`) | 502 `CHANNEL_REFUSED` |
+| `POST /connections/:id/login` | `connectionLoginStartInputSchema` `{flowId}` | `ConnectionLogin` | 400 `VALIDATION_ERROR`, 409 `LOGIN_ALREADY_DONE`, 502 `CHANNEL_REFUSED` (bridge unreachable or 5xx; a 4xx answers 200 with an `error` step) |
+| `POST /connections/:id/login/step` | `connectionLoginStepInputSchema` `{stepId, values}` | `ConnectionLogin` | 400 `VALIDATION_ERROR` (`LOGIN_VALUES_INVALID`: `details.issues[{path: ["values", field]}]`), 409 `LOGIN_STEP_STALE`, 502 `CHANNEL_REFUSED` |
+| `DELETE /connections/:id/login` | | 204 | (cancels a login in progress; idempotent) |
+| `GET /connections/:id/users?q=` | `networkUserSearchParamsSchema` (`q` 2–100 characters) | `NetworkUserList` (`{items: NetworkUser[]}`) | 502 `CHANNEL_REFUSED` |
+
+- A conversation with a found user is started with the v0.2 route `POST /conversations/start {connectionId, address: networkUser.address}`.
+- New error codes: `CONNECTION_NOT_RUNNING` 409, `LOGIN_STEP_STALE` 409, `LOGIN_ALREADY_DONE` 409. Each needs a message in both locales under `connections.errors`.
+- The route walk in `auth.test.ts` covers the new routes like every other.
+
+### Rooms, identities and conversations
+
+- **Ghosts of a network** are members whose id starts with the network's ghost prefix. Three kinds are excluded:
+  - our own Matrix user;
+  - the own-account ghost (`self_external_id`);
+  - bridge bots (`/^@[a-z]+bot:/`).
+- **A room with exactly one ghost is a one-to-one chat.** Its identity `external_id` is the ghost's Matrix id. `display_name` is the ghost's displayname; when that is a placeholder (the Matrix id or its localpart), `GET /profile/{id}` is used instead, cached 30 min.
+- **A room with more ghosts is a group.** Its identity `external_id` is the room id, with `is_group` true. `display_name` is `m.room.name`, or the participants' names joined by ", ". Each message carries `author` = the sending ghost (`externalId` + name). A group never turns back into a one-to-one chat when it shrinks. A one-to-one chat that gains a second ghost becomes a new group conversation keyed by the room; the old conversation stays, and this is logged at warn.
+- **Descriptors are deltas.** An incremental `/sync` brings only the members that changed. The cached descriptor is the base and the batch is applied on top: a `join` adds or renames a member, and any other membership removes it. A room left with no ghost is forgotten, but the batch that empties it is still processed against the previous descriptor.
+- **The message id is the Matrix event id.** Reply, edit, redaction and reaction point straight at the target.
+- **The own-account ghost** (Meta and Telegram bridges put it in every portal; on Discord it appears when you write from the Discord app):
+  - it is never a participant;
+  - its messages are `fromMe: true`, with ack 2;
+  - without excluding it, a one-to-one chat looks like a group and `fromMe` flips.
+- **Orphan portals.** After a new login the bridge may create a new portal and leave the old room, with identical state; sending into the orphan returns 200 and is silently dropped. Each chat key maps to the room with the **latest event not sent by our own user**. The timestamp comes from the timelines seen; when two rooms compete for one key and a timestamp is unknown, it is read from `GET /rooms/{r}/messages?dir=b&limit=30`. The setup also enables `cleanup_on_logout` in the bridges, so this stays rare.
+- **Invites.** Joined only when the inviter is a ghost of this network (portals). Invites from the bridge bot (spaces) are ignored. A join that fails for an infrastructure reason holds the cursor, because an invite is delivered once.
+- **Starting a conversation**, through `resolveAddress(connectionId, address)`:
+  - **bridge v3**: `POST /create_dm/{address}` → `{mxid, dm_room_mxid, name}`. The room is recorded for the ghost, and the result is `{externalId: mxid, displayName: name, phone}`. A 4xx or an answer without a room means null (not reachable). `address` is `NetworkUser.address`, a ghost Matrix id of this network (its suffix is used), or for Telegram a phone (sent as `+<digits>`).
+  - **Discord**: `address` is a Discord user id (`^\d{15,21}$`) or a `@discord_` Matrix id. The driver creates a room (`POST /createRoom {is_direct: true, preset: "trusted_private_chat", invite: [ghost]}`) and polls `joined_members` every 500 ms for up to 15 s until the ghost joins. It throws when the ghost never joins.
+  - Both kinds of creation are serialised per connection and ghost: a second concurrent call gets the same room.
+  - A send to a one-to-one chat with no known room goes through the same creation.
+  - With `personId`, the person's phones are tried in turn, as in v0.2. Only Telegram is expected to resolve them.
+- **Search** (`searchUsers`, bridge v3 only): `POST /search_users {query}`. Each result becomes `NetworkUser {address: id, displayName: name || id, handle, phone}`. `handle` is the value of the first identifier that is not `tel:` (`"instagram:ana"` → `ana`); `phone` is the `tel:` identifier.
+- **Handle and phone of a contact.** For a one-to-one ghost whose identity has no `handle`, the driver searches by the ghost's display name once per process and keeps the result whose `mxid` is that ghost. Telegram tries the full name, then the first two words, then the first word, and retries a miss after 5 minutes; the other networks try once per process. The phone lets the v0.2 auto-link to a person work on Telegram.
+- **Avatars.** Only for one-to-one ghosts (`/profile` `avatar_url`) and group rooms (`m.room.avatar`), never for group authors. The avatar is downloaded through `host.storeMedia` only when its `mxc` differs from `metadata.avatarMxc` (returned by `upsertIdentity`), then saved with `upsertIdentity({avatarMediaId, metadata: {avatarMxc}})`. A failed avatar never blocks a message.
+
+### Per-network behaviour
+
+| | `instagram` | `messenger` | `discord` | `telegram` |
+|---|---|---|---|---|
+| Ghost prefix | `@instagram_` | `@facebook_` | `@discord_` | `@telegram_` |
+| Bridge API | v3 | v3 | v1 | v3 |
+| `capabilities` | media, reactions, delete, typing, readReceipts; **edit false** | media, reactions, edit, delete, typing, readReceipts | media, reactions, edit, delete, typing; **readReceipts false** | all true |
+| `pairing` | `["login"]` | `["login"]` | `["login"]` | `["login"]` |
+| User search | yes | yes | no | yes |
+| Media cap (also ≤ `MEDIA_MAX_BYTES`) | images 8 MiB, others 25 MiB | 25 MiB | 10 MiB | 50 MiB (Synapse `max_upload_size`) |
+| Outgoing audio | converted to m4a (AAC) with `ffmpeg` unless already `audio/mp4`, `aac`, `x-m4a`, `mpeg` or `wav`; on failure the original is sent | as is | as is | as is |
+| Outgoing text | Instagram wire text (below) | as typed | `body` + HTML `formatted_body` | `body` + HTML `formatted_body` |
+| Ack of our messages | `m.read` receipts | `m.read` receipts | inferred: contact typing → 3, contact message → 4 | `m.read` receipts |
+
+A capability that is false means the method is **absent** on that driver, because the server gates on method presence: Instagram has no `editMessage`; Discord has no `searchUsers` and no `markRead`. The factory builds each driver's method set from the table, not one shared object.
+
+Sending:
+
+- **Text**: `PUT /rooms/{r}/send/m.room.message/{txnId}` with **`txnId` = the message's `clientId`**. The echo in `/sync` carries `unsigned.transaction_id`, so it becomes `InboundMessage.clientId` and adopts the provisional row; Synapse also deduplicates a repeated txnId. A reply adds `m.relates_to.m.in_reply_to.event_id`. The result is `SentMessage {id: event_id, ack: 2}`.
+- **Media**:
+  - upload, then send one event with `msgtype` by mime (`m.image`/`m.video`/`m.audio`/`m.file`), `body` = file name, `info {mimetype, size}` and the reply relation;
+  - the caption follows as a separate text event with `txnId` `caption~<clientId>`, because none of the networks keeps an attachment caption. Its echo is dropped: the media row already holds the caption;
+  - a file over the network's cap is `ChannelRejectedError("media_too_large")`.
+- **Reactions**: `m.reaction` with `m.annotation` (`txnId` `react~<uuid>`). To remove or change one, the driver finds our own annotation on the target with `GET /_matrix/client/v1/rooms/{r}/relations/{target}/m.annotation` and redacts it first. The echo of a reaction we sent is ignored.
+- **Edit**: `m.room.message` with `body: "* " + text`, `m.new_content` (text and formatting as above) and `m.relates_to {rel_type: "m.replace", event_id}` (`txnId` `edit~<uuid>`).
+- **Delete**: `PUT /rooms/{r}/redact/{eventId}/{txnId}` (`del~<uuid>`).
+- **Typing**: `PUT /rooms/{r}/typing/{userId}`, `{typing: true, timeout: 20000}` for composing or recording and `{typing: false}` for paused. Best effort, never throws. There is still no route for it.
+- **Read receipts are sent only when the owner acts.** Before every text or media send, a best-effort `POST /rooms/{r}/receipt/m.read/{last incoming event}` goes out (kept in memory per room). `markRead` posts it for the last given id; it has no route. Opening or reading a conversation in Philotes (`POST /conversations/:id/read`) still sends nothing.
+- **Errors**: a 4xx answer to a send is `ChannelRejectedError` (certainly not sent). Network errors, timeouts and 5xx are uncertain.
+
+Markup: Philotes renders WhatsApp-style marks (`*bold*`, `_italic_`, `~strike~`, `` `code` ``, ```` ``` ```` blocks).
+
+- **Incoming**: when an event has `format: "org.matrix.custom.html"` and a `formatted_body`, its HTML is converted to those marks: `strong/b` → `*`, `em/i` → `_`, `del/s` → `~`, `code`, `pre`, links as their URL, `br/p` as line breaks, and entities decoded. Otherwise `body` is used. This applies to all four networks.
+- **Outgoing**: the same marks become HTML for Discord and Telegram (`formatted_body`, only when it differs from the escaped text); their bridges only format from HTML.
+- **Instagram wire text**: ```` ``` ```` removed; a line starting with `> ` starts with `| ` instead; `~x~` becomes `x`. The Instagram server otherwise eats letters next to those marks.
+
+### Inbound events
+
+| Event | Becomes |
+|---|---|
+| `m.room.message` `m.text`/`m.notice` | `text` |
+| `m.room.message` `m.emote` | `text` written as `_body_` |
+| `m.image`/`m.video`/`m.audio`/`m.file` with `url` | `image`/`video`/`audio`/`document`, file through `host.storeMedia` |
+| `m.sticker` with `url` | `sticker` (body empty when the image was stored, otherwise the emoji body) |
+| `m.location` | `location`, body = `body` then `lat, lng` on the last line (from `geo_uri`) |
+| `m.replace` relation | `host.applyEdit` with the new content's text and `editedAt` = event time; never a message |
+| `m.room.redaction` (`content.redacts` or top-level `redacts`) | `host.applyDelete` |
+| `m.reaction` `m.annotation` | kind `reaction`, `quotedId` = target, body = key |
+| `m.room.message` with another msgtype and a body | `unsupported` with that body |
+| ephemeral `m.receipt` `m.read` by a participant | `host.updateAckThrough(chat, 4, eventId)` (Discord: ignored) |
+| ephemeral `m.typing` with a participant (Discord) | `host.updateAckThrough(chat, 3)` |
+
+Rules on every message:
+
+- `id` = event id, and `sentAt` = `origin_server_ts`.
+- `fromMe` = sender is our user or the own-account ghost.
+- `clientId` = `unsigned.transaction_id` when the sender is our user and the id has no `~`.
+- Our own echoes that carry a transaction id are never downloaded again.
+- In groups, `author` is set when the message is not `fromMe`.
+- `ack` is unset (stored as delivered), except 2 for `fromMe` without a clientId.
+- `history` is never set: anything missed while offline is live and unread.
+- A reply has `quotedId` = `m.in_reply_to.event_id`, and the fallback block (leading `>` lines and one blank line) is stripped from the body.
+- **Attachment body.** When the event has `filename` (MSC2530), `body` is the caption and the media name is `filename`. Without `filename`, `body` is the file name: it becomes the media name and the message body is empty.
+- **Failed download.** A download that fails for a non-infrastructure reason (4xx, over `MEDIA_MAX_BYTES`) stores the message without media, with the file name as body. An infrastructure failure holds the cursor.
+- **Stored file names** take their extension from an allow-list by mime (images png/jpg/webp/gif/heic/heif/avif/bmp, videos mp4/webm/mov/3gp/mkv, audio ogg/opus/mp3/m4a/aac/wav/webm/amr, pdf, Office and OpenDocument, txt, csv, zip, 7z, rar). Anything else, html and svg included, gets `.bin`. The name from the sender is used only when the mime is missing or `application/octet-stream`, and only when its extension is on the list.
+- **Instagram cards**: an `m.notice` carrying `fi.mau.meta.unsupported_slide_content.xma` becomes text `"<header_title_text>: <header_subtitle_text>"`. Our own echo of such a card (sender = our user or own ghost) is dropped.
+- **Instagram shares**: an image or video whose `external_url` is on instagram.com has the clean link (`https://www.instagram.com<path>`) as body.
+- **Dropped, never stored**:
+  - `m.room.encrypted`, and media with `file` but no `url` (encrypted rooms are not supported);
+  - `m.notice` from a bridge bot;
+  - an `m.replace` without `m.new_content`;
+  - state events;
+  - echoes marked `caption~` or `react~`.
+  
+  Each batch logs one line with the dropped count per kind at warn (encrypted, media without url) or info. The line carries no bodies and no ids of people.
+
+### The sync loop
+
+- **Start**:
+  1. `setStatus("connecting")`.
+  2. Get the token (account section above).
+  3. Rehydrate the dead letters of the connection.
+  4. Run the first sync: `GET /sync?timeout=0&filter={"room":{"timeline":{"limit":100}}}`, with `since=<cursor>&full_state=true` when a cursor is stored. After a restart the room map is empty, and an incremental sync without `full_state` does not repeat membership.
+  5. Ask the bridge: v3 `whoami`, or v1 `ping`.
+  6. Set the status: `connected` (with `selfExternalId`) when logged in, otherwise `pairing`.
+  7. Start the loop and resolve.
+  
+  If the first sync or the bridge fails for an infrastructure reason, the driver sets `setStatus("error", "matrix_unreachable" | "bridge_unreachable")` and throws, and the runtime retries with its backoff. If the server refuses the cursor (a 4xx that is not about the token), the driver calls `saveCursor(null)` and syncs from scratch.
+- **Loop**: `GET /sync?since=<cursor>&timeout=30000&filter=…` with an HTTP timeout of 40 s (long-poll plus a 10 s margin). Other calls time out after 20 s; media headers after 60 s and bodies after 30 min; provisioning after 60 s, `display_and_wait` after 180 s.
+- **Batch**:
+  1. Accept invites.
+  2. For each joined room: gap recovery, the descriptor, ephemeral events, then the timeline events in order.
+  3. When every event succeeded (or was quarantined), `saveCursor(next_batch)`. Otherwise keep the cursor and retry the same batch after 5 s.
+  
+  **The cursor never advances past a failed event.** Replays are harmless: inbound is idempotent by event id, and an edit to identical text does nothing.
+- **Gap recovery**: when a room's timeline is `limited` and a cursor existed, page `GET /rooms/{r}/messages?dir=b&from=<prev_batch>&limit=100` up to 3 pages. Stop at an event not newer than the newest event this process already handled in that room. The pages are processed before the batch, oldest first. An infrastructure failure holds the cursor. A gap longer than 3 pages is logged at warn.
+- **Failures**:
+  - *Infrastructure*: network errors, timeouts, HTTP 5xx and 429 from the homeserver or a bridge, PostgreSQL connection errors (SQLSTATE class `08`, `57P01`–`57P03`, `ECONNREFUSED`/`ECONNRESET`/`ETIMEDOUT`), and the host's "shutting down" error. These never count toward the dead letter; they only hold the cursor. On `/sync` itself the retries back off from 5 s, doubling up to 5 min. After 3 in a row the status becomes `connecting` with detail `matrix_unreachable`, and it goes back to the previous status when `/sync` answers again.
+  - *Token*: one password login. If that fails, `setStatus("error", "matrix_auth_failed", {disable: true})` and the loop ends.
+  - *Anything else while handling an event* counts toward the dead letter.
+- **Dead letter (D6)**:
+  - An event is quarantined after at least **5 failed attempts and at least 5 minutes** since its first failure.
+  - Before that, its failure holds the cursor. Once quarantined, it is skipped and no longer blocks.
+  - Tracking is write-through: memory decides, the table survives restarts and is read back at start. A failed write is logged and does not block.
+  - An event that later succeeds loses its tracking row.
+  - An event without an id is never quarantined.
+- **Stop**: `stop(connectionId, {logout})`.
+  1. Ends the loop, aborting the in-flight `/sync`.
+  2. Cancels a login in progress.
+  3. Waits for the loop to exit; the runtime limits this to 15 s.
+  
+  With `logout: true` (D8), best effort, errors only logged:
+  1. the bridge logout: v3 `whoami`, then `POST /logout/{loginId}` for each login; v1 `POST /logout`;
+  2. then `POST /_matrix/client/v3/logout` when the token is known.
+  
+  This works whether or not the connection is running. The connections service then clears `secret`, `sync_cursor` and `self_external_id` (v0.2). The next start logs into the same Matrix account again with the derived password. The bridges' `cleanup_on_logout` has removed the old portals by then.
+- **`statusDetail` codes** of these channels: `matrix_unreachable`, `bridge_unreachable`, `matrix_auth_failed`. The web translates `connections.statusDetail.<code>` and falls back to the raw text.
+- Connections still start side by side at boot. Starting a Matrix connection never logs into a network: the bridges hold the sessions, and network logins happen only through the login dialog, one at a time.
+
+### Traps and the tests that prove them
+
+`S` = `tools/check.sh test-server` (stubs: recording host, stub provisioning HTTP/WS server). `M` = `tools/check.sh test-matrix` (real Synapse; fake ghosts are plain users such as `@instagram_100:philotes.test` and `@instagram_900:philotes.test`; the provisioning API is a stub).
+
+| # | Trap | Required behaviour | Test |
+|---|---|---|---|
+| 1 | Own-account ghost in every portal | Excluded from participants; its messages are `fromMe`; derived from whoami's login id (not the step's `login_id`); Messenger uses `@facebook_` | M: room with `@instagram_100` and `@instagram_900` (stub whoami login `900`) stays one-to-one keyed by `@instagram_100`, and a message from `@instagram_900` is `fromMe`. S: self id built from whoami for each network |
+| 2 | Cursor and poison events | Cursor held while any event failed; infrastructure never counts; quarantine at ≥5 attempts and ≥5 min; rehydrated at start | S: `deadLetter.ts` with an injected clock (thresholds, infra ignored, rehydrate). M: host whose `receiveMessage` fails for one event: cursor not saved; past the thresholds the cursor moves; after a restart the quarantined event stays skipped |
+| 3 | Restart without membership | First sync with a stored cursor uses `full_state=true` | M: sync, stop, start with the saved cursor, then send to the ghost with no new event: the message lands in the right room |
+| 4 | Orphan portal after a new login | Chat key maps to the room with the latest event not sent by our user | M: two rooms with the same ghost, the newer ghost message in room B; a send goes to B whatever order the rooms arrive in |
+| 5 | Encrypted rooms | Dropped and counted in the log, never stored | S: `m.room.encrypted` and media with `file` and no `url` give a drop reason |
+| 6 | Discord has no `create_dm` | Room + invite, poll `joined_members` for up to 15 s, serialised | M: two concurrent `resolveAddress` calls for one Discord id create one room; the test joins as the ghost; no join within the limit throws |
+| 7 | Bodies from mautrix | Reply fallback stripped; attachment body = file name unless `filename`; HTML re-read into Philotes marks | S: table of events → bodies, for each network |
+| 8 | Instagram eats text near marks | Wire text rules | S: ```` ``` ````, `> `, `~x~` cases |
+| 9 | Instagram cards and shares | XMA notice → readable text; own echo dropped; share link cleaned; GIF hints do not break conversion | S |
+| 10 | Phantom edits on every restart | An edit with unchanged text records nothing | S: `inbound.applyEdit` with identical text adds no `message_edits` row. M: the same edit delivered twice yields one `applyEdit` effect |
+| 11 | Stored XSS by file name | Extension from the allow-list by mime, otherwise `.bin` | S: `text/html`, `image/svg+xml`, `application/octet-stream` + `x.html` → `.bin`; `image/png` → `.png` |
+| 12 | Receipts only on the owner's action; own echoes | No receipt on receive or `POST /read`; a receipt for the last incoming event before a reply; own reaction echo ignored | M: the ghost's own `/sync` (ephemeral `m.receipt`) shows no receipt from us after a message is received and after `POST /conversations/:id/read`, and shows one for the last incoming event after a reply; the echo of our reaction produces no `receiveMessage` |
+| 13 | Provisioning secret and bodies | URLs and secret only from the environment; no response or request body in any error | S: the stub answers 400 with a body echoing a cookie and the secret; the thrown error and the route's `details.reason` contain neither |
+| 14 | Synapse database and registration files | Collation `C`; registration files readable by Synapse; each bridge's registration listed in `app_service_config_files` | Installation: the setup script does it; the installation engineer checks it by running the stack (no automated test) |
+| 15 | Simultaneous network logins from one IP | Not applicable as written: Philotes never logs into a network at start (the bridges hold the sessions); logins are interactive, one dialog at a time | None |
+| 16 | Removing a reaction | Our previous annotation is redacted (found through `/relations`); changing the emoji redacts, then sends | M: react, change, remove; the ghost's view ends with no annotation from us |
+| 17 | Membership deltas | Cached descriptor is the base; a group never becomes one-to-one | M: three-ghost group where one ghost renames, then one leaves: still a group |
+| 18 | Invites | Only from ghosts of this network; bridge-bot invites ignored; an infrastructure failure on join holds the cursor | M: invite from `@instagram_100` is joined; one from `@instagrambot` is not |
+| 19 | Gap recovery | `limited` timeline paged back ≤3 pages, oldest first | M: with the loop stopped, the ghost sends 150 messages; after restart all are received in order |
+| 20 | Media failures | Infrastructure failure holds the cursor; a 404 stores the message without media | S: stub media endpoint |
+| 21 | Discord acks | Typing → 3, reply → 4 through the newest message | S: recording host receives `updateAckThrough` |
+| 22 | Login values | Unknown keys, missing required fields, CR/LF and values outside the options refused; stale `stepId` refused | S: stub bridge; also the Discord WebSocket uses the `Authorization` header |
+| 23 | Echo of our send | `txnId` = clientId; the echo adopts the provisional row; the caption echo is dropped | M: send, echo arrives with `transaction_id`, one row with the event id |
+
+### Screens
+
+- **Login dialog** (`web/src/features/connections/`): for channels whose `pairing` includes `"login"`. It opens after a start that leaves the connection in `pairing`, or from the row's pair button (status `pairing`). The `hasSecret` test of v0.2 does not apply to these channels, because the Matrix token is stored at the first start. The dialog reads `GET /connections/:id/login` under `["connections", "login", id]`. The `connection` event refetches it, with a 5 s poll as fallback while the dialog is open. Views:
+  - **status `connected`** or step `done`: success.
+  - **step null**: one button per flow (name, description as help). One flow still shows its button.
+  - **`fields`**: one input per field. `password` is a password input, `phone` uses `inputMode="tel"`, `email` is an email input, `code` uses `inputMode="numeric"`, `select` is a select with the options, `text` is a text input. Instructions go above. Submit posts the step; Cancel calls `DELETE …/login`.
+  - **`cookies`**: the bridge's instructions, plus our own steps text (open the site `domain` logged in, F12 → Application → Cookies, copy each named cookie). One multiline paste field and the list of required names. The parser below runs before submit.
+  - **`display`**: `qr` is the QR on a white ground with the instructions (Discord: Settings → Scan QR code; Telegram: Settings → Devices → Link device; others: the bridge's instructions); `code`/`emoji` shows `data` large; `nothing` shows a spinner with the instructions.
+  - **`error`**: an alert (generic text, `reason` small) and "Try again", which goes back to the flows.
+  - A 409 `LOGIN_STEP_STALE` refetches. Any error from submit returns to the flows, since the bridge drops a failed login.
+- **Cookie paste parser** (`web/src/features/connections/cookies.ts`, `parseCookies(text, fields) → {values, missing, sameValue}`, with its own test). It accepts:
+  - `name=value` pairs separated by `;`, `,` (before a new `name=`), spaces or new lines;
+  - a JSON object;
+  - rows copied from the DevTools cookie table (tab separated: the first column is the name, the second the value);
+  - a whole "Copy as cURL" (the value of `-b`/`--cookie`, or of a `-H 'cookie: …'` header).
+  
+  The result keeps only the step's field ids. `missing` lists required ids without a value. `sameValue` is true when there is more than one value and all are identical (the user copied one cell repeatedly). Values with CR/LF are never produced. The server re-checks everything.
+- **Connections page when Matrix is not configured**: `GET /connections` lists the four channels with `available: false` and `unavailableReason`. The add dialog shows them disabled, with the hint "Requires the Matrix bridges: see the README, section *Instagram, Messenger, Discord e Telegram*" (translated; `bridge_not_configured` says the bridge for that network is not installed). Existing connections of an unavailable channel show the v0.2 "unavailable" label.
+- **New conversation**: when the chosen connection's channel has `userSearch`, the address field becomes a search: debounced, at least 2 characters, `GET /connections/:id/users`. Each result shows name, handle and phone; choosing one starts with `address`. Discord asks for the Discord user id instead (helper text).
+- The channel list is never empty any more (the four Matrix channels are always listed): the add dialog's default selection, the "add" button and the "no channels" empty state count only channels with `available !== false`.
+- Channel labels and icons for `messenger` and `discord` are added next to the existing ones. `statusDetail` codes are translated (above).
+
+### Installation
+
+The installation engineer provides `docker-compose.bridges.yml` (overlay), `tools/bridges-setup.sh` (idempotent, never overwrites what exists) and the README section **"Instagram, Messenger, Discord e Telegram"** (Portuguese, like the rest of the README). The overlay is used as `docker compose -f docker-compose.yml -f docker-compose.bridges.yml up -d`, or as plain `docker compose up -d` once the setup has written `COMPOSE_FILE`.
+
+- **The setup script** (`tools/bridges-setup.sh <network>...`, once per network):
+  - writes into `.env`, only when missing: `MATRIX_SERVER_NAME` (default `philotes.local`), `MATRIX_REGISTRATION_SECRET`, `MATRIX_PROVISIONING_SECRET`, `MATRIX_DB_PASSWORD` (64 random hex characters from `/dev/urandom`), and `COMPOSE_FILE=docker-compose.yml:docker-compose.bridges.yml`;
+  - adds each network, after its bridge is ready, to both `MATRIX_CHANNELS` and `COMPOSE_PROFILES` (lists only grow). Telegram is skipped unless `MATRIX_TELEGRAM_API_ID` and `MATRIX_TELEGRAM_API_HASH` (from my.telegram.org) are in `.env` or typed when asked;
+  - generates the Synapse and bridge configs inside their named volumes (no host directory);
+  - creates the role and the databases.
+- **Compose services** (fixed names; ports are internal, nothing is published):
+
+  | Service | Listens | Notes |
+  |---|---|---|
+  | `synapse` | 8008 (client API only, no federation listener) | image pinned by digest (Synapse 1.167, as in `tools/check.sh`); healthcheck `curl -fsS http://localhost:8008/health`; profiles: all four |
+  | `mautrix-instagram` | 29336 | appservice + provisioning on the same port; profile `instagram` |
+  | `mautrix-messenger` | 29335 | profile `messenger` |
+  | `mautrix-discord` | 29334 | provisioning prefix `/_matrix/provision` (v1); profile `discord` |
+  | `mautrix-telegram` | 29337 | profile `telegram` |
+
+- **The `app` service** gets, from the overlay:
+  - `MATRIX_HOMESERVER_URL: http://synapse:8008`;
+  - `MATRIX_SERVER_NAME`, `MATRIX_REGISTRATION_SECRET` and `MATRIX_PROVISIONING_SECRET` (`${VAR:?…}`);
+  - `MATRIX_CHANNELS: ${MATRIX_CHANNELS:?…}`, with no default, so the app never offers a bridge that is not running.
+  
+  It does not set the provisioning URLs (the server defaults match the service names). It needs no `depends_on`, because the runtime retries.
+- **Databases**: on the existing `db` service, with a separate role `philotes_matrix` (password `MATRIX_DB_PASSWORD`; the AGPL containers never get the Philotes credentials). The databases are `synapse` (`ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0`, which Synapse requires), `mautrix_instagram`, `mautrix_messenger`, `mautrix_discord` and `mautrix_telegram`.
+- **Synapse config**:
+  - `server_name` = `MATRIX_SERVER_NAME`;
+  - `registration_shared_secret`;
+  - `enable_registration: false`;
+  - `max_upload_size: 50M`;
+  - `report_stats: false`, `trusted_key_servers: []`;
+  - `app_service_config_files` listing each installed bridge's registration. Each bridge writes it as root `0600`; the setup copies it into Synapse's volume as `/data/appservices/<network>.yaml`, owned by Synapse's user, and Synapse's entrypoint builds the list from the files present at each start.
+- **Every bridge config**:
+  - homeserver `address: http://synapse:8008` and `domain` = `MATRIX_SERVER_NAME`;
+  - appservice `address: http://mautrix-<name>:<port>`, `hostname: 0.0.0.0`, `port`;
+  - provisioning `shared_secret` = `MATRIX_PROVISIONING_SECRET`;
+  - permissions `"<server name>": user`;
+  - `username_template` set **explicitly** to `instagram_{{.}}`, `facebook_{{.}}`, `discord_{{.}}`, `telegram_{{.}}`, matching the ghost prefixes;
+  - distinct appservice `id` and bot `username` (`instagram`/`instagrambot`, `facebook`/`facebookbot`, `discord`/`discordbot`, `telegram`/`telegrambot`);
+  - encryption `allow: false`; backfill disabled; no double puppeting;
+  - for the v3 bridges, `cleanup_on_logout.enabled: true` with `manual.private: delete` (`bad_credentials` untouched);
+  - Telegram also gets `network.api_id`/`api_hash`.
+- **Images** are pinned by digest (the version is in a comment). The README and `THIRD_PARTY_LICENSES.md` announce the AGPL containers and the networks' terms-of-service risk.
+
+### Decisions made for v0.3
+
+- No new SSE event type: login changes reuse `{type: "connection", id}`, and the step is read with `GET /connections/:id/login`.
+- The Matrix account is derived from the connection id; the password from `SECRET_KEY`. Recovery needs no stored state, and logout works for stopped connections.
+- One new table (`matrix_dead_letters`); no new columns.
+- Captions are a separate network message whose echo is dropped. Deleting a media message does not delete its caption on the network.
+- Reaction removal uses the `/relations` API instead of storing our annotation ids.
+- `MATRIX_CHANNELS` is the explicit list of installed bridges; empty URL variables have no meaning.
+- Unknown message types are stored as `unsupported` with their text instead of being dropped.
+- Login values are validated on the server against the current step, and the bridge's login id never leaves the server.
+
+### Decisions made while building v0.3
+
+Installation:
+
+- **Names and layout come from the lead's brief.** The files are `docker-compose.bridges.yml` and `tools/bridges-setup.sh`. Each bridge has its own profile, named by its channel code. Data lives in named volumes only (`synapse-data`, `mautrix-<network>-data`); there is no `./matrix/` directory and no `.gitignore` change.
+- **`.env` drives Compose.** `COMPOSE_FILE` and `COMPOSE_PROFILES` go into `.env`, so a plain `docker compose up -d` starts the right containers. `MATRIX_CHANNELS` and `COMPOSE_PROFILES` always hold the same list: the networks whose setup finished.
+- **Synapse runs as its own user (991).** Its entrypoint is `python -m synapse.app.homeserver` with two config files: `homeserver.yaml`, which the setup writes once (it does not use Synapse's `generate`), and an appservice list rebuilt at every start from `/data/appservices/*.yaml`. A listed file that is missing would stop Synapse, so removing a bridge only means deleting its file and restarting Synapse. The copies are mode `600` and owned by 991. That meets the intent of trap 14 (Synapse can read them) without making them world-readable.
+- **More Synapse settings.** `federation_domain_whitelist: []` blocks outgoing federation and `url_preview_enabled: false`. The only local users are the owner's connection accounts, so three rate limits are raised. `rc_joins.local` goes to 1/s with a burst of 50, because Philotes joins every portal a bridge creates after a login. `rc_message` goes to 10/s with a burst of 50, because the default 0.2/s would turn a reply with a few captioned photos into a 429. `rc_invites.per_user` goes to 1/s with a burst of 20, because every new Discord chat is an invite. The test homeserver in `tools/check.sh` has every limit off, so tests do not show them.
+- **Bridges run as 1337.** The entrypoint is the bridge binary, with `cap_drop: ALL`, a read-only root and a `/tmp` tmpfs. The images' start scripts are never used: the setup does their work once (example config, registration, `chown` to 1337), as root, in a one-off container.
+- **Logs and backfill.** Bridge logs are `info`, to stdout only, because debug logs carry message content. The Meta bridges get `network.thread_backfill.batch_count: 0`, so a login does not create portals for every old conversation (D9).
+- **The database role is isolated.** `REVOKE CONNECT ON DATABASE philotes FROM PUBLIC`, so `philotes_matrix` cannot open Philotes' database. The app's own user owns it and is not affected.
+
+Server:
+
+- **`LOGIN_VALUES_INVALID` path.** The path is the dotted string `values.<field>` (`flowId` for an unknown flow), the same form as every other `VALIDATION_ERROR`, not an array.
+- **One device from the first token.** After the shared-secret registration, the registration's own token is logged out and the account logs in with its password and `device_id PHILOTES`. Every token therefore belongs to the same device, and Synapse deduplicates transaction ids per device. `M_USER_IN_USE` only means "log in".
+- **Our own edit and reaction echoes are dropped.** The service already recorded them when sent. Comparing the echo of an edit would record a phantom edit, because Instagram's echo carries the wire text.
+- **First batch after the bridge.** The first `/sync` batch is handled after `whoami`/`ping`, so the own-account ghost is known before any room is described. If a later login changes that ghost, the cached rooms drop it.
+- **Rooms we left are forgotten.** Rooms in `rooms.leave` leave the chat map, the descriptor cache and the receipt memory, so no send goes there.
+- **A 4xx on the sync cursor resets it.** A `/sync` refused with a 4xx (other than a refused token) clears the cursor and syncs from scratch. Replays are harmless.
+- **Status of a running connection.**
+  - At start it is `pairing` when the bridge has no login, otherwise `connected` with `selfExternalId`.
+  - Three infrastructure failures in a row demote it to `connecting` with detail `matrix_unreachable`; it goes back at the next good sync.
+  - At start, an unreachable homeserver gives `error`/`matrix_unreachable` (the runtime retries) and an unreachable bridge gives `error`/`bridge_unreachable`. A refused account gives `matrix_auth_failed` and disables the connection.
+- **Error codes.** Codes are kept only when upper case (`M_…`, `FI.MAU.…`). A lower-case "code" may be echoed input, such as the secret (trap 13).
+- **Infrastructure in the dead letter.** `DeadLetters.recordFailure` ignores infrastructure errors itself, as well as the sync not sending them.
+- **Smaller rules.**
+  - A caption that fails to send is only logged; the media went.
+  - `updateAckThrough` skips provisional (`local:`) rows, reactions and failed rows.
+  - An incoming link reads as "label (href)", unless the label is the URL itself or a `matrix.to` mention.
+  - A replayed event that is already stored (restart, held cursor, gap) does not download its file again.
+  - A login step whose submit could not reach the bridge stays current, so it can be submitted again.
+- **Addresses.**
+  - Discord's `resolveAddress` takes a 15–21 digit user id or a ghost id.
+  - On Telegram, a phone-like address is sent to `create_dm` as `+<digits>`.
+  - A 4xx from `create_dm` means "not found" (`null`).
+  - A send to a one-to-one chat with no known room makes the portal the same way.
+  - A search result's `address` is the bridge's user id.
+- **Contact details.** The avatar's `mxc` is kept in the identity's metadata, and the file is downloaded again only when it changes. The handle (and the phone on Telegram) comes from `search_users` by display name, counting only a result that is the same ghost. Telegram also tries shorter prefixes of the name, and retries every 5 minutes.
+- **Discord QR steps.** Each renewed code is a new step (`qr-<n>`). A closed or failed socket gives an `error` step.
+- **Logout ends every Matrix session.** With `logout`, `stop` calls `POST /logout/all` with the running token, or with a fresh password login when the connection is not running.
+- **A held cursor also holds newer events.** Synapse caches a `/sync` answer for two minutes per request (same `since`, timeout and filter). While a failing event holds the cursor, the loop gets the same batch back. Newer events appear only once the batch goes through or the event is quarantined. Nothing is lost, but a poison event delays every chat of the connection by up to the quarantine window.
+
+### Gaps of v0.3
+
+- A network session ended remotely (credentials invalidated) is noticed only at the next start.
+- No typing or read-receipt routes yet.
+- GIFs show as videos.
+- No image recompression (oversized files are refused).
+- No image dimensions are sent with outgoing media.
+- An asynchronous refusal by a bridge (for example an edit) is not reflected.
+- Deleting a connection leaves its Matrix account on the homeserver.
+- Group participants have no avatars.
+- Not in v0.3: importing old history, encrypted rooms, double puppeting, official Meta APIs, bot tokens.
 
 ## Not built yet
 

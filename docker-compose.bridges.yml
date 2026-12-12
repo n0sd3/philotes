@@ -1,0 +1,134 @@
+# Optional: Instagram, Messenger, Discord and Telegram through a Matrix homeserver (Synapse) and mautrix bridges.
+# Used on top of the main file; tools/bridges-setup.sh prepares everything and adds this file to COMPOSE_FILE in .env:
+#   tools/bridges-setup.sh instagram discord
+#   docker compose up -d
+# Each bridge has its own profile (its channel code); Synapse belongs to all four, so it runs when any bridge does.
+# Nothing is published on the host: the app, Synapse and the bridges talk on the compose network only.
+# Synapse and the bridges are AGPL-3.0 software, run unmodified from their own images (see THIRD_PARTY_LICENSES.md).
+
+x-bridge: &bridge
+  restart: unless-stopped
+  # The images start as root only to chown /data and drop to 1337; the setup already chowned it, so they run as 1337 directly.
+  user: "1337:1337"
+  working_dir: /data
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  # The bridge rewrites its own config.yaml in /data at start; media in transit and ffmpeg use /tmp (memory).
+  read_only: true
+  tmpfs:
+    - /tmp:size=256m
+  mem_limit: 768m
+  depends_on:
+    db:
+      condition: service_healthy
+    synapse:
+      condition: service_healthy
+
+services:
+  app:
+    environment:
+      MATRIX_HOMESERVER_URL: http://synapse:8008
+      MATRIX_SERVER_NAME: ${MATRIX_SERVER_NAME:?Run tools/bridges-setup.sh first}
+      MATRIX_REGISTRATION_SECRET: ${MATRIX_REGISTRATION_SECRET:?Run tools/bridges-setup.sh first}
+      MATRIX_PROVISIONING_SECRET: ${MATRIX_PROVISIONING_SECRET:?Run tools/bridges-setup.sh first}
+      # The bridges set up and turned on (same list as COMPOSE_PROFILES); no default, so the app never expects a bridge that is not running.
+      MATRIX_CHANNELS: ${MATRIX_CHANNELS:?Run tools/bridges-setup.sh first}
+
+  # Synapse 1.167.0
+  synapse:
+    image: ghcr.io/element-hq/synapse@sha256:e2fe2a5087ace65923dee10611996212f56219bccc56888e3585b95426dd0044
+    profiles: [instagram, messenger, discord, telegram]
+    restart: unless-stopped
+    user: "991:991"
+    # Synapse refuses to start when a listed appservice file is missing, so the list is built at every start
+    # from the registrations tools/bridges-setup.sh copied into /data/appservices.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -eu
+        list=""
+        for f in /data/appservices/*.yaml; do
+          if [ -f "$$f" ]; then list="$$list$${list:+, }\"$$f\""; fi
+        done
+        printf 'app_service_config_files: [%s]\n' "$$list" > /tmp/appservices.yaml
+        exec python -m synapse.app.homeserver -c /data/homeserver.yaml -c /tmp/appservices.yaml
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    volumes:
+      - synapse-data:/data
+    mem_limit: 1g
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8008/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  # mautrix-meta v26.11+dev, the Instagram build
+  mautrix-instagram:
+    <<: *bridge
+    image: dock.mau.dev/mautrix/meta@sha256:806fae64ca8351544112b16d630a7c9decd0959df9c74f77d449ea4c55dbdd1f
+    profiles: [instagram]
+    entrypoint: ["mautrix-meta", "-c", "/data/config.yaml"]
+    volumes:
+      - mautrix-instagram-data:/data
+    healthcheck: &bridge-health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:29336/_matrix/mau/live"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  # mautrix-meta v26.11+dev, Messenger
+  mautrix-messenger:
+    <<: *bridge
+    image: dock.mau.dev/mautrix/meta@sha256:3a9e8e31b0da1c63874f8610b8095d2579efc440be8c90bf8c76216856449603
+    profiles: [messenger]
+    entrypoint: ["mautrix-meta", "-c", "/data/config.yaml"]
+    volumes:
+      - mautrix-messenger-data:/data
+    healthcheck:
+      <<: *bridge-health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:29335/_matrix/mau/live"]
+
+  # mautrix-discord 0.7.7+dev
+  mautrix-discord:
+    <<: *bridge
+    image: dock.mau.dev/mautrix/discord@sha256:255a60937dfff0785123aa51f8426302ac6f0e48bb567f75014058de0a621680
+    profiles: [discord]
+    entrypoint: ["mautrix-discord", "-c", "/data/config.yaml"]
+    volumes:
+      - mautrix-discord-data:/data
+    healthcheck:
+      <<: *bridge-health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:29334/_matrix/mau/live"]
+
+  # mautrix-telegram v26.11+dev
+  mautrix-telegram:
+    <<: *bridge
+    image: dock.mau.dev/mautrix/telegram@sha256:8c11258ad4b36ba065e09a2a4fa625b79e60b371b8586c023c3ea02f119098a1
+    profiles: [telegram]
+    entrypoint: ["mautrix-telegram", "-c", "/data/config.yaml"]
+    volumes:
+      - mautrix-telegram-data:/data
+    healthcheck:
+      <<: *bridge-health
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:29337/_matrix/mau/live"]
+
+volumes:
+  synapse-data:
+  mautrix-instagram-data:
+  mautrix-messenger-data:
+  mautrix-discord-data:
+  mautrix-telegram-data:

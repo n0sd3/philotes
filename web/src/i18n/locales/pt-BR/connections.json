@@ -65,6 +65,49 @@
   "errors": {
     "CHANNEL_UNAVAILABLE": "Este canal não está disponível nesta instalação.",
     "CHANNEL_UNSUPPORTED": "Este canal não permite esta ação.",
-    "CHANNEL_REFUSED": "O canal recusou a ação."
+    "CHANNEL_REFUSED": "O canal recusou a ação.",
+    "CONNECTION_NOT_RUNNING": "Inicie a conexão primeiro.",
+    "LOGIN_STEP_STALE": "Esse passo ficou velho. Siga o que está na tela agora.",
+    "LOGIN_ALREADY_DONE": "Esta conexão já está conectada a uma conta."
+  },
+  "unavailableReason": {
+    "matrix_not_configured": "Precisa das pontes Matrix. Veja o README, seção “Instagram, Messenger, Discord e Telegram”.",
+    "bridge_not_configured": "A ponte desta rede não está instalada. Veja o README, seção “Instagram, Messenger, Discord e Telegram”."
+  },
+  "login": {
+    "title": "Entrar: {{name}}",
+    "chooseFlow": "Formas de entrar",
+    "noFlows": "Esta rede não oferece nenhuma forma de entrar agora.",
+    "next": "Continuar",
+    "required": "Obrigatório",
+    "waiting": "Aguardando a rede…",
+    "qrTitle": "QR code de login",
+    "codeLabel": "Código de login",
+    "done": "Conectado. Você pode fechar esta janela.",
+    "doneAs": "Conectado como {{account}}. Você pode fechar esta janela.",
+    "failed": "O login não deu certo.",
+    "tryAgain": "Tentar de novo",
+    "risk": "Essas redes não têm entrada oficial para isso. Usar um cliente não oficial pode fazer a rede limitar ou suspender a conta. Use por sua conta e risco.",
+    "help": {
+      "instagram": "Entre na conta do Instagram cujas mensagens você quer aqui. O Philotes não guarda senha: o que você digita vai direto para a ponte.",
+      "messenger": "Entre na conta do Facebook cujo Messenger você quer aqui. O Philotes não guarda senha: o que você digita vai direto para a ponte.",
+      "discord": "Você vai ler um QR code com o app do Discord no celular.",
+      "telegram": "O Telegram exige seu próprio API id e API hash (de my.telegram.org), definidos na instalação do Philotes. Veja o README.",
+      "other": "Siga os passos para entrar na rede."
+    },
+    "qrHelp": {
+      "discord": "No celular, abra o Discord, vá em Configurações e escolha Ler QR code. O código se renova sozinho.",
+      "telegram": "No celular, abra o Telegram, vá em Configurações, Dispositivos e escolha Conectar dispositivo. O código se renova sozinho.",
+      "other": "Leia este código com o app da rede. O código se renova sozinho."
+    },
+    "cookies": {
+      "label": "Cookies",
+      "steps": "Com a conta já aberta no navegador em {{domain}}, aperte F12, vá em Application (ou Armazenamento), Cookies, e escolha o site. Cada cookie tem o seu valor: copie e cole aqui como nome=valor separados por “;” ou um por linha. Também vale um JSON, as linhas copiadas da tabela ou um “Copy as cURL”.",
+      "needed": "Necessários: {{names}}",
+      "found": "Encontrados: {{names}}",
+      "missing": "Faltam: {{names}}",
+      "none": "Nenhum cookie encontrado. Cole pares nome=valor, um JSON ou um “Copy as cURL”.",
+      "same": "Todos os cookies estão com o mesmo valor. Cada um tem o seu: copie um por um."
+    }
   }
 }

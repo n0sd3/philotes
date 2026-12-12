@@ -22,6 +22,7 @@ const app = await buildApp({
   dataDir: config.dataDir,
   mediaMaxBytes: config.mediaMaxBytes,
   enableDemoChannel: config.enableDemoChannel,
+  matrix: config.matrix,
 });
 pool.on("error", (error) => app.log.warn({ err: { message: error.message } }, "database connection lost"));
 const stopScheduler = startScheduler({ pool, db, log: app.log });

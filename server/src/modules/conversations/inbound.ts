@@ -185,7 +185,18 @@ export async function applyReaction(db: PeopleDb, r: Reaction): Promise<void> {
     await db.delete(messages).where(same);
     return;
   }
-  const replace = () => db.update(messages).set({ body: r.emoji, sentAt: r.sentAt, raw: r.raw ?? null }).where(same).returning({ id: messages.id });
+  // The replaced row takes the channel's id of the newer reaction: a later redaction of that reaction must find it.
+  const values = { body: r.emoji, sentAt: r.sentAt, raw: r.raw ?? null };
+  const replace = async () => {
+    if (r.id.startsWith("local:")) return db.update(messages).set(values).where(same).returning({ id: messages.id });
+    try {
+      return await db.update(messages).set({ ...values, id: r.id }).where(same).returning({ id: messages.id });
+    } catch (error) {
+      // A replay: another row of this conversation already holds that id.
+      if (!isUniqueViolation(error, "messages_conversation_id_id_pk")) throw error;
+      return db.update(messages).set(values).where(same).returning({ id: messages.id });
+    }
+  };
   if ((await replace()).length > 0) return;
   try {
     await db
@@ -344,5 +355,40 @@ async function onAuthoredRef(
 export const applyEdit = (db: PeopleDb, connectionId: string, ref: AuthoredMessageRef, body: string, editedAt?: Date) =>
   onAuthoredRef(db, connectionId, ref, (conversationId) => recordEdit(db, conversationId, ref.id, body, editedAt));
 
+/** A deleted reaction is removed (its target is what changes on screen); any other message is marked deleted. */
 export const applyDelete = (db: PeopleDb, connectionId: string, ref: AuthoredMessageRef) =>
-  onAuthoredRef(db, connectionId, ref, (conversationId) => markDeleted(db, conversationId, ref.id));
+  onAuthoredRef(db, connectionId, ref, async (conversationId) => {
+    const key = and(eq(messages.conversationId, conversationId), eq(messages.id, ref.id));
+    const [reaction] = await db.delete(messages).where(and(key, eq(messages.kind, "reaction"))).returning({ targetId: messages.quotedId });
+    if (!reaction) return markDeleted(db, conversationId, ref.id);
+    if (reaction.targetId) publish({ type: "message", conversationId, id: reaction.targetId });
+    return false;
+  });
+
+/**
+ * ChannelHost.updateAckThrough: our messages on the channel's side whose order (sort_at, seq, id) is at or before
+ * `throughId` (all when absent) move up to `ack`. An unknown `throughId` changes nothing.
+ */
+export async function updateAckThrough(db: PeopleDb, connectionId: string, chatId: string, ack: number, throughId?: string | null): Promise<void> {
+  const conversationId = await conversationOfChat(db, connectionId, chatId);
+  if (!conversationId) return;
+  const rows = await db
+    .update(messages)
+    .set({ ack })
+    .where(
+      and(
+        eq(messages.conversationId, conversationId),
+        eq(messages.fromMe, true),
+        sql`${messages.ack} >= 0 and ${messages.ack} < ${ack}`,
+        sql`${messages.kind} <> 'reaction'`,
+        // A provisional row was never confirmed by the channel.
+        sql`${messages.id} not like 'local:%'`,
+        // Null (nothing moves) when throughId is not stored.
+        throughId
+          ? sql`(${messages.sortAt}, ${messages.seq}, ${messages.id}) <= (select m.sort_at, m.seq, m.id from messages m where m.conversation_id = ${conversationId} and m.id = ${throughId})`
+          : undefined,
+      ),
+    )
+    .returning({ id: messages.id });
+  for (const row of rows) publish({ type: "message", conversationId, id: row.id });
+}

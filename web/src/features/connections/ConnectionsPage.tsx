@@ -19,6 +19,7 @@ import { PageHeader } from "../../components/PageHeader";
 import { RowActionIconButton } from "../../components/RowActionIconButton";
 import { ChannelMark, useChannelLabel } from "../conversations/ConversationAvatar";
 import { useConnectionAction, useConnections, useCreateConnection, useDeleteConnection } from "./api";
+import { LoginDialog } from "./LoginDialog";
 import { PairingDialog } from "./PairingDialog";
 
 const STATUS_COLOR: Record<ConnectionStatus, string> = {
@@ -29,11 +30,13 @@ const STATUS_COLOR: Record<ConnectionStatus, string> = {
   error: "error.main",
 };
 
+const isAvailable = (c: ConnectionChannel) => c.available !== false;
+
 function AddConnectionDialog({ channels, onClose, onCreated }: { channels: ConnectionChannel[]; onClose: () => void; onCreated: (c: Connection) => void }) {
   const { t } = useTranslation();
   const label = useChannelLabel();
   const create = useCreateConnection();
-  const [channel, setChannel] = useState(channels[0]?.channel ?? "");
+  const [channel, setChannel] = useState(channels.find(isAvailable)?.channel ?? "");
   const [name, setName] = useState("");
   const [touched, setTouched] = useState(false);
   return (
@@ -51,8 +54,13 @@ function AddConnectionDialog({ channels, onClose, onCreated }: { channels: Conne
     >
       <TextField select label={t("connections.add.channel")} value={channel} onChange={(e) => setChannel(e.target.value)} fullWidth>
         {channels.map((c) => (
-          <MenuItem key={c.channel} value={c.channel}>
+          <MenuItem key={c.channel} value={c.channel} disabled={!isAvailable(c)} sx={{ whiteSpace: "normal", alignItems: "flex-start", flexDirection: "column" }}>
             {label(c.channel)}
+            {!isAvailable(c) && (
+              <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
+                {t([`connections.unavailableReason.${c.unavailableReason ?? "matrix_not_configured"}`, "connections.unavailableReason.matrix_not_configured"])}
+              </Typography>
+            )}
           </MenuItem>
         ))}
       </TextField>
@@ -81,11 +89,16 @@ export default function ConnectionsPage() {
   const [confirm, setConfirm] = useState<{ kind: "logout" | "delete"; connection: Connection } | null>(null);
   const channels = connections.data?.channels ?? [];
   const pairingOf = (c: Connection) => channels.find((ch) => ch.channel === c.channel)?.capabilities.pairing ?? [];
+  const usesLogin = (c: Connection) => pairingOf(c).includes("login");
 
-  // A channel that pairs (QR, code) and holds no credentials yet must be paired after it starts.
-  const needsPairing = (c: Connection) => pairingOf(c).length > 0 && !c.hasSecret;
+  // A channel that pairs (QR, code) and holds no credentials yet must be paired after it starts. A login channel
+  // keeps its Matrix token from the first start, so it asks for the login whenever it comes up in "pairing".
+  const needsPairing = (c: Connection) => pairingOf(c).some((m) => m !== "login") && !c.hasSecret;
   const start = (c: Connection) =>
-    action.mutate({ id: c.id, action: "start" }, { onSuccess: (detail) => needsPairing(c) && detail.status !== "connected" && setPairing(c) });
+    action.mutate(
+      { id: c.id, action: "start" },
+      { onSuccess: (detail) => detail.status !== "connected" && (needsPairing(c) || (usesLogin(c) && detail.status === "pairing")) && setPairing(c) },
+    );
 
   const closeConfirm = () => {
     setConfirm(null);
@@ -98,7 +111,7 @@ export default function ConnectionsPage() {
       <PageHeader
         title={t("connections.title")}
         actions={
-          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)} disabled={channels.length === 0}>
+          <Button variant="contained" startIcon={<AddIcon />} onClick={() => setAdding(true)} disabled={!channels.some(isAvailable)}>
             {t("connections.add.action")}
           </Button>
         }
@@ -116,7 +129,7 @@ export default function ConnectionsPage() {
         <Paper>
           <EmptyState
             title={t("connections.empty.title")}
-            description={t(channels.length === 0 ? "connections.empty.noChannels" : "connections.empty.description")}
+            description={t(!channels.some(isAvailable) ? "connections.empty.noChannels" : "connections.empty.description")}
           />
         </Paper>
       ) : (
@@ -185,7 +198,12 @@ export default function ConnectionsPage() {
           }}
         />
       )}
-      {pairing && <PairingDialog connectionId={pairing.id} pairing={pairingOf(pairing)} onClose={() => setPairing(null)} />}
+      {pairing &&
+        (usesLogin(pairing) ? (
+          <LoginDialog connectionId={pairing.id} channel={pairing.channel} onClose={() => setPairing(null)} />
+        ) : (
+          <PairingDialog connectionId={pairing.id} pairing={pairingOf(pairing)} onClose={() => setPairing(null)} />
+        ))}
       <ConfirmDialog
         open={confirm !== null}
         title={t(confirm?.kind === "delete" ? "connections.delete.title" : "connections.logout.title", { name: confirm?.connection.name ?? "" })}

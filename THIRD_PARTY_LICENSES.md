@@ -13,6 +13,7 @@ This list covers the **direct** dependencies declared in the `package.json` file
 | drizzle-orm | 0.45.4 | Apache-2.0 | server |
 | fastify | 5.12.9 | MIT | server |
 | pg | 8.23.1 | MIT | server |
+| ws | 8.23.2 | MIT | server (Discord login QR over WebSocket) |
 | zod | 4.6.7 | MIT | shared, server, web bundle |
 | @emotion/react | 11.14.0 | MIT | web bundle |
 | @emotion/styled | 11.14.1 | MIT | web bundle |
@@ -39,6 +40,7 @@ This list covers the **direct** dependencies declared in the `package.json` file
 | @types/pg | 8.23.1 | MIT |
 | @types/react | 19.3.3 | MIT |
 | @types/react-dom | 19.3.0 | MIT |
+| @types/ws | 8.18.1 | MIT |
 | @vitejs/plugin-react | 6.3.1 | MIT |
 | drizzle-kit | 0.31.11 | MIT |
 | eslint | 10.17.0 | MIT |
@@ -72,6 +74,20 @@ These packages come in through `package-lock.json` under a license other than MI
 |---|---|
 | `node:24.22.3-slim` | builds and runs the application |
 | `postgres:18.7-alpine` | database (PostgreSQL License) |
+
+## Optional: Matrix homeserver and bridges (separate containers)
+
+Used only when the owner sets up Instagram, Messenger, Discord or Telegram (`docker-compose.bridges.yml`, `tools/bridges-setup.sh`). **These programs are AGPL-3.0.** They run unmodified, from the images below, each in its own container; Philotes includes none of their code and reaches them only over HTTP (the Matrix client-server API and the bridges' provisioning API). Their source code is at the links below. The licence was read from the upstream projects; the exact SPDX variant shipped inside each image was not checked. Each image also contains its own base system and libraries under their own licences.
+
+| Image (pinned by digest in `docker-compose.bridges.yml`) | Version | License | Source |
+|---|---|---|---|
+| `ghcr.io/element-hq/synapse` | 1.167.0 | AGPL-3.0 (Element also offers it under a commercial licence) | https://github.com/element-hq/synapse |
+| `dock.mau.dev/mautrix/meta` (Messenger) | v26.11+dev | AGPL-3.0 | https://github.com/mautrix/meta |
+| `dock.mau.dev/mautrix/meta` (Instagram build) | v26.11+dev | AGPL-3.0 | https://github.com/mautrix/meta |
+| `dock.mau.dev/mautrix/discord` | 0.7.7+dev | AGPL-3.0 | https://github.com/mautrix/discord |
+| `dock.mau.dev/mautrix/telegram` | v26.11+dev | AGPL-3.0 | https://github.com/mautrix/telegram |
+
+They use the existing `postgres:18.7-alpine` container, with their own role and databases.
 
 ## Optional connectors
 

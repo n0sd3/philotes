@@ -504,3 +504,22 @@ export const waLidMap = pgTable(
   },
   (t) => [primaryKey({ columns: [t.connectionId, t.lid] })],
 );
+
+/** Matrix events that failed while handled by the sync loop (docs/ARCHITECTURE.md, "Dead letter"); the event itself is not stored. */
+export const matrixDeadLetters = pgTable(
+  "matrix_dead_letters",
+  {
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    eventId: text("event_id").notNull(),
+    roomId: text("room_id").notNull(),
+    attempts: integer("attempts").notNull(),
+    firstFailedAt: timestamptz("first_failed_at").notNull(),
+    lastFailedAt: timestamptz("last_failed_at").notNull(),
+    quarantined: boolean("quarantined").notNull().default(false),
+    /** Our own error text, at most 500 characters. */
+    lastError: text("last_error"),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.eventId] })],
+);
