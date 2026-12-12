@@ -152,10 +152,11 @@ and `shows` (the surfaces where it is a direct link). A feature adds its page th
   and popovers it opens (More, account, notifications, search suggestions) are dark too, in both modes: they
   belong to the bar and use its dark tokens. Menus opened from the page follow the page.
 - **1100 px and wider** (`TOPBAR_WIDE`): the top bar holds the links marked `topbar` (Home, Conversations,
-  People, Calendar, Reminders, Journal) and a "More" menu with the rest (Groups, Connections, Duplicates,
+  E-mail, People, Calendar, Reminders, Journal) and a "More" menu with the rest (Groups, Connections, Duplicates,
   Import and export, Trash, Settings).
-- **900 to 1099 px:** the items marked `wideOnly` (Reminders, Journal) move into "More", so the bar shows Home,
-  Conversations, People and Calendar. The global search keeps at least 160 px whenever the links are shown;
+- **900 to 1099 px:** the items marked `wideOnly` (E-mail, Reminders, Journal) move into "More", so the bar shows
+  Home, Conversations, People and Calendar. The unread badge of E-mail shows only on the link, so there it is
+  visible only inside "More". The global search keeps at least 160 px whenever the links are shown;
   the links give way first (fewer below 1100 px, labels without icons below 1200 px).
 - **Below 900 px:** the links leave the top bar. A floating pill at the bottom shows the four items marked
   `pill` (Home, Conversations, People, Calendar) and "More", which opens a full-screen list of every page. The
@@ -164,6 +165,23 @@ and `shows` (the surfaces where it is a direct link). A feature adds its page th
 - The app root follows the visual viewport (`--ph-vh`, `--ph-vv-top`, set from `window.visualViewport`), so the
   shell and dialogs shrink above the phone keyboard. Safe-area insets are respected at the top bar, the pill and
   full-screen dialogs.
+
+## Mail
+
+`features/mail`, route `/email`. A three-pane page (folders 220 px, list 360 px, reader) built like Conversations:
+each pane is a `MainContainer`, separated by fill. Between 900 and 1199 px the folders become a drawer opened from the
+list header; below 900 px one pane shows at a time (list, or the reader with a back button) with a Write button
+floating above the pill. The selected row is `ListItemButton selected`; several selected messages replace the list
+header with a toolbar of `RowActionIconButton`s.
+
+- **Message reader frame.** The HTML body of a message sits in a sandboxed `iframe` that is **always white paper with
+  dark text, in dark mode too**. E-mail is written for a light page (dark text, images with white backgrounds), so
+  recolouring it breaks it. This is the one fixed-colour exception outside the image generators: its hex values live
+  in `features/mail/frameDocument.ts`, inside the frame's own style sheet, never in `sx`. A message without HTML is
+  plain text on the page's own colours. The frame has no scripts or same-origin, and blocks remote images until the
+  owner presses Load images for that message.
+- Account dialog: providers as option buttons on the hover fill (as the login flows), the app password in a masked
+  field that is never prefilled, and the provider's help under it.
 
 ## Responsive targets
 

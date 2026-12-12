@@ -1,0 +1,261 @@
+{
+  "title": "E-mail",
+  "noSubject": "(sem assunto)",
+  "unknownSender": "Remetente desconhecido",
+  "back": "Voltar à lista",
+  "unreadTotal_one": "{{count}} e-mail não lido",
+  "unreadTotal_many": "{{count}} e-mails não lidos",
+  "unreadTotal_other": "{{count}} e-mails não lidos",
+  "providers": {
+    "icloud": "iCloud Mail",
+    "gmail": "Gmail",
+    "dev": "Servidor de desenvolvimento"
+  },
+  "folders": {
+    "label": "Pastas",
+    "open": "Abrir pastas",
+    "unread_one": "{{count}} não lida",
+    "unread_many": "{{count}} não lidas",
+    "unread_other": "{{count}} não lidas",
+    "inbox": "Caixa de entrada",
+    "drafts": "Rascunhos",
+    "sent": "Enviados",
+    "archive": "Arquivo",
+    "junk": "Spam",
+    "trash": "Lixeira",
+    "all": "Todos os e-mails",
+    "flagged": "Com estrela",
+    "important": "Importantes"
+  },
+  "noAccount": {
+    "title": "Adicione uma conta de e-mail",
+    "description": "O Philotes lê e envia seu e-mail do iCloud ou do Gmail com uma senha de app. Nada da sua caixa de entrada fica guardado aqui.",
+    "connections": "Ir para Conexões"
+  },
+  "problem": {
+    "refused": "O provedor recusou a senha de {{address}}.",
+    "unreadable": "A senha salva não pode mais ser lida, porque a chave secreta do servidor mudou.",
+    "todo": "Atualize a senha, ou teste de novo se você já resolveu no site do provedor.",
+    "update": "Atualizar senha",
+    "test": "Testar de novo"
+  },
+  "list": {
+    "empty": "Nenhuma mensagem",
+    "loadMore": "Carregar mais",
+    "select": "Selecionar {{subject}}",
+    "unread": "Não lida:",
+    "to": "Para:",
+    "flagged": "Com estrela",
+    "answered": "Respondida",
+    "forwarded": "Encaminhada",
+    "hasAttachments": "Tem anexos"
+  },
+  "search": {
+    "placeholder": "Buscar nesta pasta",
+    "label": "Buscar nesta pasta",
+    "empty": "Nada encontrado para “{{q}}”",
+    "older": "Buscar mensagens mais antigas"
+  },
+  "bulk": {
+    "label": "Ações para as mensagens selecionadas",
+    "count_one": "{{count}} selecionada",
+    "count_many": "{{count}} selecionadas",
+    "count_other": "{{count}} selecionadas",
+    "select": "Selecionar",
+    "markRead": "Marcar como lida",
+    "markUnread": "Marcar como não lida",
+    "flag": "Marcar com estrela",
+    "unflag": "Tirar a estrela",
+    "archive": "Arquivar",
+    "delete": "Excluir",
+    "moveTo": "Mover para…",
+    "clear": "Limpar seleção"
+  },
+  "deleteForGood": {
+    "title": "Excluir de vez?",
+    "message_one": "Esta mensagem será excluída da Lixeira e não poderá ser recuperada.",
+    "message_many": "Estas {{count}} mensagens serão excluídas da Lixeira e não poderão ser recuperadas.",
+    "message_other": "Estas {{count}} mensagens serão excluídas da Lixeira e não poderão ser recuperadas.",
+    "confirm": "Excluir de vez"
+  },
+  "reader": {
+    "pick": "Escolha uma mensagem",
+    "bodyFrame": "Conteúdo da mensagem",
+    "actions": "Ações da mensagem",
+    "reply": "Responder",
+    "replyAll": "Responder a todos",
+    "forward": "Encaminhar",
+    "archive": "Arquivar",
+    "delete": "Excluir",
+    "markUnread": "Marcar como não lida",
+    "markRead": "Marcar como lida",
+    "flag": "Marcar com estrela",
+    "unflag": "Tirar a estrela",
+    "moveTo": "Mover para…",
+    "more": "Mais ações",
+    "details": "Detalhes",
+    "hideDetails": "Ocultar detalhes",
+    "to": "Para",
+    "cc": "Cc",
+    "bcc": "Cco",
+    "replyTo": "Responder para",
+    "loadImages": "Carregar imagens",
+    "imagesBlocked_one": "{{count}} imagem remota foi bloqueada.",
+    "imagesBlocked_many": "{{count}} imagens remotas foram bloqueadas.",
+    "imagesBlocked_other": "{{count}} imagens remotas foram bloqueadas.",
+    "truncated": "A mensagem é longa: só a primeira parte é mostrada.",
+    "attachments": "Anexos",
+    "unnamed": "(arquivo sem nome)"
+  },
+  "notice": {
+    "archived": "Mensagem arquivada.",
+    "movedTo": "Mensagem movida para {{folder}}.",
+    "deleted": "Mensagem movida para a Lixeira.",
+    "deletedForGood": "Mensagem excluída de vez.",
+    "movedCount_one": "{{count}} mensagem movida.",
+    "movedCount_many": "{{count}} mensagens movidas.",
+    "movedCount_other": "{{count}} mensagens movidas.",
+    "deletedCount_one": "{{count}} mensagem movida para a Lixeira.",
+    "deletedCount_many": "{{count}} mensagens movidas para a Lixeira.",
+    "deletedCount_other": "{{count}} mensagens movidas para a Lixeira.",
+    "deletedForGoodCount_one": "{{count}} mensagem excluída de vez.",
+    "deletedForGoodCount_many": "{{count}} mensagens excluídas de vez.",
+    "deletedForGoodCount_other": "{{count}} mensagens excluídas de vez.",
+    "sent": "Mensagem enviada.",
+    "sentRejected": "Mensagem enviada, mas o servidor recusou: {{addresses}}."
+  },
+  "compose": {
+    "write": "Escrever",
+    "send": "Enviar",
+    "title": {
+      "new": "Nova mensagem",
+      "reply": "Responder",
+      "replyAll": "Responder a todos",
+      "forward": "Encaminhar"
+    },
+    "from": "De",
+    "to": "Para",
+    "cc": "Cc",
+    "bcc": "Cco",
+    "subject": "Assunto",
+    "body": "Mensagem",
+    "date": "Data",
+    "showCc": "Cc / Cco",
+    "plainText": "Texto simples.",
+    "forwarded": "Mensagem encaminhada",
+    "attachmentsNotIncluded": "Anexos não incluídos",
+    "wrote": "Em {{date}}, {{sender}} escreveu:",
+    "invalidAddress": "{{address}} não é um endereço válido",
+    "invalidHelp": "Corrija ou remova os endereços em vermelho.",
+    "noSuggestions": "Digite um endereço",
+    "noRecipient": "Adicione pelo menos um destinatário.",
+    "tooManyRecipients": "No máximo {{max}} destinatários.",
+    "subjectTooLong": "No máximo {{max}} caracteres.",
+    "textTooLong": "No máximo {{max}} caracteres.",
+    "attach": "Anexar arquivos",
+    "attachmentLimits": "{{files}} de {{maxFiles}} arquivos · {{size}} de {{maxSize}}",
+    "uncertain": "A mensagem pode ter sido enviada. Olhe em Enviados antes de enviar de novo.",
+    "sendAgainTitle": "Enviar de novo?",
+    "sendAgainMessage": "A tentativa anterior pode ter chegado aos destinatários. Enviar de novo pode entregar a mensagem duas vezes.",
+    "sendAgain": "Enviar de novo"
+  },
+  "accounts": {
+    "title": "Contas de e-mail",
+    "add": "Adicionar conta de e-mail",
+    "addTitle": "Adicionar conta de e-mail",
+    "addSubmit": "Testar e salvar",
+    "passwordTitle": "Nova senha de {{address}}",
+    "passwordSubmit": "Testar e salvar",
+    "provider": "Provedor",
+    "address": "Endereço de e-mail",
+    "addressInvalid": "Digite um endereço de e-mail válido.",
+    "password": "Senha de app",
+    "passwordHelp": "Uma senha de app, não a senha da sua conta. Ela é guardada criptografada e nunca é mostrada de novo.",
+    "passwordRequired": "Digite a senha de app.",
+    "showPassword": "Mostrar senha",
+    "hidePassword": "Ocultar senha",
+    "switch": "Conta",
+    "test": "Testar o login de {{address}}",
+    "updatePassword": "Atualizar a senha de {{address}}",
+    "remove": "Remover {{address}}",
+    "removeTitle": "Remover {{address}}?",
+    "removeMessage": "O Philotes esquece esta conta e a senha dela. Seus e-mails continuam onde estão.",
+    "removeConfirm": "Remover",
+    "testResult": "Teste de login de {{address}}",
+    "status": {
+      "active": "Funcionando",
+      "auth_error": "Senha recusada"
+    },
+    "empty": {
+      "title": "Nenhuma conta de e-mail ainda",
+      "description": "Adicione uma conta do iCloud ou do Gmail para ler e enviar e-mail aqui."
+    }
+  },
+  "help": {
+    "icloud": {
+      "p1": "Ative a autenticação de dois fatores na sua Conta Apple. Depois abra account.apple.com, Início de sessão e segurança, Senhas específicas de apps, gere uma, copie e cole aqui (com ou sem hifens).",
+      "p2": "Use o endereço da caixa de e-mail (@icloud.com, @me.com ou @mac.com), não uma Conta Apple que pertence a outro provedor: o envio só funciona com o endereço da caixa.",
+      "p3": "Trocar a senha da Conta Apple revoga todas as senhas específicas de apps; será preciso criar e digitar uma nova.",
+      "p4": "Uma nova chave secreta do servidor também obriga a digitar de novo todas as senhas de e-mail.",
+      "link": "Como criar uma senha específica de app"
+    },
+    "gmail": {
+      "p1": "Ative a verificação em duas etapas na sua Conta Google. Depois abra myaccount.google.com/apppasswords, crie uma senha de app, copie os 16 caracteres e cole aqui.",
+      "p2": "Com uma conta de trabalho ou escola (Google Workspace), o administrador pode bloquear senhas de app ou o IMAP.",
+      "p3": "Se o Gmail recusar uma senha certa, entre no Gmail por um navegador uma vez e tente de novo.",
+      "p4": "Uma nova chave secreta do servidor também obriga a digitar de novo todas as senhas de e-mail.",
+      "link": "Criar uma senha de app"
+    },
+    "dev": {
+      "p1": "Só para o servidor de desenvolvimento (o servidor de e-mail descartável das ferramentas de teste)."
+    }
+  },
+  "test": {
+    "imap": "Recebimento (IMAP)",
+    "smtp": "Envio (SMTP)",
+    "ok": "funciona"
+  },
+  "failure": {
+    "AUTH_FAILED": "A senha foi recusada.",
+    "TLS_FAILED": "Não foi possível verificar a conexão segura.",
+    "HOST_UNREACHABLE": "Não foi possível alcançar o servidor de e-mail.",
+    "POLICY_BLOCKED": "O provedor bloqueou este tipo de login.",
+    "RATE_LIMITED": "O provedor pede para esperar antes de tentar de novo.",
+    "UNKNOWN": "O provedor não aceitou o pedido.",
+    "SECRET_UNREADABLE": "Não é possível ler a senha salva."
+  },
+  "hint": {
+    "gmail_app_password_required": "O Gmail exige uma senha de app, não a senha da conta.",
+    "gmail_web_login_required": "Entre no Gmail por um navegador e tente de novo.",
+    "gmail_imap_disabled": "O IMAP está desligado nesta conta Google.",
+    "icloud_use_app_specific_password": "O iCloud exige uma senha específica de app, não a senha da Conta Apple.",
+    "icloud_use_icloud_address": "Use o endereço @icloud.com, @me.com ou @mac.com da caixa de e-mail."
+  },
+  "errors": {
+    "MAIL_LOGIN_FAILED": "O provedor não aceitou este login.",
+    "MAIL_ACCOUNT_EXISTS": "Este endereço já foi adicionado.",
+    "MAIL_ACCOUNT_AUTH_ERROR": "A senha desta conta foi recusada. Atualize em Conexões.",
+    "MAIL_PROVIDER_UNAVAILABLE": "Este provedor não está disponível nesta instalação.",
+    "MAIL_AUTH_FAILED": "O provedor recusou a senha salva.",
+    "MAIL_UNAVAILABLE": "Não foi possível alcançar ou usar o servidor de e-mail. Tente de novo daqui a pouco.",
+    "MAIL_COMMAND_FAILED": "O servidor de e-mail recusou o pedido.",
+    "MAIL_TIMEOUT": "O servidor de e-mail demorou demais para responder.",
+    "MAIL_TOO_LARGE": "Esta mensagem é grande demais para ser mostrada aqui.",
+    "MAIL_NOT_FOUND": "Essa pasta ou mensagem não está mais lá.",
+    "MAIL_UIDVALIDITY_CHANGED": "Esta pasta mudou no servidor, então a mensagem aberta e a seleção foram fechadas. Escolha a mensagem de novo.",
+    "MAIL_FOLDER_ROLE_MISSING": "Não há pasta para isso: o provedor não tem uma pasta correspondente.",
+    "MAIL_UNSUPPORTED_OPERATION": "Este servidor de e-mail não consegue fazer essa operação com segurança.",
+    "MAIL_SEND_FAILED": "A mensagem não foi enviada.",
+    "MAIL_SEND_UNCERTAIN": "A mensagem pode ter sido enviada. Olhe em Enviados antes de enviar de novo.",
+    "MAIL_SEND_IN_PROGRESS": "Esta mensagem ainda está sendo enviada. Olhe em Enviados antes de enviar de novo.",
+    "MAIL_SEND_CONFLICT": "Esta chave de envio foi usada para outra mensagem. Tente de novo.",
+    "RATE_LIMITED": "Já há duas mensagens sendo enviadas. Tente de novo em alguns segundos."
+  },
+  "person": {
+    "title": "E-mail",
+    "empty": "Nenhum e-mail recente com esta pessoa.",
+    "received": "Recebido",
+    "sent": "Enviado",
+    "failure": "Não foi possível buscar em {{address}}."
+  }
+}

@@ -12,6 +12,7 @@ import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import { useMediaQuery, useTheme } from "@mui/material";
 import type { ReactNode } from "react";
 import { ConversationsNavIcon } from "../features/conversations/RealtimeLayout";
+import { MailNavIcon } from "../features/mail/MailNavIcon";
 
 export type NavItem = {
   to: string;
@@ -30,6 +31,7 @@ export const TOPBAR_WIDE = 1100;
 export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/", labelKey: "today.title", icon: <HomeOutlinedIcon />, shows: ["topbar", "pill"] },
   { to: "/conversations", labelKey: "conversations.title", icon: <ConversationsNavIcon />, shows: ["topbar", "pill"] },
+  { to: "/email", labelKey: "mail.title", icon: <MailNavIcon />, shows: ["topbar"], wideOnly: true },
   { to: "/people", labelKey: "people.title", icon: <PeopleOutlinedIcon />, shows: ["topbar", "pill"] },
   { to: "/calendar", labelKey: "dates.calendar.title", icon: <CalendarMonthOutlinedIcon />, shows: ["topbar", "pill"] },
   { to: "/reminders", labelKey: "dates.reminders.title", icon: <NotificationsActiveOutlinedIcon />, shows: ["topbar"], wideOnly: true },

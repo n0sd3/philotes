@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import type { MailDevEndpoints } from "./mail/providers.js";
 
 /** The bridged networks this build knows (docs/ARCHITECTURE.md, "v0.3 contract"). */
 export const MATRIX_CHANNELS = ["instagram", "messenger", "discord", "telegram"] as const;
@@ -34,6 +35,7 @@ const envSchema = z.object({
   MATRIX_PROVISIONING_URL_MESSENGER: z.url().default("http://mautrix-messenger:29335"),
   MATRIX_PROVISIONING_URL_DISCORD: z.url().default("http://mautrix-discord:29334"),
   MATRIX_PROVISIONING_URL_TELEGRAM: z.url().default("http://mautrix-telegram:29337"),
+  MAIL_DEV_HOST: z.string().trim().default(""),
 });
 
 export type Config = ReturnType<typeof loadConfig>;
@@ -68,6 +70,16 @@ function matrixConfig(parsed: z.infer<typeof envSchema>): MatrixConfig | null {
   };
 }
 
+/** The throwaway mail server of tools/check.sh: plain IMAP and SMTP on its fixed ports. Development only. */
+function mailDevConfig(parsed: z.infer<typeof envSchema>): MailDevEndpoints | null {
+  if (!parsed.MAIL_DEV_HOST) return null;
+  if (parsed.NODE_ENV === "production") throw new Error("MAIL_DEV_HOST is for development only and must not be set with NODE_ENV=production");
+  return {
+    imap: { host: parsed.MAIL_DEV_HOST, port: 3143, security: "plain" },
+    smtp: { host: parsed.MAIL_DEV_HOST, port: 3025, security: "plain" },
+  };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const parsed = envSchema.parse(env);
   return {
@@ -83,5 +95,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     // The demo channel exists for tests and for trying the screens.
     enableDemoChannel: parsed.NODE_ENV !== "production" || parsed.ENABLE_DEMO_CHANNEL === "true",
     matrix: matrixConfig(parsed),
+    mailDev: mailDevConfig(parsed),
   };
 }

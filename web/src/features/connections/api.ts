@@ -74,7 +74,7 @@ export function useConnectionLogin(id: string, pollMs: number) {
  * `onSuccess`; only the error (it holds no variables) is kept, for display. `networkMode: "always"` makes an
  * offline request fail at once instead of pausing and sending a stale code when the network returns.
  */
-function useTransientMutation<V, R>(mutationFn: (variables: V) => Promise<R>, onSuccess: (answer: R) => void, onSettled: () => void) {
+export function useTransientMutation<V, R>(mutationFn: (variables: V) => Promise<R>, onSuccess: (answer: R) => void, onSettled: () => void) {
   const [error, setError] = useState<Error | null>(null);
   const m = useMutation({ mutationFn, networkMode: "always", gcTime: 0, onSuccess, onError: setError, onSettled });
   const { reset, status } = m;

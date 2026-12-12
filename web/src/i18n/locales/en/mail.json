@@ -1,0 +1,253 @@
+{
+  "title": "E-mail",
+  "noSubject": "(no subject)",
+  "unknownSender": "Unknown sender",
+  "back": "Back to the list",
+  "unreadTotal_one": "{{count}} unread e-mail",
+  "unreadTotal_other": "{{count}} unread e-mails",
+  "providers": {
+    "icloud": "iCloud Mail",
+    "gmail": "Gmail",
+    "dev": "Development server"
+  },
+  "folders": {
+    "label": "Folders",
+    "open": "Open folders",
+    "unread_one": "{{count}} unread",
+    "unread_other": "{{count}} unread",
+    "inbox": "Inbox",
+    "drafts": "Drafts",
+    "sent": "Sent",
+    "archive": "Archive",
+    "junk": "Junk",
+    "trash": "Trash",
+    "all": "All mail",
+    "flagged": "Flagged",
+    "important": "Important"
+  },
+  "noAccount": {
+    "title": "Add an e-mail account",
+    "description": "Philotes reads and sends your iCloud or Gmail mail with an app password. Nothing of your mailbox is stored here.",
+    "connections": "Go to Connections"
+  },
+  "problem": {
+    "refused": "The provider refused the password of {{address}}.",
+    "unreadable": "The saved password can no longer be read, because the server's secret key changed.",
+    "todo": "Update the password, or test again if you already fixed it on the provider's site.",
+    "update": "Update password",
+    "test": "Test again"
+  },
+  "list": {
+    "empty": "No messages",
+    "loadMore": "Load more",
+    "select": "Select {{subject}}",
+    "unread": "Unread:",
+    "to": "To:",
+    "flagged": "Flagged",
+    "answered": "Answered",
+    "forwarded": "Forwarded",
+    "hasAttachments": "Has attachments"
+  },
+  "search": {
+    "placeholder": "Search this folder",
+    "label": "Search this folder",
+    "empty": "Nothing found for “{{q}}”",
+    "older": "Search older messages"
+  },
+  "bulk": {
+    "label": "Actions for the selected messages",
+    "count_one": "{{count}} selected",
+    "count_other": "{{count}} selected",
+    "select": "Select",
+    "markRead": "Mark as read",
+    "markUnread": "Mark as unread",
+    "flag": "Flag",
+    "unflag": "Remove flag",
+    "archive": "Archive",
+    "delete": "Delete",
+    "moveTo": "Move to…",
+    "clear": "Clear selection"
+  },
+  "deleteForGood": {
+    "title": "Delete for good?",
+    "message_one": "This message is deleted from the Trash and cannot be recovered.",
+    "message_other": "These {{count}} messages are deleted from the Trash and cannot be recovered.",
+    "confirm": "Delete for good"
+  },
+  "reader": {
+    "pick": "Choose a message",
+    "bodyFrame": "Message content",
+    "actions": "Message actions",
+    "reply": "Reply",
+    "replyAll": "Reply all",
+    "forward": "Forward",
+    "archive": "Archive",
+    "delete": "Delete",
+    "markUnread": "Mark as unread",
+    "markRead": "Mark as read",
+    "flag": "Flag",
+    "unflag": "Remove flag",
+    "moveTo": "Move to…",
+    "more": "More actions",
+    "details": "Details",
+    "hideDetails": "Hide details",
+    "to": "To",
+    "cc": "Cc",
+    "bcc": "Bcc",
+    "replyTo": "Reply to",
+    "loadImages": "Load images",
+    "imagesBlocked_one": "{{count}} remote image was blocked.",
+    "imagesBlocked_other": "{{count}} remote images were blocked.",
+    "truncated": "The message is long: only the first part is shown.",
+    "attachments": "Attachments",
+    "unnamed": "(unnamed file)"
+  },
+  "notice": {
+    "archived": "Message archived.",
+    "movedTo": "Message moved to {{folder}}.",
+    "deleted": "Message moved to the Trash.",
+    "deletedForGood": "Message deleted for good.",
+    "movedCount_one": "{{count}} message moved.",
+    "movedCount_other": "{{count}} messages moved.",
+    "deletedCount_one": "{{count}} message moved to the Trash.",
+    "deletedCount_other": "{{count}} messages moved to the Trash.",
+    "deletedForGoodCount_one": "{{count}} message deleted for good.",
+    "deletedForGoodCount_other": "{{count}} messages deleted for good.",
+    "sent": "Message sent.",
+    "sentRejected": "Message sent, but the server refused: {{addresses}}."
+  },
+  "compose": {
+    "write": "Write",
+    "send": "Send",
+    "title": {
+      "new": "New message",
+      "reply": "Reply",
+      "replyAll": "Reply all",
+      "forward": "Forward"
+    },
+    "from": "From",
+    "to": "To",
+    "cc": "Cc",
+    "bcc": "Bcc",
+    "subject": "Subject",
+    "body": "Message",
+    "date": "Date",
+    "showCc": "Cc / Bcc",
+    "plainText": "Plain text.",
+    "forwarded": "Forwarded message",
+    "attachmentsNotIncluded": "Attachments not included",
+    "wrote": "On {{date}}, {{sender}} wrote:",
+    "invalidAddress": "{{address}} is not a valid address",
+    "invalidHelp": "Fix or remove the addresses in red.",
+    "noSuggestions": "Type an address",
+    "noRecipient": "Add at least one recipient.",
+    "tooManyRecipients": "At most {{max}} recipients.",
+    "subjectTooLong": "At most {{max}} characters.",
+    "textTooLong": "At most {{max}} characters.",
+    "attach": "Attach files",
+    "attachmentLimits": "{{files}} of {{maxFiles}} files · {{size}} of {{maxSize}}",
+    "uncertain": "The message may have been sent. Look in Sent before sending it again.",
+    "sendAgainTitle": "Send again?",
+    "sendAgainMessage": "The earlier attempt may have reached the recipients. Sending again can deliver the message twice.",
+    "sendAgain": "Send again"
+  },
+  "accounts": {
+    "title": "E-mail accounts",
+    "add": "Add e-mail account",
+    "addTitle": "Add e-mail account",
+    "addSubmit": "Test and save",
+    "passwordTitle": "New password for {{address}}",
+    "passwordSubmit": "Test and save",
+    "provider": "Provider",
+    "address": "E-mail address",
+    "addressInvalid": "Enter a valid e-mail address.",
+    "password": "App password",
+    "passwordHelp": "An app password, not your account password. It is stored encrypted and never shown again.",
+    "passwordRequired": "Enter the app password.",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "switch": "Account",
+    "test": "Test login of {{address}}",
+    "updatePassword": "Update password of {{address}}",
+    "remove": "Remove {{address}}",
+    "removeTitle": "Remove {{address}}?",
+    "removeMessage": "Philotes forgets this account and its password. Your mail stays where it is.",
+    "removeConfirm": "Remove",
+    "testResult": "Login test of {{address}}",
+    "status": {
+      "active": "Working",
+      "auth_error": "Password refused"
+    },
+    "empty": {
+      "title": "No e-mail accounts yet",
+      "description": "Add an iCloud or Gmail account to read and send mail here."
+    }
+  },
+  "help": {
+    "icloud": {
+      "p1": "Turn on two-factor authentication for your Apple Account. Then open account.apple.com, Sign-In and Security, App-Specific Passwords, generate one, copy it and paste it here (with or without hyphens).",
+      "p2": "Use the mailbox address (@icloud.com, @me.com or @mac.com), not an Apple Account that belongs to another provider: sending only works with the mailbox address.",
+      "p3": "Changing the Apple Account password revokes every app-specific password; you will have to create and type a new one.",
+      "p4": "A new server secret key also means typing every mail password again.",
+      "link": "How to create an app-specific password"
+    },
+    "gmail": {
+      "p1": "Turn on 2-Step Verification for your Google Account. Then open myaccount.google.com/apppasswords, create an app password, copy the 16 characters and paste them here.",
+      "p2": "With a work or school account (Google Workspace), the administrator may block app passwords or IMAP.",
+      "p3": "If Gmail refuses a correct password, sign in to Gmail in a browser once and try again.",
+      "p4": "A new server secret key also means typing every mail password again.",
+      "link": "Create an app password"
+    },
+    "dev": {
+      "p1": "Development server only (the throwaway mail server of the test tools)."
+    }
+  },
+  "test": {
+    "imap": "Receiving (IMAP)",
+    "smtp": "Sending (SMTP)",
+    "ok": "works"
+  },
+  "failure": {
+    "AUTH_FAILED": "The password was refused.",
+    "TLS_FAILED": "The secure connection could not be verified.",
+    "HOST_UNREACHABLE": "The mail server could not be reached.",
+    "POLICY_BLOCKED": "The provider blocked this kind of login.",
+    "RATE_LIMITED": "The provider asks to wait before trying again.",
+    "UNKNOWN": "The provider did not accept the request.",
+    "SECRET_UNREADABLE": "The saved password cannot be read."
+  },
+  "hint": {
+    "gmail_app_password_required": "Gmail needs an app password, not the account password.",
+    "gmail_web_login_required": "Sign in to Gmail in a browser, then try again.",
+    "gmail_imap_disabled": "IMAP is turned off for this Google account.",
+    "icloud_use_app_specific_password": "iCloud needs an app-specific password, not the Apple Account password.",
+    "icloud_use_icloud_address": "Use the @icloud.com, @me.com or @mac.com address of the mailbox."
+  },
+  "errors": {
+    "MAIL_LOGIN_FAILED": "The provider did not accept this login.",
+    "MAIL_ACCOUNT_EXISTS": "This address is already added.",
+    "MAIL_ACCOUNT_AUTH_ERROR": "The password of this account was refused. Update it in Connections.",
+    "MAIL_PROVIDER_UNAVAILABLE": "This provider is not available on this installation.",
+    "MAIL_AUTH_FAILED": "The provider refused the saved password.",
+    "MAIL_UNAVAILABLE": "The mail server could not be reached or used. Try again in a moment.",
+    "MAIL_COMMAND_FAILED": "The mail server refused the request.",
+    "MAIL_TIMEOUT": "The mail server took too long to answer.",
+    "MAIL_TOO_LARGE": "This message is too large to show here.",
+    "MAIL_NOT_FOUND": "That folder or message is no longer there.",
+    "MAIL_UIDVALIDITY_CHANGED": "This folder changed on the server, so the open message and the selection were closed. Choose the message again.",
+    "MAIL_FOLDER_ROLE_MISSING": "There is no folder for that: the provider has no matching folder.",
+    "MAIL_UNSUPPORTED_OPERATION": "This mail server cannot do that operation safely.",
+    "MAIL_SEND_FAILED": "The message was not sent.",
+    "MAIL_SEND_UNCERTAIN": "The message may have been sent. Look in Sent before sending again.",
+    "MAIL_SEND_IN_PROGRESS": "This message is still being sent. Look in Sent before sending again.",
+    "MAIL_SEND_CONFLICT": "This send key was used for another message. Try again.",
+    "RATE_LIMITED": "Two messages are being sent already. Try again in a few seconds."
+  },
+  "person": {
+    "title": "E-mail",
+    "empty": "No recent e-mail with this person.",
+    "received": "Received",
+    "sent": "Sent",
+    "failure": "Could not search {{address}}."
+  }
+}

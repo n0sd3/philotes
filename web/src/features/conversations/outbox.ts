@@ -91,7 +91,7 @@ async function deliver(item: OutboxItem, accepted: (message: Message) => Promise
 }
 
 // randomUUID exists only in secure contexts (HTTPS, localhost); a plain-HTTP LAN install still has getRandomValues.
-const newClientId = () =>
+export const newClientId = () =>
   crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 /** The outbox of one conversation and its actions. */

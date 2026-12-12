@@ -1,18 +1,19 @@
 import type { FastifyBaseLogger } from "fastify";
 import type pg from "pg";
 import type { Db } from "../db/client.js";
+import type { MailRuntime } from "../mail/runtime.js";
 import { type Job, jobs as registeredJobs } from "./jobs.js";
 
 // Arbitrary constant shared by every instance pointed at the same database.
 export const LOCK_KEY = 7_041_903_111;
 
-type SchedulerDeps = { pool: pg.Pool; db: Db; log: FastifyBaseLogger };
+type SchedulerDeps = { pool: pg.Pool; db: Db; log: FastifyBaseLogger; mail?: MailRuntime | null };
 
 /**
  * Runs every job once, if no other process holds the scheduler lock.
  * A failing job is logged and does not stop the others. Returns false when the lock was busy.
  */
-export async function runJobsOnce({ pool, db, log }: SchedulerDeps, jobs: readonly Job[] = registeredJobs) {
+export async function runJobsOnce({ pool, db, log, mail }: SchedulerDeps, jobs: readonly Job[] = registeredJobs) {
   const client = await pool.connect();
   let released = false;
   try {
@@ -21,7 +22,7 @@ export async function runJobsOnce({ pool, db, log }: SchedulerDeps, jobs: readon
     try {
       for (const job of jobs) {
         try {
-          await job.run({ db, log, now: new Date() });
+          await job.run({ db, log, now: new Date(), mail: mail ?? null });
         } catch (error) {
           log.error({ job: job.name, err: error instanceof Error ? error.message : String(error) }, "job failed");
         }

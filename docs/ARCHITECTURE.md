@@ -41,6 +41,7 @@ server/src/
   db/migrations/        generated SQL
   channels/             channel contract (types.ts), registry, runtime (running connections), demo driver
   channels/matrix/      built-in Matrix client: Instagram, Messenger, Discord, Telegram through mautrix bridges (v0.3)
+  mail/                 IMAP and SMTP for the owner's mailboxes: providers, sessions, reading, sanitiser, sending (v0.4)
   lib/                  errors, auth guard, pagination, text normalization, phone matching, media files, events bus, secretBox
   modules/<name>/       routes.ts, service.ts, <name>.test.ts
   modules/index.ts      registers every module (one line per module)
@@ -57,7 +58,7 @@ web/src/
 docs/ARCHITECTURE.md, docs/DESIGN.md
 docker/Dockerfile, docker-compose.yml, .env.example
 docker-compose.bridges.yml   optional overlay: Synapse and the mautrix bridges (v0.3)
-tools/check.sh          install | typecheck | lint | build | test-server | test-web | test-connectors | test-matrix | run
+tools/check.sh          install | typecheck | lint | build | test-server | test-web | test-connectors | test-matrix | test-mail | run
 tools/bridges-setup.sh  prepares the bridges of the networks given as arguments (v0.3)
 ```
 
@@ -119,6 +120,7 @@ Deleting a person is a soft delete (`deleted_at`). Every query that lists or sea
 | `connections` (v0.2) | CRUD, start/stop/logout, pairing code; channel runtime in `channels/` | Connections page, pairing dialog |
 | `conversations` (v0.2) | lists, search, start, state, read, person link, messages (send, media, edit, delete, react, star), inbound path | Conversations page, Person page section, realtime layout |
 | `media`, `events` (v0.2) | `GET /media/:id`; SSE stream | used by `conversations` |
+| `mail` (v0.4) | mail accounts, folders, messages, actions, send, the person's e-mail, unread count, new-mail job; protocol code in `server/src/mail/` | E-mail page (`/email`), accounts section of the Connections page, Person page section |
 
 The Person page is composed of sections exported by features: `web/src/features/<name>/PersonSection.tsx` exports `default function PersonSection({ personId }: { personId: string })`. The `people` feature owns the page shell and renders the sections of `relationships`, `dates` and `journal`.
 
@@ -297,7 +299,7 @@ Web pages: `/conversations`, `/conversations/:id` (one page component; list and 
 - **Demo channel.** Offered when `NODE_ENV` is not `production` or `ENABLE_DEMO_CHANNEL=true`. Every echo comes from the fixed identity `echo`: start a conversation with the address `echo` to see the answer in the same conversation.
 - **Realtime in the web.** One `EventSource` for the app, mounted by a layout route (`RealtimeLayout`) between the owner guard and the shell; each event maps to query invalidations (`invalidationsFor`), a reconnect refetches everything. The unread total shows on the Conversations nav icon and in the page title.
 - **Outbox in the web.** Every send gets a clientId and shows as pending at once; text sends survive a reload in `localStorage` and are posted again with the same clientId. A stored failure offers Retry, an uncertain one only a manual "Send again", both with a new clientId. A stored item still unsent ten minutes after it was written is never posted again by itself: it is shown with "send again" and "discard". Signing out clears the outbox and the drafts. A message of ours still pending two minutes after it was created is shown as uncertain.
-- **Navigation.** Desktop bar from 1100 px: Home, Conversations, People, Calendar, Reminders, Journal, then "more"; between 900 and 1099 px Reminders and Journal move into "more" and the search field keeps at least 160 px. Phone pill: Home, Conversations, People, Calendar, then "more"; it hides on `/conversations/:id`. `NAV_ITEMS` is the single list.
+- **Navigation.** Desktop bar from 1100 px: Home, Conversations, E-mail (v0.4), People, Calendar, Reminders, Journal, then "more"; between 900 and 1099 px E-mail also moves into "more" (v0.4); between 900 and 1099 px Reminders and Journal move into "more" and the search field keeps at least 160 px. Phone pill: Home, Conversations, People, Calendar, then "more"; it hides on `/conversations/:id`. `NAV_ITEMS` is the single list.
 - **Location and contact messages** carry only `body`: the WhatsApp connector writes the place's name and address, then `lat, lng` on the last line; contacts are vCard text. The web links the coordinates to openstreetmap.org (opened only when clicked).
 - **Error codes (v0.2):** `CHANNEL_UNAVAILABLE` 409 (channel's driver not loaded), `CHANNEL_UNSUPPORTED` 409, `CHANNEL_REFUSED` 502 (`details.reason`), `MESSAGE_ACTION_NOT_ALLOWED` 409, `EDIT_WINDOW_EXPIRED` 409, `CONVERSATION_BLOCKED` 409. A clientId used in another conversation, an unreachable address and a bad cursor are 400 `VALIDATION_ERROR`; a file over the cap is 413 `PAYLOAD_TOO_LARGE`.
 
@@ -768,8 +770,524 @@ Server:
 - Nothing was tried with a real account of any network: the bridges were started for real and their login flows read through the application, but every message test used stand-in accounts on a throwaway homeserver.
 - A start or a login step against a bridge that hangs can take about three minutes to give up.
 
+## v0.4 contract: e-mail by IMAP and SMTP
+
+The owner's iCloud and Google mailboxes, reached by plain IMAP and SMTP with an app-specific password. E-mail is **its own area, not a channel**: no connection, identity, conversation or message row is ever created from an e-mail. **Live mode only**: nothing of a mailbox (folder, header, body, address, flag) is stored in the database; the server asks the provider on every request, with a short bounded memo in memory. The only new rows are the accounts and the send keys.
+
+The design is a port of the owner's earlier private implementation of exactly this, proven in daily use, cut down to one owner: no users, permissions, Redis, queues, sockets, local copy, OAuth or AI. What it learned the hard way is kept and marked **(kept)** below.
+
+Engineers own these paths. **Server**: `server/src/mail/**`, `server/src/modules/mail/**`, `server/src/test/mail.ts`, `server/src/scheduler/mail.ts`, `server/src/db/schema.ts` and migration `0006`, and one-line or small edits to `server/src/{app,main,config}.ts`, `server/src/modules/index.ts`, `server/src/scheduler/{index,jobs}.ts`, `server/src/lib/headers.ts`, `server/package.json`, the lockfile (through `tools/check.sh install`) and `THIRD_PARTY_LICENSES.md`. The server engineer also deletes `server/src/mail/probe.mail.test.ts` once real mail tests exist. **Screens**: `web/src/features/mail/**`, `web/src/i18n/locales/*/mail.json`, and small edits to `web/src/routes.tsx`, `web/src/app/navigation.tsx`, `web/src/features/conversations/events.ts`, `web/src/features/people/PersonPage.tsx`, `web/src/features/connections/ConnectionsPage.tsx`, `web/src/app/navigation.test.ts` and `docs/DESIGN.md` (the reader's fixed-colour exception and the navigation list, below). The contract's types are already in `shared/src/mail.ts` and `shared/src/events.ts`. **Lead**: compose file, Dockerfile, README.
+
+### Dependencies
+
+Added to `server` (exact versions, the ones the owner's work ran on; check every transitive licence at install):
+
+| Package | Version | Licence | Use |
+|---|---|---|---|
+| `imapflow` | 2.11.0 | MIT | IMAP client (ships its own types) |
+| `nodemailer` | 10.5.0 | MIT-0 | SMTP transport and the message builder (`nodemailer/lib/mail-composer`) |
+| `mailparser` | 3.14.3 | MIT | Parsing a message source (`simpleParser`) |
+| `sanitize-html` | 2.18.2 | MIT | The HTML sanitiser |
+| `@types/nodemailer`, `@types/mailparser`, `@types/sanitize-html` | current, exact | MIT | dev only |
+
+No web dependency: the composer is a plain text field.
+
+### Environment and availability
+
+E-mail is always available: iCloud and Gmail are offered in every installation, and the passwords are sealed with the existing `SECRET_KEY`. One new variable, parsed in `server/src/config.ts` into `config.mailDev`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MAIL_DEV_HOST` | none | Development only. Offers the provider `dev`: plain IMAP on `<host>:3143` and plain SMTP on `<host>:3025` (the throwaway server of `tools/check.sh`). With `NODE_ENV=production` the server **refuses to start** when it is set (`loadConfig` throws) |
+
+- `config.mailDev` is `{ imap: {host, port: 3143, security: "plain"}, smtp: {host, port: 3025, security: "plain"} }`, or null.
+- **Test injection (M10).** `buildApp` gains the option `mailDev?: MailDevEndpoints | null` with that same shape. `main.ts` passes `config.mailDev`; tests pass their own endpoints (from `TEST_MAIL_HOST`), and never set the variable. A test may also point an endpoint at another port and security, e.g. `{host, port: 3993, security: "tls"}` to prove a self-signed certificate is refused.
+- `GET /mail/accounts` lists `providers: ["icloud", "gmail"]`, plus `"dev"` only when `mailDev` is set. Creating a `dev` account without it is 400 `VALIDATION_ERROR` (path `provider`). An existing `dev` account (a database copied from development) is listed, but every mailbox route answers 409 `MAIL_PROVIDER_UNAVAILABLE` and the job skips it.
+
+### Provider registry (`server/src/mail/providers.ts`)
+
+Constants in code; the owner never types a host. Because the hosts are fixed (and the `dev` host comes only from the environment), there is no outbound-host guard.
+
+| | `icloud` | `gmail` | `dev` |
+|---|---|---|---|
+| IMAP | `imap.mail.me.com:993`, implicit TLS | `imap.gmail.com:993`, implicit TLS | `MAIL_DEV_HOST:3143`, plain |
+| IMAP user | the address's local part, then the full address (`local_part_then_email`) | the address | the address |
+| SMTP | `smtp.mail.me.com:587`, STARTTLS **required** | `smtp.gmail.com:465`, implicit TLS | `MAIL_DEV_HOST:3025`, plain |
+| SMTP user | the address (the mailbox address: an Apple ID that is another provider's address does not authenticate) | the address | the address |
+| Sent copy | `probe`: look for it, append only if missing | `provider`: Google keeps it | `probe` |
+| Provider's connection budget | about 5 | 15 | |
+
+- **TLS (kept).** Certificates are always verified (`rejectUnauthorized: true`, `minVersion: "TLSv1.2"`, `servername` = the host). STARTTLS is required, never opportunistic: imapflow `doSTARTTLS: true`, nodemailer `requireTLS: true`. Both libraries would otherwise log in over clear text when the server does not offer STARTTLS.
+- **`plain` exists only for `dev`**, and must also switch STARTTLS off explicitly (imapflow `doSTARTTLS: false`, nodemailer `ignoreTLS: true`). The throwaway server advertises STARTTLS with a self-signed certificate, so an opportunistic upgrade would fail. The registry type makes `plain` impossible for `icloud` and `gmail`.
+- Philotes opens at most 2 IMAP connections per account (below), well inside both budgets. The budget is not stored in code.
+- **Dropped:** the daily send limit (Philotes has no send throttles; the providers enforce their own), OAuth, every other provider and provider detection.
+
+### Files under `server/src/mail/`
+
+Pure protocol code: no Fastify, no routes. Tests sit next to the files: `*.test.ts` with stubs, run by `tools/check.sh test-server`; `*.mail.test.ts` against the throwaway server, run by `tools/check.sh test-mail`.
+
+| File | Holds |
+|---|---|
+| `providers.ts` | The registry above; `MailEndpoint {host, port, security: "tls" \| "starttls" \| "plain"}`; `endpointsFor(provider, mailDev)`; `imapUserCandidates(provider, address)`; `MAIL_LIMITS` (below), the one mutable object of times and sizes that tests lower, like `CHANNEL_LIMITS` |
+| `errors.ts` | `classifyImapError` / `classifySmtpError` → `{code: MailFailureCode, hint: MailFailureHint \| null}`; the iCloud SMTP hint (`icloud_use_icloud_address` when the address is not `@icloud.com`/`@me.com`/`@mac.com`); `mapCommandError` (a server `NO`/`BAD` keeps only its response code, never its text) |
+| `authGate.ts` | The auth-failure gate (below), with an injectable clock |
+| `sessions.ts` | `MailSessions`: lanes, serialisation, idle close, timeouts, the memo, the gate, marking. Its dependencies are injected (`createClient`, `loadAccount`, `markAuthError`, `now`), so unit tests drive it with a stub client |
+| `probe.ts` | Login tests that save nothing: IMAP `verifyOnly` through the user candidates, and SMTP `verify()`. Run in parallel, 20 s each (10 s per connect and greeting phase) |
+| `folders.ts` | Folder ids (base64url ⇄ path, validated), roles, ordering, the folder list with counts, `findRoleFolder`, `findFolderByPath`, `folderCounts`, `assertUidValidity`, `assertSafeToRemove`, `assertCommandOk`, `assertLeftSource` |
+| `messageView.ts` | Fetched message → `MailListItem`; attachment parts from the body structure; the body parts for a partial read; sequence paging |
+| `readContent.ts` | One message's content: full or partial read, inline images, the derived text |
+| `sanitize.ts` | `sanitizeMailHtml` (the reader policy, below) and `htmlToText` |
+| `compose.ts` | Reply subject helpers, the threading chain (`referencesFor`), the outgoing attachment type and name, `buildRawMessage` |
+| `smtp.ts` | `sendRawMessage`: one SMTP delivery, with the "body sent" tracking that makes a failure uncertain |
+| `runtime.ts` | `createMailRuntime({db, secrets, log, mailDev})` → `MailRuntime`: the sessions, the unread memory, the send slots, `closeAll()`. `buildApp` decorates it as `app.mail`, and `onClose` calls `closeAll()` |
+| `watch.ts` | The new-mail check and the self-heal check run by the job |
+
+`server/src/modules/mail/` holds `routes.ts` (the routes below, including the multipart send and the attachment stream), `service.ts` (accounts, folders, messages, actions, the person's e-mail, the address-to-person lookup), `send.ts` (the send flow and the idempotency table) and the tests. `modules/index.ts` registers it.
+
+### Data (migration `0006_mail.sql`)
+
+| Table | Columns | Notes |
+|---|---|---|
+| `mail_accounts` | common `id`, `created_at`, `updated_at`; `provider text not null` (check `icloud`/`gmail`/`dev`); `address text not null` (lower case, unique `mail_accounts_address_key`); `imap_user text not null`; `secret text not null`; `status text not null default 'active'` (check `active`/`auth_error`); `last_error_code text` | `secret` = `secretBox.seal(password)`, the same password for IMAP and SMTP. `imap_user` = the IMAP user candidate that logged in (iCloud: local part or full address), so later logins do not try candidates again |
+| `mail_sends` | `account_id uuid not null` (references `mail_accounts`, on delete cascade); `client_id text not null`; `fingerprint text not null` (SHA-256 hex); `state text not null` (check `pending`/`sent`/`uncertain`); `result jsonb` (`MailSendResult` without `duplicate`; null until sent); `created_at`, `updated_at` | Primary key `(account_id, client_id)`; no `id`. Index on `created_at` for the purge |
+
+The secret is never returned by a route and never logged. Logs carry account ids and failure codes, never addresses, subjects, folder names or passwords.
+
+### Routes (v0.4)
+
+All below `/api/v1`, behind the session; writes need `X-Philotes-Request: 1`; the route walk in `auth.test.ts` covers them. A malformed `:id`, `:folderId`, `:uidValidity`, `:uid` or `:part` is 404 `NOT_FOUND`, as for every other id. Every route below `/mail/accounts/:id/folders` and `/send` can also answer with the **mailbox errors**: 404 `NOT_FOUND` (account), 409 `MAIL_ACCOUNT_AUTH_ERROR`, 409 `MAIL_PROVIDER_UNAVAILABLE`, 409 `MAIL_AUTH_FAILED`, 502 `MAIL_UNAVAILABLE`, 502 `MAIL_COMMAND_FAILED`, 504 `MAIL_TIMEOUT`, 413 `MAIL_TOO_LARGE`, 404 `MAIL_NOT_FOUND` (`details.what`: `folder`/`message`/`attachment`). Folder-level paths are `/mail/accounts/:id/folders/:folderId/...`; a message is `.../messages/:uidValidity/:uid`.
+
+| Method and path | Request | Response | Other errors |
+|---|---|---|---|
+| `GET /mail/accounts` | | `MailAccountList` `{items, providers}` (oldest first) | |
+| `POST /mail/accounts` | `mailAccountCreateInputSchema` `{provider, address, password}` | 201 `MailAccount` | 400 `VALIDATION_ERROR`, 400 `MAIL_LOGIN_FAILED` (`details.test`: `MailLoginTest`), 409 `MAIL_ACCOUNT_EXISTS` |
+| `PATCH /mail/accounts/:id` | `mailAccountPasswordInputSchema` `{password}` | `MailAccount` | 404, 400 `MAIL_LOGIN_FAILED` |
+| `POST /mail/accounts/:id/test` | | `MailLoginTest` (always 200) | 404, 409 `MAIL_PROVIDER_UNAVAILABLE`, 409 `MAIL_ACCOUNT_AUTH_ERROR` with `lastErrorCode` `SECRET_UNREADABLE` |
+| `DELETE /mail/accounts/:id` | | 204 | 404 |
+| `GET /mail/accounts/:id/folders` | | `MailFolderList` `{items}` | mailbox errors |
+| `GET .../folders/:folderId/messages` | `mailMessageListParamsSchema` (`before`, `limit` 1–100 default 25, `q`) | `MailMessagePage` | mailbox errors |
+| `GET .../messages/:uidValidity/:uid` | | `MailMessage` | 409 `MAIL_UIDVALIDITY_CHANGED`, mailbox errors |
+| `GET .../messages/:uidValidity/:uid/attachments/:part` | | the bytes (stream) | 409 `MAIL_UIDVALIDITY_CHANGED`, mailbox errors |
+| `POST .../folders/:folderId/flags` | `mailFlagsInputSchema` `{uidValidity, uids, add, remove}` | `MailFlagsResult` `{updated, counts}` | 409 `MAIL_UIDVALIDITY_CHANGED`, mailbox errors |
+| `POST .../folders/:folderId/move` | `mailMoveInputSchema` `{uidValidity, uids, to: {role} \| {folderId}}` | `MailMoveResult` `{moved, destination, counts}` | 400 `VALIDATION_ERROR` (destination = source), 409 `MAIL_UIDVALIDITY_CHANGED`, 409 `MAIL_FOLDER_ROLE_MISSING` (`details.role`), 409 `MAIL_UNSUPPORTED_OPERATION`, mailbox errors |
+| `POST .../folders/:folderId/delete` | `mailDeleteInputSchema` `{uidValidity, uids}` | `MailDeleteResult` `{deleted, permanent, counts}` | as move |
+| `POST /mail/accounts/:id/send` | multipart: field `payload` (JSON, `mailSendInputSchema`) first, then up to 10 file parts named `attachments` | 201 `MailSendResult`; 200 with `duplicate: true` for a clientId already sent | 400 `VALIDATION_ERROR` (also bad JSON, missing payload, payload after a file), 413 `PAYLOAD_TOO_LARGE`, 429 `RATE_LIMITED`, 409 `MAIL_SEND_IN_PROGRESS`, 409 `MAIL_SEND_CONFLICT`, 502 `MAIL_SEND_FAILED` (`details.code`, `details.hint`), 502 or 409 `MAIL_SEND_UNCERTAIN`, 409 `MAIL_UIDVALIDITY_CHANGED` (source), mailbox errors |
+| `GET /people/:id/email` | `personMailParamsSchema` (`limit` 1–25, default 10) | `PersonMailList` `{items, failures}` | 404 (unknown person or in the trash) |
+| `GET /mail/unread` | | `MailUnread` `{total, accounts}` | |
+
+- **Several messages = the same routes.** `flags`, `move` and `delete` take 1 to 100 uids of one folder; a single message is a list of one. Archive is `move` with `{role: "archive"}`.
+- **`uidValidity` is a precondition on every message route, reads included.** Person-page links point straight into a folder, and under a new UIDVALIDITY the same uid can be another message (RFC 3501). A mismatch is 409 `MAIL_UIDVALIDITY_CHANGED` and **nothing is read or changed**. The web then drops the open message and the selection, reloads the folder list and the folder, and says the folder changed on the server.
+- **Mailbox errors in detail.**
+  - `MAIL_ACCOUNT_AUTH_ERROR` 409: the account is in `auth_error`; the provider is not contacted.
+  - `MAIL_AUTH_FAILED` 409 (`details.code`, `details.hint`): a refusal that the gate confirmed **in this request**; the account has just been marked.
+  - `MAIL_UNAVAILABLE` 502 (`details.code`, `details.hint`): the provider could not be reached or used. This includes an unconfirmed `AUTH_FAILED`, because Gmail and iCloud also refuse logins during temporary blocks (kept).
+  - `MAIL_COMMAND_FAILED` 502 (`details.code` = the server's response code, never its text): includes a command that **returned `false`** without throwing (kept: see "Reading").
+  - `MAIL_TIMEOUT` 504.
+  - `MAIL_TOO_LARGE` 413: the server sent more than a literal or response cap, or a message or attachment is over its cap (`details.size` when known).
+  - `MAIL_NOT_FOUND` 404: the folder is missing (`NONEXISTENT`, or not in the list), or the message or the part is not there.
+- **Send errors.**
+  - `MAIL_SEND_FAILED` 502: certainly not sent (refused before or at DATA, or a 4xx/5xx reply). The key is released, so the same clientId may be tried again.
+  - `MAIL_SEND_UNCERTAIN`: 502 when this request found the failure after the body went out; 409 for any later request with that clientId. Never retried.
+  - `MAIL_SEND_IN_PROGRESS` 409: the key is pending.
+  - `MAIL_SEND_CONFLICT` 409: the same clientId with different content.
+  - `RATE_LIMITED` 429 (with `Retry-After: 5`): two sends are already in flight.
+- **New error codes.** Each needs a message in both locales under `mail.errors.<CODE>`: `MAIL_LOGIN_FAILED` 400, `MAIL_ACCOUNT_EXISTS` 409, `MAIL_ACCOUNT_AUTH_ERROR` 409, `MAIL_PROVIDER_UNAVAILABLE` 409, `MAIL_AUTH_FAILED` 409, `MAIL_UNAVAILABLE` 502, `MAIL_COMMAND_FAILED` 502, `MAIL_TIMEOUT` 504, `MAIL_TOO_LARGE` 413, `MAIL_NOT_FOUND` 404, `MAIL_UIDVALIDITY_CHANGED` 409, `MAIL_FOLDER_ROLE_MISSING` 409, `MAIL_UNSUPPORTED_OPERATION` 409, `MAIL_SEND_FAILED` 502, `MAIL_SEND_UNCERTAIN` 502/409, `MAIL_SEND_IN_PROGRESS` 409, `MAIL_SEND_CONFLICT` 409. The failure codes and hints in `details` are translated under `mail.failure.<CODE>` and `mail.hint.<hint>`.
+
+### Accounts
+
+- **Adding** (`POST /mail/accounts`):
+  1. The address is lower-cased.
+  2. `dev` without `mailDev` → 400.
+  3. An existing address → 409 `MAIL_ACCOUNT_EXISTS`, checked before testing and again through the unique index.
+  4. `probe.ts` tests IMAP (iCloud: the local part, then the full address; only `AUTH_FAILED` moves to the next candidate) and SMTP (user = the address) in parallel.
+  5. Both must pass, otherwise 400 `MAIL_LOGIN_FAILED` with both results.
+  6. The row is saved with the IMAP user that worked and the sealed password. `{type: "mail", accountId}` is published.
+- **Updating the password** (`PATCH`): the same test with the new password; on success `secret`, `imap_user`, `status = 'active'` and `last_error_code = null` change in one update, and the event is published. The sessions re-read the account before every command, so open connections made with the old password are dropped at the next command.
+- **Testing** (`POST .../test`):
+  - It tests the stored password with the stored IMAP user.
+  - When IMAP passes with the secret that is still stored, an `auth_error` account goes back to `active`: the same guarded update as self-heal, and the gate forgets its refusals.
+  - The test never counts toward the gate.
+- **Removing**: both lanes are closed, the memo entries and the gate state of the account are dropped, then the row is deleted; `mail_sends` rows go by cascade.
+- **Statuses**:
+
+  | From | To | When |
+  |---|---|---|
+  | (new) | `active` | the add test passed |
+  | `active` | `auth_error` | the gate confirmed a refusal and `secret` is still the one that failed (`last_error_code` = the code); or the sealed secret cannot be opened (`SECRET_UNREADABLE`) |
+  | `auth_error` | `active` | a new password passed its test (PATCH); or the test route or self-heal logged in with the secret that is still stored |
+
+  Every transition publishes `{type: "mail", accountId}`. An account in `auth_error` answers 409 `MAIL_ACCOUNT_AUTH_ERROR` on every mailbox route and is skipped by the new-mail check.
+
+### Connections (`sessions.ts`)
+
+- **Two lanes per account (kept).** `command` handles folders, lists, search, read, flags, move, delete, reading a send's source, the person's e-mail and the new-mail STATUS. `transfer` handles attachment downloads and everything after a send. Each lane has one connection and one promise chain, so commands of one lane of one account run **one at a time**. Lanes and accounts never wait for each other. At most 2 connections per account exist (the login tests open short-lived ones of their own).
+- **The account is re-read before every command** (kept). A changed password, a removed account or a new `auth_error` applies at once, even with a connection open. A connection whose fingerprint (host, port, security, user, sealed secret) no longer matches is closed first.
+- **Client options (kept):**
+  - `disableAutoIdle: true`;
+  - `maxLiteralSize` 26 MiB and `maxResponseSize` 32 MiB, so a hostile server cannot exhaust memory. Over a cap, imapflow emits `error` and closes the connection; the pending command fails with a generic error, which the session maps to 413 `MAIL_TOO_LARGE`;
+  - `logger: false`;
+  - TLS as above;
+  - an `error` listener always attached (without one, a socket error kills the process);
+  - a `close` listener that forgets the connection.
+- **Timeouts:** connect and greeting 15 s; command 30 s; transfer commands (attachment, after-send work) 120 s.
+- **Idle close:** the command lane closes after 150 s idle and the transfer lane after 45 s; the socket inactivity timeout is 300 s. The command idle time is above the one-minute job on purpose. The new-mail STATUS then **reuses the command connection** instead of logging in every minute, which would be about 1,440 logins a day per account: the pattern that makes Gmail and iCloud refuse logins for a while.
+- **A dropped connection** (socket closed, server logout, network) fails the running command with 502 `MAIL_UNAVAILABLE` and is forgotten; the next command reconnects.
+  - The server never retries a command by itself. A failed move may have happened.
+  - A timeout or an over-cap answer also closes the connection, because its state is unknown.
+  - A command refused by the server (`NO`/`BAD`) keeps the connection.
+  - A failing command never blocks the chain.
+- **The memo (kept).** Immutable content already read: a message's parsed content, keyed by account, folder path, uid validity and uid. Flags and envelope are always read again. It also holds the person's e-mail results.
+  - At most 20 entries, 120 s each, 24 million characters in total.
+  - An entry over a quarter of the total, or a message over 3 million characters, is not kept.
+  - Least recently used goes first.
+  - Removing an account drops its entries; `closeAll()` clears it.
+- **The folder list per connection** (roles for move, delete, the sent copy) is kept for 60 s on that connection; a new connection starts empty.
+
+### Auth-failure gate (`authGate.ts`, kept as is)
+
+Gmail and iCloud answer `NO [AUTHENTICATIONFAILED]` to temporary blocks too (too many connections, abuse protection). In the owner's daily use, a single refusal once kept an account in `auth_error` for days with the right password.
+
+- A failed IMAP login of the sessions, classified `AUTH_FAILED`, is recorded against `(account id, sealed secret)`.
+- **Confirmed** = 3 refusals in a row with the same sealed secret, the first and the last at least 10 minutes apart. A refusal more than 60 minutes after the previous one starts a new count. A login accepted with the same secret clears the count; a refusal with another secret starts over.
+- State in memory only. A restart forgets it, which errs on the side of **not** marking.
+- Until confirmed, the request gets 502 `MAIL_UNAVAILABLE` (`details.code` `AUTH_FAILED`). On confirmation it gets 409 `MAIL_AUTH_FAILED`, and the account is marked with `update mail_accounts set status = 'auth_error', last_error_code = $code where id = $id and status = 'active' and secret = $failedSecret`. A password changed in the meantime is never marked.
+- The log line of a refusal carries the account id, the provider, the server's response code (e.g. `AUTHENTICATIONFAILED`) and whether it was confirmed. It never carries the text, the user or the password.
+- SMTP refusals during a send do not count: they give 502 `MAIL_SEND_FAILED` with code `AUTH_FAILED`.
+- **Self-heal**: see the job.
+
+### Folders
+
+- `LIST`, minus `\Noselect` and `\NonExistent` folders.
+- **Role (kept)**:
+  1. `INBOX` (any case) is `inbox`.
+  2. Otherwise the SPECIAL-USE attribute (`\Sent`, `\Drafts`, `\Trash`, `\Junk`, `\Archive`, `\All`, `\Flagged`, `\Important`).
+  3. Otherwise the **exact** last path segment, compared accent- and case-insensitively (`normalizeForSearch` from `lib/text.ts`), against the owner's name list: English, Portuguese, Spanish, French, German and Italian, e.g. Sent / Sent Messages / Enviados / Itens Enviados, Trash / Deleted Messages / Lixeira, Junk / Spam / Lixo Eletrônico, Drafts / Rascunhos, Archive / Arquivo. Port the complete list.
+  
+  Never a substring match ("Sent Jokes" is not Sent). A role that some folder declares by SPECIAL-USE is never given by name to another folder. Two or more folders that are `trash` only by name are ambiguous: none of them is the trash, so "delete for good" can never land in a guessed folder.
+- **Order:** inbox, drafts, sent, junk, trash, archive, all, flagged, important, then the rest by path.
+- **Caps:** at most 300 folders are returned. Counts (`STATUS messages unseen`, in series on the command lane) go to every folder when there are at most 40, otherwise only to folders with a role (at most 40). A failed or `false` STATUS leaves that folder's counts null.
+- **Folder id** = base64url of the UTF-8 path. A decoded path that is empty, over 500 characters, has control characters or invalid UTF-8 is 404 `NOT_FOUND`.
+- **Inbox unread memory:** every STATUS of `INBOX` the server makes (folder list, action counts, the job) updates the unread count of that account.
+
+### Reading
+
+- **List row:** `FETCH <range> (UID FLAGS ENVELOPE RFC822.SIZE INTERNALDATE BODYSTRUCTURE)` on a folder opened **read-only** (`EXAMINE`).
+  - `hasAttachments` = a non-inline attachment part exists in the structure. It does not descend into a forwarded `message/rfc822`, whose body is itself an attachment.
+  - `forwarded` = `$Forwarded`; `answered` = `\Answered`.
+  - Addresses are lower-cased.
+- **Paging (kept):** by sequence number from the end. The first page is `exists-limit+1 … exists`; `nextBefore` is the first sequence of the page, or null. Rows sort by sequence descending (arrival order, not the Date header). New mail between pages can repeat a row (the web dedupes by uid). A message expunged meanwhile can shift a row past the boundary; a refresh fixes it.
+- **Search** (`q`):
+  - `SEARCH TEXT <q>`, passed as an **object** to imapflow, never assembled as command text.
+  - Scanned in windows of 2,000 sequence numbers from the end, at most 20 windows per page.
+  - A page holds at most 20 matches, newest first. `nextBefore` continues where the scan stopped.
+  - `total` is the match count only when the whole folder was scanned from the top, otherwise null.
+  - **A SEARCH that returns `false` is 502 `MAIL_COMMAND_FAILED`, never "no matches"** (kept: imapflow returns `false` instead of throwing when the server refuses a command).
+- **Message** (read-only):
+  1. Open the folder and check UIDVALIDITY.
+  2. Fetch the row's items plus the threading headers. A missing uid is `MAIL_NOT_FOUND` `message`.
+  3. **Size rule (kept):** over 25 MiB → 413 `MAIL_TOO_LARGE`, nothing downloaded.
+  4. Up to 512 KiB, the whole source is downloaded and parsed with `simpleParser(source, {skipHtmlToText: true, skipImageLinks: true})`. `skipImageLinks` stops mailparser from turning every `cid:` image into a data URI with no limit.
+  5. Above 512 KiB (a heavy attachment) only the header block, the first `text/plain` part, the first `text/html` part (each at most 4 MiB, decoded by the server, the rest discarded) and the referenced inline images are downloaded.
+  6. **Inline images:** png, jpeg, gif or webp with a Content-ID, at most 300 KB each and 2 MB in total, become `data:` URIs in the HTML. Their parts are marked `embedded`.
+  7. **Text:** the text part, otherwise `htmlToText(html)` (the sanitiser with no tags allowed, block ends and `<br>` turned into line breaks, blank-line runs collapsed), at most 500,000 characters.
+  8. **`people`:** each address in from, to, cc and reply-to that is the e-mail contact point (`lower(trim(value))`) of exactly one person outside the trash. An address of two people links to neither.
+  9. **Reading does not set `\Seen`.** The web marks the message read with the flags route once it is shown.
+- **Sanitiser** (`sanitize.ts`, kept). The HTML comes from third parties: nothing in it may run or reach outside.
+  - Output is a fragment (no html, head or body).
+  - Allowed tags: a, abbr, b, blockquote, br, caption, center, cite, code, col, colgroup, dd, del, div, dl, dt, em, font, h1–h6, hr, i, img, ins, li, ol, p, pre, q, s, small, span, strike, strong, sub, sup, table, tbody, td, tfoot, th, thead, tr, u, ul.
+  - The text of script, style, textarea, option, noscript, iframe, object, embed, title and head is discarded.
+  - Styles are an allow-list of properties with value patterns (colour, font, alignment, decoration, sizes, margin, padding, border).
+  - Allowed attributes: table-layout attributes, font colour, size and face, `style`, `align` and `dir`.
+  - Links keep only `http`, `https`, `mailto` and `tel`, and always get `target="_blank" rel="noopener noreferrer nofollow"`.
+  - **Remote images are blocked and counted.** `http:`, `https:` and `//` are upgraded to https and kept only in `data-remote-src` (https only, at most 2,048 characters), never in `src`. `data-remote-src` written by the e-mail itself is always removed, so only the server sets it.
+  - `cid:` images are resolved from the inline map. `data:image/(png|jpeg|gif|webp);base64` is kept. Any other image is dropped.
+  - Input is capped at 1.5 MiB (`truncated`).
+  - The output is sanitised again until it is stable, at most 5 passes (2 above 500 KB), so sanitising the output gives the same output.
+- **Attachments** (`GET .../attachments/:part`):
+  - The part must appear in the message's structure; an arbitrary part number is refused.
+  - Announced size over 25 MiB → 413. Bytes are capped while streaming too; past the cap the stream fails and the connection is cut.
+  - Streamed on the **transfer** lane, inside that lane's turn. A client that goes away destroys the IMAP stream. A failure after the first byte destroys the response.
+  - Served with `content-disposition: attachment` (RFC 6266 ASCII fallback plus `filename*=UTF-8''…`) and the name from `sanitizeFileName` (`lib/media.ts`).
+  - **Inert types (kept, through `isInlineType` of `lib/media.ts`):** image, audio, video and PDF keep their type essence. Everything else, html, svg, xml and javascript included, is sent as `application/octet-stream`. `nosniff` comes from the global headers.
+- **Parent page policy.** An `srcdoc` frame inherits the policy of the page that holds it, so the frame cannot load what the app page forbids. The server engineer changes `img-src` in `lib/headers.ts` to `'self' data: blob: https:`; without it, "Load images" cannot work. Inline e-mail styles already pass (`style-src 'unsafe-inline'`), and so do `data:` images.
+
+### Sending
+
+`POST /mail/accounts/:id/send`, in `modules/mail/send.ts`:
+
+1. **Upload.** `@fastify/multipart` registered inside the mail plugin with its own limits: files 10, fields 1, `fieldSize` 400 KiB, parts 11, `fileSize` 15 MiB. The 15 MiB **total** is counted while reading, because `fileSize` is per file; past it → 413 `PAYLOAD_TOO_LARGE`, and what was read is dropped. Files stay in memory. At most 2 sends are in flight; a third gets 429 `RATE_LIMITED` with `Retry-After: 5`.
+2. **Account.** Must be `active` and its provider offered.
+3. **Key.**
+   - `insert into mail_sends (account_id, client_id, fingerprint, state) values (…, 'pending') on conflict do nothing`.
+   - When the row already existed:
+     - another fingerprint → 409 `MAIL_SEND_CONFLICT`;
+     - `pending` → 409 `MAIL_SEND_IN_PROGRESS`;
+     - `uncertain` → 409 `MAIL_SEND_UNCERTAIN`;
+     - `sent` → 200 with the stored result and `duplicate: true`.
+   - The fingerprint is SHA-256 of the canonical JSON of mode, to, cc, bcc, subject, text, source, and for each file its name, type, size and SHA-256.
+4. **Source** (reply, reply all, forward): on the command lane, open the source folder read-only, check UIDVALIDITY, fetch its `Message-ID`, `References` and `In-Reply-To`. A missing message → `MAIL_NOT_FOUND`.
+   - Reply and reply all: `In-Reply-To` = the source's Message-ID. `References` = the source's References (or, when it has none, its In-Reply-To), then its Message-ID, deduplicated, the last 10 kept. **Always read from the origin, never from the client (kept).**
+   - Forward: no threading headers; the source must still exist.
+5. **Build** (`nodemailer/lib/mail-composer`):
+   - `From` = the owner's `account.display_name` and the mail account's address;
+   - To and Cc;
+   - Bcc **only in the envelope**, never in a header (kept);
+   - the subject on one line;
+   - `text/plain; charset=utf-8` only (no HTML alternative in v0.4);
+   - `Message-ID: <uuid@domain of the account's address>`, `Date`, and the threading headers;
+   - attachments with names through `sanitizeFileName`. Their type is kept, except html, xhtml, svg, xml, javascript and css, which go out as `application/octet-stream` (kept).
+   
+   The envelope is from = the account address, to = to + cc + bcc.
+6. **SMTP** (`smtp.ts`): TLS rules above; connect, greeting and socket 30 s.
+   - The message is given as a stream. The stream's `end` means **the whole body went to the connection**.
+   - A failure **after** that, without an SMTP reply code (drop, timeout), is **uncertain (kept)**: the row becomes `uncertain`, the answer is 502 `MAIL_SEND_UNCERTAIN`, and nothing ever retries it.
+   - Any other failure (connection, TLS, AUTH, a 4xx/5xx reply) is certain: the row is deleted and the answer is 502 `MAIL_SEND_FAILED`.
+   - **Any failure before the body's stream ended deletes the row**, whatever its step (the source missing or with a new UIDVALIDITY, a mailbox error, a build error), and answers with its own error. Only the uncertain case ever leaves a row that is not `sent`.
+   - Success gives the accepted and rejected recipients.
+7. **After sending** (transfer lane, best effort; nothing here undoes or fails the send):
+   - **Sent copy (kept).**
+     - `provider` (Gmail): nothing to do, Google stores what its SMTP sends.
+     - `probe` (iCloud, dev): find the `sent` folder. None → `skipped`. Otherwise `SEARCH HEADER Message-ID <id>` up to 4 times, 1.5 s apart. A hit → `provider`. A SEARCH that returns `false` → `failed`, **never append**, because "unknown" is not "missing" and appending could duplicate the copy. No hit after the last try → `APPEND` the same raw message with `\Seen` → `appended`.
+   - **Source flag (kept):** reply and reply all add `\Answered`, forward adds `$Forwarded`, only if the source folder's UIDVALIDITY is still the one read.
+   - Each failure is only logged.
+8. **Done.** The row becomes `sent` with `{messageId, rejected, sentCopy}`. The answer is 201 with `duplicate: false`, and `{type: "mail", accountId}` is published.
+
+- **At boot**, before listening, `pending` rows become `uncertain` (the process stopped mid-send), as `markInterruptedSends` does for conversations.
+- The job deletes `mail_sends` rows older than 7 days, in every state.
+
+### The person's e-mail and the address lookup
+
+`GET /people/:id/email`: a live search by each of the person's e-mail addresses (`person_contact_points` of kind `email`, `lower(trim(value))`, distinct, at most 10). A person with no address answers `{items: [], failures: []}` without contacting any provider.
+
+- **Folders per provider:** Gmail searches `all` (All Mail: inbox, sent and archived together, without spam and trash). iCloud and dev search `inbox`, `sent` and `archive`, those that exist.
+- **Per folder:** `SEARCH SINCE <today − 365 days>` combined with OR over each address of FROM, TO and CC. The newest `limit` uids are fetched as list rows.
+- **Merge:** the rows of every folder and account, sorted by Date (internal date when missing), newest first, cut to `limit`. `direction` is `in` when `from` is one of the person's addresses.
+- **Accounts:** active accounts are searched in parallel, each on its own command lane, and each answer is kept in the memo for 60 s (key: account, sorted addresses, limit). An account that fails or is in `auth_error` adds `{accountId, code}` to `failures`; the others still answer.
+- **Address to person** (`MailMessage.people`): one query per message over its addresses (see "Reading"). No other address lookup exists in v0.4.
+
+### The new-mail job
+
+One job, `mailJob` (`server/src/scheduler/mail.ts`, calling `server/src/mail/watch.ts`), last in `jobs.ts`. **It reaches the sessions through the scheduler:**
+
+- `SchedulerDeps` and `JobContext` gain `mail: MailRuntime | null`. `runJobsOnce` passes `deps.mail ?? null`, and the existing jobs ignore it.
+- `main.ts` calls `startScheduler({ pool, db, log, mail: app.mail })`. Tests call the job's `run` with their own runtime.
+
+Every tick (60 s), with a 25 s budget for the whole job (what does not fit waits for the next tick, never delaying the other jobs by more):
+
+1. For each `active` account in turn (`dev` only when offered), `STATUS INBOX (MESSAGES UNSEEN UIDNEXT UIDVALIDITY)` on the account's **command lane**. That reuses its open connection.
+   - Compare with the last status in memory. When any of the four changed (or on the first status after boot), store it and publish **one** `{type: "mail", accountId}`.
+   - A STATUS that fails or returns `false` changes nothing and is logged at debug with the code.
+   - A login refused here feeds the gate like any other; this is how a password revoked on the provider's site ends in `auth_error` after about 10 minutes.
+2. **Self-heal (kept).** For each `auth_error` account whose last try is at least 30 minutes old (time in memory; after a restart the first tick tries):
+   - a verify-only IMAP login with the stored password and IMAP user;
+   - success → `update … set status = 'active', last_error_code = null where id = $id and status = 'auth_error' and secret = $tried`, the gate cleared, the event published;
+   - failure → only the time noted.
+   - `SECRET_UNREADABLE` accounts are skipped.
+3. Delete `mail_sends` rows older than 7 days.
+
+`GET /mail/unread` answers from this memory: `unseen` per active account (null until seen), with `total` the sum of the known ones. It never contacts a provider.
+
+### `MAIL_LIMITS` (`providers.ts`)
+
+| Key | Value | Key | Value |
+|---|---|---|---|
+| `connectMs` | 15000 | `commandMs` | 30000 |
+| `transferMs` | 120000 | `commandIdleMs` | 150000 |
+| `transferIdleMs` | 45000 | `socketIdleMs` | 300000 |
+| `probeMs` / `probePhaseMs` | 20000 / 10000 | `smtpMs` | 30000 |
+| `maxLiteralBytes` | 26 MiB | `maxResponseBytes` | 32 MiB |
+| `messageMaxBytes` | 25 MiB | `partialReadBytes` | 512 KiB |
+| `bodyPartMaxBytes` | 4 MiB | `textMaxChars` | 500000 |
+| `inlineImageMaxBytes` / `inlineTotalMaxBytes` | 300 KB / 2 MB | `sanitizerInputMaxChars` / passes | 1.5 MiB / 5 (2 above 500 KB) |
+| `attachmentMaxBytes` | 25 MiB | `memoEntries` / `memoTtlMs` / `memoMaxChars` | 20 / 120000 / 24000000 |
+| `memoMessageMaxChars` | 3000000 | `personMemoMs` | 60000 |
+| `foldersMax` / `foldersCounted` | 300 / 40 | `folderListMs` | 60000 |
+| `searchWindow` / `searchWindows` / `searchPage` | 2000 / 20 / 20 | `actionUids` | 100 |
+| `personAddresses` / `personWindowDays` | 10 / 365 | `sentProbeTries` / `sentProbeDelayMs` | 4 / 1500 |
+| `sendsInFlight` | 2 | `payloadBytes` | 400 KiB |
+| `watchBudgetMs` | 25000 | `recheckMs` | 1800000 |
+| `authConfirmFailures` / `authConfirmSpanMs` / `authForgetMs` | 3 / 600000 / 3600000 | `sendRetentionDays` | 7 |
+
+The send limits the web also checks (recipients 100, subject 200, text 200,000 characters, 10 files, 15 MiB) are `MAIL_SEND_LIMITS` in `shared/src/mail.ts`.
+
+### Events
+
+`shared/src/events.ts` gains `{type: "mail", accountId}`. It is published when the new-mail check saw the inbox change, when an account is added, changed or removed, when its status changes, and after a send. Moves, deletes and flag changes made by the owner do not publish: their answers carry the counts and the web invalidates its own queries.
+
+In the web (`features/conversations/events.ts`), `invalidationsFor` gains `case "mail": return [["mail", "accounts"], ["mail", "folders", event.accountId], ["mail", "list", event.accountId], ["mail", "unread"], ["mail", "person"]]`, and `RECONNECT_INVALIDATIONS` gains `["mail"]`. The open message (`["mail", "message", …]`) is **not** invalidated: its content cannot change. Until this case is added, the web typecheck fails on the exhaustive switch (TS2366); this is the screens engineer's first edit.
+
+### Screens
+
+**Route and files.** `/email`, `/email/:accountId`, `/email/:accountId/:folderId` and `/email/:accountId/:folderId/:uidValidity/:uid`, one page component (`features/mail/MailPage.tsx`) registered four times in `routes.tsx`. `?q=` holds the search. `/email` goes to the first account's inbox (`MAIL_INBOX_FOLDER_ID`); an unknown account goes to `/email`. Query keys start with `"mail"`: `["mail", "accounts"]`, `["mail", "folders", accountId]`, `["mail", "list", accountId, folderId, q]` (infinite, by `nextBefore`), `["mail", "message", accountId, folderId, uidValidity, uid]`, `["mail", "unread"]`, `["mail", "person", personId]`. Mail queries do not retry by themselves (`retry: false`): every error state has its own Retry.
+
+**Navigation.**
+- `NAV_ITEMS` gains `{ to: "/email", labelKey: "mail.title", icon: <MailNavIcon />, shows: ["topbar"], wideOnly: true }`, right after Conversations.
+- `MailNavIcon` is the mail icon with a badge: the `total` of `GET /mail/unread`, `max={99}`, hidden at 0, with an `aria-label` that says the count.
+- So: a direct link from 1100 px; between 900 and 1099 px and on the phone it sits in "More", badge included.
+- The screens engineer checks that seven links still fit at 1100 and 1200 px with the 160 px search field. If they do not, they report it instead of changing `TOPBAR_WIDE`. They also update the link list in `docs/DESIGN.md` (Navigation) and `web/src/app/navigation.test.ts` where it fixes the list.
+
+**Layout, desktop (from 900 px).** One `MainContainer` whose content is three panes, filling the height below the bar:
+
+| Pane | Width at 1200×720 | Holds |
+|---|---|---|
+| Folders | 220 px | Account switcher (a select of addresses, shown with more than one account), the **Write** button (contained), folders with a role first (translated names, icon), then the others (server names, nested by delimiter), unread counts |
+| List | 360 px | Search field, then the rows; or the selection bar while messages are selected |
+| Reader | the rest (about 620 px) | The open message, or an empty state ("Choose a message") |
+
+- Between 900 and 1199 px the folder pane becomes a drawer, opened from a button at the start of the list header; list and reader stay side by side.
+- Rows: sender (in `sent` and `drafts`, the first recipient), date (time today, otherwise the day), subject on up to two lines, icons for flagged, answered, forwarded and attachment. Unread rows are bold. The open row is selected (DESIGN.md "Selected"). No body preview.
+
+**Layout, phone (below 900 px; reference 393×852).** One pane at a time:
+- `/email/:accountId/:folderId` shows the list, with the folder name and a button that opens the folders drawer (account switcher and Write inside it).
+- Opening a message navigates to the message route, which shows only the reader with a back button to the folder.
+- Write is also a floating button over the list, clear of the pill.
+- The pill stays visible: the reader's actions sit in its header, not at the bottom.
+
+**Reader.**
+- **Header:** the subject (`h4`); from, with a link to `/people/:id` when `people` has the address; the date. To, cc and reply-to sit behind "Details" on the phone and show under the sender on the desktop. Every address that belongs to a person is a link.
+- **Toolbar** (icon buttons with names, a "More" menu where they do not fit): Reply, Reply all (only with more than one other recipient), Forward, Mark unread, Flag/Unflag, Archive (hidden in archive and all), Move to… (a menu of the other folders), Delete.
+  - Delete in the trash asks first: "Delete for good?", a destructive `ConfirmDialog`.
+  - Opening a message marks it read through the flags route (only when unseen).
+- **Remote images:** when `remoteImageCount > 0`, an info `Alert` says "N remote images blocked" with **Load images**. The choice lasts only for this message and is never remembered.
+- **Body frame:**
+  - With `html`, an `<iframe srcdoc>` with `sandbox="allow-popups allow-popups-to-escape-sandbox"` (no scripts, no same origin) and `referrerPolicy="no-referrer"`.
+  - Its document carries `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">` (after **Load images**: `img-src data: https:`, and the `data-remote-src` values that start with `https://` are moved to `src` through an inert `DOMParser` document) and `<base target="_blank">`.
+  - The frame is measured in a hidden helper frame (`sandbox="allow-same-origin"`, same document, removed after measuring). The visible frame takes the content's height, and a wider e-mail is scaled down to the pane's width (never below 0.3).
+  - Without `html`, `text` is shown as pre-wrapped text. `truncated` adds a note.
+  - **The frame's document is always a white page with dark text, in dark mode too**, because e-mail HTML is designed for a light background. This is the one fixed-colour exception; the screens engineer records it in `docs/DESIGN.md` under the reader.
+- **Attachments:** a list of the non-`embedded` ones (name, size) as download links to the attachment route.
+
+**Selection.** A checkbox per row (on the desktop always; on the phone after "Select" in the list header). While messages are selected, the list header becomes the selection bar: the count, Mark read, Mark unread, Flag, Unflag, Archive, Move to…, Delete, and Clear. At most 100. Moving or deleting clears the selection; flags keep it.
+
+**States** (each inside the pane it concerns):
+- **No account:** `EmptyState` for the whole page, "Add an e-mail account", with a button that opens the account dialog.
+- **Loading:** skeleton rows in the list, a skeleton list in the folders, a skeleton block in the reader.
+- **Empty folder:** `EmptyState` in the list ("No messages"). **No search results:** "Nothing found for …".
+- **Error:** `ErrorState` with Retry and `apiErrorMessage(t, error, "mail")`, which also translates `details.code` and `details.hint` when present.
+- **`MAIL_UIDVALIDITY_CHANGED`:** the reader closes, the folder reloads, and an info `Alert` says the folder changed on the server.
+- **`MAIL_TOO_LARGE` on a message:** "This message is too large to show here" in the reader.
+- **Account in `auth_error`** (from the account list, or after a `MAIL_ACCOUNT_AUTH_ERROR`/`MAIL_AUTH_FAILED` answer, which refetches `["mail", "accounts"]`):
+  - a warning `Alert` across the list and reader panes: "The provider refused the password of <address>" (or "The saved password can no longer be read" for `SECRET_UNREADABLE`);
+  - an **Update password** button (the account dialog in password mode) and **Test again** (`POST .../test`);
+  - the folders and the list are not fetched.
+
+**Composer** (`BaseModal`; full screen below 600 px, a large dialog of about 720×640 px on the desktop):
+- **Fields:**
+  - From: a select of accounts when there is more than one, fixed for replies and forwards to the message's account.
+  - To.
+  - Cc and Bcc, behind a "Cc/Bcc" button until used.
+  - Subject.
+  - Body: a multiline plain-text field that grows.
+  - Attachments: a button, then chips with name, size and remove, and the total against 15 MiB.
+- **Recipient fields** are an `Autocomplete` with chips. Typed text is split into recipients on comma, semicolon or Enter: `Name <a@b>`, `"Last, First" <a@b>` or `a@b`. A chip that fails `mailAddressSchema` is marked invalid and blocks sending. Suggestions come from people with e-mail contact points (the people search), shown as name and address.
+- **Reply and forward** are prepared in the web (pure helpers in `features/mail/compose.ts`, ported from the owner's work, with i18n texts):
+  - `Re:`/`Fwd:` subjects that never stack (`Re: Re: x` becomes `Re: x`; `RES:`, `AW:` and other languages' prefixes are kept).
+  - **Reply targets:** Reply-To, else the sender. A message sent by this account goes back to its own recipients. Reply all puts the other To and Cc addresses in Cc, without the account's own address and without repeats.
+  - **The quote:** an empty line, then "On <date>, <sender> wrote:", then the original text with `> ` on each line, at most 20,000 characters (`> […]` after a cut).
+  - **The forward block:** "Forwarded message", From, Date, Subject and To lines, and when the original had attachments, "Attachments not included: <names>".
+  - The cursor starts above the quote.
+- **Sending:**
+  - The clientId is `crypto.randomUUID()`, made when the composer opens. It is reused for a retry after `MAIL_SEND_FAILED`; any edit after a failure makes a new one.
+  - While sending, the dialog is `loading` and cannot close.
+  - Success closes it with a confirmation; `rejected` addresses are named in a warning.
+  - `MAIL_SEND_UNCERTAIN` keeps the dialog open with a warning ("It may have been sent: look in Sent before sending again"). Sending again then asks first and uses a new clientId.
+  - `MAIL_SEND_IN_PROGRESS` waits and shows the same warning.
+- **Closing** a composer with anything typed (`dirty`) asks "Discard this message?" (M6). There are no drafts: closing after confirming loses the text.
+
+**Accounts in the Connections page.**
+- `ConnectionsPage` renders `features/mail/AccountsSection` under its connections list: a section "E-mail accounts" (`h2`) with one row per account: address, provider name, a status chip ("Password refused" in warning colour for `auth_error`), and row actions Test, Update password and Remove (with confirmation).
+- An "Add e-mail account" button opens the account dialog (`FormDialog`):
+  1. The provider, as two (three with `dev`) option buttons on the hover fill.
+  2. The address (`type="email"`).
+  3. The app password (password field with show/hide).
+  4. The help for the chosen provider, from the locale files:
+     - **iCloud:** two-factor authentication must be on for the Apple Account. Open account.apple.com → Sign-In and Security → App-Specific Passwords, generate one, copy it and paste it here (with or without hyphens). Use the mailbox address (@icloud.com, @me.com or @mac.com), not an Apple ID that belongs to another provider: sending only works with the mailbox address. Changing the Apple Account password revokes every app-specific password. Link: `https://support.apple.com/en-us/102654`.
+     - **Gmail:** 2-Step Verification must be on. Open myaccount.google.com/apppasswords, create an app password, copy the 16 characters and paste them here. With a work or school account (Google Workspace), the administrator may block app passwords or IMAP. Link: `https://myaccount.google.com/apppasswords`.
+     - **dev:** "Development server only".
+  5. **Save** tests and saves (`loading` meanwhile, about 20 s at most). `MAIL_LOGIN_FAILED` shows one line per service, "Receiving (IMAP)" and "Sending (SMTP)", each with ✓ or the translated code and hint.
+  6. Password mode (Update password) shows only the password field and the help.
+- The password field is never prefilled; nothing on screen shows a stored password.
+
+**Person page section** (`features/mail/PersonSection.tsx`, rendered by `PersonPage` after the conversations section):
+- **Shown when** at least one mail account exists and the person has at least one e-mail contact point.
+- **Content:** title "E-mail", then up to 10 rows: a direction icon (received/sent) with an accessible label, the subject, the other party, the date, and the account's address when there is more than one account. Unread rows are bold. Each row links to `/email/:accountId/:folderId/:uidValidity/:uid`.
+- **States:** loading, error with Retry, and empty ("No recent e-mail with this person"). `failures` show as one muted line per account ("Could not search <address>").
+
+### Traps and the tests that prove them
+
+`S` = `tools/check.sh test-server` (stub IMAP client and SMTP transport, injected clock). `M` = `tools/check.sh test-mail` (the throwaway server: accounts `ana`, `bob`, `carol` `@example.com`, or a fresh account per test through its API; retry the first login for up to 30 s; tests create Sent, Trash and Archive, since only INBOX exists; it has UIDPLUS and MOVE but no SPECIAL-USE). Mail tests **fail** when `TEST_MAIL_HOST` is missing. Shared helpers live in `server/src/test/mail.ts`.
+
+| # | Trap | Required behaviour | Test |
+|---|---|---|---|
+| 1 | A refused command returns `false` | SEARCH `false` → 502 `MAIL_COMMAND_FAILED`; sent-copy probe `false` → `failed`, no APPEND; STATUS `false` → counts null; move/flags/expunge `false` → 502 | S |
+| 2 | One refusal is not a wrong password | Mark only after 3 refusals over ≥ 10 min with the same secret; forgotten after 60 min; a success clears; a password changed meanwhile is not marked | S (clock, real database) |
+| 3 | Wrong password | Add → 400 `MAIL_LOGIN_FAILED`, IMAP and SMTP `AUTH_FAILED`, nothing saved | M |
+| 4 | iCloud IMAP user | Local part first, then the full address, only after `AUTH_FAILED`; the one that worked is stored | S |
+| 5 | TLS and STARTTLS | Implicit TLS with a self-signed certificate → `TLS_FAILED`; `starttls` against a server without STARTTLS → refused, never a clear-text login; options carry `rejectUnauthorized`, `minVersion`, `doSTARTTLS: true`/`requireTLS: true`; `plain` only for dev | S for the options and the downgrade; M: port 3993 with `security: "tls"` → `TLS_FAILED` |
+| 6 | Hostile server | Over `maxLiteralSize` → 413 `MAIL_TOO_LARGE` and the connection dropped; message over 25 MiB refused before download; attachment bytes capped while streaming | S |
+| 7 | Big messages | Over 512 KiB: partial read gives text, HTML and inline images without the heavy attachment | M (a message with a 1 MiB attachment) |
+| 8 | Sanitiser | Scripts, handlers, forms and styles gone; remote image only in `data-remote-src` and counted; `data-remote-src` written by the sender removed; `cid:` resolved within caps; links get target and rel; output is a fixed point | S (table of inputs) |
+| 9 | Dangerous attachments | An `text/html` or `image/svg+xml` attachment is served as `application/octet-stream`, `content-disposition: attachment`, `nosniff`; an unknown part number → 404 | M |
+| 10 | Sent copy | Dev (`probe`): exactly one copy in Sent after a send; when the copy is already there, none appended; no Sent folder → `skipped`; Gmail rule appends nothing | M + S |
+| 11 | Idempotent send | Same clientId twice → one message in the recipient's inbox, second answer 200 `duplicate`; same clientId other content → 409; a failure after the body → `uncertain`, never retried; boot turns `pending` into `uncertain` | M + S (transport that drops after DATA) |
+| 12 | Threading from the origin | Reply: `In-Reply-To` = origin Message-ID, References chain (≤ 10), `\Answered` set; forward: no threading, `$Forwarded` set | M |
+| 13 | Bcc | The Bcc recipient receives it; no `Bcc` header in any copy | M |
+| 14 | UIDVALIDITY | A stale `uidValidity` on read, flags, move, delete, attachment and source → 409, nothing changed | S (and M if deleting and recreating a folder changes it on the throwaway server) |
+| 15 | Destructive moves | Delete outside the trash moves to the trash; inside it, UID EXPUNGE by uid; without UIDPLUS → 409 `MAIL_UNSUPPORTED_OPERATION`; without MOVE, uids still in the source after the copy → 502 | M + S |
+| 16 | Folder roles | By exact name without SPECIAL-USE; SPECIAL-USE wins; two trashes by name → none | S + M (folders created by the test) |
+| 17 | Connections | Concurrent list and attachment download use 2 connections, never more; commands of one lane run in order; a dropped connection fails the running command and the next one reconnects; the job reuses the command connection across ticks | S + M |
+| 18 | Secrets | No route answer contains the password or the sealed secret; captured logs of a failed login and a send contain neither the password nor the addresses | S |
+| 19 | The person's e-mail | Messages between ana and bob are found in ana's INBOX and Sent, with direction; a person without addresses contacts nothing | M |
+| 20 | Dev provider | `MAIL_DEV_HOST` with `NODE_ENV=production` → `loadConfig` throws; not offered without it | S |
+
+### Decisions made for v0.4
+
+- E-mail is its own feature (`mail`), not a channel; no conversation rows.
+- One `mail` SSE event for everything that changes an account; the web refetches.
+- Accounts hold one sealed password and the IMAP user that worked; statuses are only `active` and `auth_error` (no "disabled": removing is the off switch).
+- The job reaches the sessions through `JobContext.mail`.
+- The command connection stays open across the one-minute check; the transfer connection closes after 45 s.
+- Reading does not mark read; the web does.
+- The person's e-mail searches the last 365 days live; Gmail in All Mail only.
+- Outgoing mail is plain text; reply and forward texts are made in the web so they follow the owner's language.
+- A forward does not carry the original's attachments; their names are listed in the forward block (as in the owner's work).
+- From's name is the owner's display name for every account.
+- Dropped from the owner's work: companies, users, permissions, Redis (the send guard became `mail_sends`), sockets, the local copy, AI, OAuth, notification preferences, the per-user send rate limits, the folder snapshot cache, server drafts, the unified inbox and the outbound-host guard.
+
+### Gaps of v0.4
+
+- Drafts kept on the server; a closed composer loses its text after the discard question.
+- The local copy, and everything that needs it: mail in the global search, offline reading, a person's whole e-mail history (the live search covers 365 days).
+- A rich-text editor and outgoing HTML; signatures; sending from an alias or a custom-domain address.
+- OAuth and other providers (Outlook/Microsoft 365 need OAuth; Workspace accounts that block app passwords stay out).
+- One list across accounts; conversation (thread) view.
+- Push notifications; new mail is noticed within about a minute, by polling (no IDLE).
+- AI features of any kind.
+- Forwarding the original's attachments.
+- Paging by sequence can repeat or skip a row when the folder changes between pages.
+- An e-mail address shared by two people links to neither.
+
+### Decisions made while building v0.4
+
+Server side (the server engineer):
+
+1. **No `@types/nodemailer` or `@types/mailparser`.** Both packages ship their own type declarations (nodemailer 10 and mailparser 3.14 are typed ESM); the `@types` packages describe older APIs. Only `@types/sanitize-html` is added (dev).
+2. **Test seam for the protocol clients.** `buildApp` takes an optional `mailConnectors` (`{createImapClient, createTransport}`, default: imapflow and nodemailer), passed to `MailRuntime`. Production never sets it; unit tests pass stubs, mail tests wrap the real ones to drop a connection on purpose. `useTestApp(extra)` takes optional `buildApp` options for a whole test file (`mailDev`, `mailConnectors`).
+3. **`JobContext.mail` is optional** (`mail?: MailRuntime | null`), so the existing job tests that call `run({db, log, now})` stay unchanged. `runJobsOnce` always passes it (`deps.mail ?? null`).
+4. **`MAIL_LIMITS` gains `sanitizerPasses` (5) and `sanitizerLargeChars` (500,000)**: the "5 passes, 2 above 500 KB" rule as keys.
+5. **Sanitiser stability and blocked images.** The stabilising passes put `data-remote-src` back into `src` before each pass, so the output is a fixed point of the passes. Calling `sanitizeMailHtml` again on its own output removes `data-remote-src` (it cannot tell it from one written by the e-mail), so "sanitising the output gives the same output" holds for output without blocked images, and for output whose `data-remote-src` was put back into `src`. A remote image whose URL is not loadable (not https after the upgrade, or over 2,048 characters) is dropped but still counted in `remoteImageCount`.
+6. **Reply and forward subject.** The server sends the subject it receives. When a reply or forward arrives with an empty subject, the server derives it from the origin: `Re: ` (a run of `Re:` collapses to one; `RES:`, `AW:`, `SV:` stay as they are) or `Fwd: ` (an existing `Fwd:`, `FW:`, `Enc:`, `WG:` or `TR:` stays).
+7. **Person's e-mail failures.** An account in `auth_error` is listed in `failures` with `MAIL_ACCOUNT_AUTH_ERROR` without contacting the provider; any other failure carries its `MAIL_*` code (`MAIL_UNAVAILABLE` when it is not one).
+8. **After-send work that fails as a whole** (the transfer lane cannot log in, say) gives `sentCopy: "failed"` for a probe provider and `"provider"` for Gmail; the send stays `sent`.
+9. **Two `payload` fields** in one send hit the multipart `fields: 1` limit and answer 413 `PAYLOAD_TOO_LARGE` (the multipart plugin's own error), not 400. The cases the contract names (bad JSON, missing payload, payload after a file) are 400.
+10. **Attachment cap.** The announced size (encoded) is checked first; the stream is then capped at the same 25 MiB of decoded bytes, and past it the response is cut.
+11. **`GET /mail/accounts`** lists every account, `auth_error` ones included; `GET /mail/unread` lists only active ones.
+12. **`MailSessions.opened`** counts the connections opened since start (read by the tests that prove reuse and reconnection).
+13. **STARTTLS is required, verified.** With `doSTARTTLS: true` imapflow does not log in to a server that does not offer STARTTLS, and nodemailer with `requireTLS` does not authenticate (unit test with a local fake server, `mail/probe.test.ts`). Left unset, imapflow upgrades only when offered and otherwise logs in over clear text, which is why the option is always set.
+14. **The architect's question 5** (an `srcdoc` frame under `default-src 'self'` with no `frame-src`): not verified in a browser by the server engineer. The header change (`img-src … https:`) is made.
+
 ## Not built yet
 
-E-mail, calendar events and tasks, cloud notes/files/photos, assistant, automation, Pix, voice calls, external integrations, CardDAV sync, network graph, map, gifts and loans, API tokens, two-factor authentication, PWA offline mode. The data model leaves room for them; do not build stubs for them.
+Calendar events and tasks, cloud notes/files/photos, assistant, automation, Pix, voice calls, external integrations, CardDAV sync, network graph, map, gifts and loans, API tokens, two-factor authentication, PWA offline mode. The data model leaves room for them; do not build stubs for them.
 
 Gaps of v0.2 conversations: typing indicators and read receipts sent to the channel (no routes; the drivers have `sendTyping`/`markRead`), thumbnails, archive/mute/block state coming from the device (no host method), paging newer messages after an `around` jump (`after`), mute durations, retrying a failed media send, downloading media of the initial history sync, a check for the same account linked on two connections, a watchdog for a silent socket, poll votes. A file of a deleted message stays on disk until its connection is deleted. Deletes by group admins of other participants' messages are ignored (only the author's edit or delete applies). A send that answers after its 60 s limit stays uncertain unless the channel's echo brings its id. Order inside a second assumes our clock and the channel's agree within that second. A start that never resolves is not timed out (it only no longer delays the other connections). Logging out a WhatsApp connection that is not running clears its credentials but cannot unlink the device on the phone (remove it there under linked devices); its stored keys are cleared at the next start.

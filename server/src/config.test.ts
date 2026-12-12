@@ -23,3 +23,18 @@ describe("Matrix configuration", () => {
     expect(() => loadConfig({ ...base, ...matrix, MATRIX_PROVISIONING_SECRET: "short" })).toThrow();
   });
 });
+
+describe("mail development server", () => {
+  it("is offered only when MAIL_DEV_HOST is set, with plain IMAP and SMTP on the throwaway server's ports", () => {
+    expect(loadConfig(base).mailDev).toBeNull();
+    expect(loadConfig({ ...base, MAIL_DEV_HOST: "mail.test" }).mailDev).toEqual({
+      imap: { host: "mail.test", port: 3143, security: "plain" },
+      smtp: { host: "mail.test", port: 3025, security: "plain" },
+    });
+  });
+
+  it("refuses to start in production with MAIL_DEV_HOST set", () => {
+    expect(() => loadConfig({ ...base, NODE_ENV: "production", MAIL_DEV_HOST: "mail.test" })).toThrow(/MAIL_DEV_HOST/);
+    expect(loadConfig({ ...base, NODE_ENV: "production" }).mailDev).toBeNull();
+  });
+});

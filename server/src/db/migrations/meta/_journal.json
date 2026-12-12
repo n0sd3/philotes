@@ -43,6 +43,13 @@
       "when": 1797041720718,
       "tag": "0005_matrix",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797054677686,
+      "tag": "0006_mail",
+      "breakpoints": true
     }
   ]
 }

@@ -63,7 +63,8 @@ async function admin<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
   }
 }
 
-export function useTestApp(): TestContext {
+/** `extra`: more buildApp options for every app of the file (the mail tests pass their mail server). */
+export function useTestApp(extra: Partial<Parameters<typeof buildApp>[0]> = {}): TestContext {
   const name = `philotes_t_${randomBytes(6).toString("hex")}`;
   let resources: { pool: pg.Pool; db: Db } | undefined;
   let app: FastifyInstance | undefined;
@@ -83,7 +84,7 @@ export function useTestApp(): TestContext {
     const { rows } = await pool.query<{ t: string }>("select tablename as t from pg_tables where schemaname = 'public'");
     await pool.query(`truncate ${rows.map((r) => `"${r.t}"`).join(", ")} restart identity cascade`);
     await seed(db);
-    app = await buildApp({ db, ...TEST_APP_OPTIONS, dataDir });
+    app = await buildApp({ db, ...TEST_APP_OPTIONS, dataDir, ...extra });
   });
 
   afterEach(async () => {

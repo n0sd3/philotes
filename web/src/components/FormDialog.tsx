@@ -13,13 +13,15 @@ type Props = {
   dirty?: boolean;
   onSubmit: () => void;
   onClose: () => void;
+  /** A form with many fields (a message) takes the wider dialog. */
+  maxWidth?: "sm" | "md";
   children: ReactNode;
 };
 
 /** Dialog wrapping a form: fields stacked at full width, Enter submits, full screen on phones. */
-export function FormDialog({ open, title, submitLabel, loading, error, dirty, onSubmit, onClose, children }: Props) {
+export function FormDialog({ open, title, submitLabel, loading, error, dirty, onSubmit, onClose, maxWidth, children }: Props) {
   return (
-    <BaseModal open={open} title={title} confirmText={submitLabel} loading={loading} dirty={dirty} onSubmit={onSubmit} onClose={onClose}>
+    <BaseModal open={open} title={title} confirmText={submitLabel} loading={loading} dirty={dirty} onSubmit={onSubmit} onClose={onClose} maxWidth={maxWidth}>
       <Stack spacing={2} sx={{ pt: 1 }}>
         {error && <Alert severity="error">{error}</Alert>}
         {children}

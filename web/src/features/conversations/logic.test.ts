@@ -125,7 +125,15 @@ describe("invalidationsFor", () => {
 
   it("a connection refreshes the connections; a reconnect refreshes both features", () => {
     expect(invalidationsFor({ type: "connection", id })).toEqual([["connections"]]);
-    expect(RECONNECT_INVALIDATIONS).toEqual([["conversations"], ["connections"]]);
+    expect(RECONNECT_INVALIDATIONS).toEqual([["conversations"], ["connections"], ["mail"]]);
+  });
+
+  it("a mail event refreshes that account's folders and lists, never the open message", () => {
+    const keys = invalidationsFor({ type: "mail", accountId: id });
+    expect(keys).toContainEqual(["mail", "folders", id]);
+    expect(keys).toContainEqual(["mail", "list", id]);
+    expect(keys).toContainEqual(["mail", "unread"]);
+    expect(keys.some((k) => k[1] === "message")).toBe(false);
   });
 });
 

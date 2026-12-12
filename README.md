@@ -2,7 +2,7 @@
 
 Philotes é um CRM pessoal: um lugar para cuidar das pessoas da sua vida, das conversas com elas e das datas que importam. Cada pessoa instala e administra a própria instância.
 
-**Estado:** v0.3. Já cuida de pessoas, grupos, relacionamentos, datas e lembretes, diário, busca, lixeira, duplicatas e importação/exportação (vCard e JSON). A v0.2 trouxe o visual definitivo (claro e escuro, celular e computador) e as conversas: conexões com aplicativos de mensagem, conversas ligadas às pessoas, envio de texto, arquivos e áudio, reações, edição e exclusão de mensagens, arquivar, silenciar e bloquear. A v0.3 acrescenta Instagram, Messenger, Discord e Telegram, por pontes opcionais que rodam à parte (seção "Instagram, Messenger, Discord e Telegram"). Ainda não foi posta à prova no uso diário, e nenhuma conexão (WhatsApp ou as das pontes) foi testada com uma conta de verdade.
+**Estado:** v0.4. Já cuida de pessoas, grupos, relacionamentos, datas e lembretes, diário, busca, lixeira, duplicatas e importação/exportação (vCard e JSON). A v0.2 trouxe o visual definitivo (claro e escuro, celular e computador) e as conversas: conexões com aplicativos de mensagem, conversas ligadas às pessoas, envio de texto, arquivos e áudio, reações, edição e exclusão de mensagens, arquivar, silenciar e bloquear. A v0.3 acrescenta Instagram, Messenger, Discord e Telegram, por pontes opcionais que rodam à parte (seção "Instagram, Messenger, Discord e Telegram"). A v0.4 acrescenta o e-mail do iCloud e do Gmail (seção "E-mail"). Ainda não foi posta à prova no uso diário, e nenhuma conexão (WhatsApp, as das pontes ou as contas de e-mail) foi testada com uma conta de verdade.
 
 ## Princípios
 
@@ -82,6 +82,18 @@ Por padrão, o aplicativo só aceita conexões da própria máquina. Para acess�
 **Remover o conector do WhatsApp.** Apague a pasta `connectors/whatsapp`; tire `connectors/whatsapp` e `@philotes/connector-whatsapp` dos scripts `typecheck`, `build` e `test` e a entrada `libsignal` de `overrides` no `package.json` da raiz; tire de `docker/Dockerfile` as linhas do conector e a do `ffmpeg`; rode `tools/check.sh install` para atualizar o `package-lock.json` e reconstrua a imagem. O Philotes continua funcionando, só sem esse canal.
 
 **Canal de demonstração.** Para conhecer as telas de conversa sem uma conta de verdade, defina `ENABLE_DEMO_CHANNEL=true` no `.env`: aparece o canal "demo", que responde cada texto com o mesmo texto. Comece uma conversa com o endereço `echo` para ver a resposta na mesma conversa. Deixe `false` no uso normal.
+
+## E-mail
+
+O Philotes lê e envia o e-mail do **iCloud** e do **Gmail** por IMAP e SMTP, com uma **senha de app**. Não precisa instalar nada além do próprio Philotes: adicione a conta em Conexões, na parte "E-mail".
+
+- **A caixa não é copiada.** O Philotes lê as mensagens direto do provedor a cada vez e não guarda nenhuma delas no banco. Guarda só o endereço da conta e a senha de app, criptografada com a `SECRET_KEY`. Se a `SECRET_KEY` mudar, será preciso digitar as senhas de app de novo.
+- **iCloud.** Crie uma senha específica de app em [account.apple.com](https://account.apple.com) (Início de sessão e segurança); a conta precisa da autenticação de dois fatores. Use o endereço da caixa (`@icloud.com`, `@me.com` ou `@mac.com`). Trocar a senha da Conta Apple revoga todas as senhas de app.
+- **Gmail.** Ative a verificação em duas etapas e crie uma senha de app em [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords). Contas do Google Workspace podem ter a senha de app ou o IMAP bloqueados pelo administrador; nesse caso a conta não entra.
+- **Rede.** O servidor precisa alcançar `imap.mail.me.com:993`, `smtp.mail.me.com:587`, `imap.gmail.com:993` e `smtp.gmail.com:465`. Cada conta mantém uma conexão IMAP aberta, e um e-mail novo aparece em cerca de um minuto.
+- **Imagens.** As imagens remotas de um e-mail ficam bloqueadas até você pedir para carregá-las; quem enviou o e-mail fica sabendo que você abriu quando elas carregam.
+
+O que esta versão não faz: rascunhos guardados no servidor, editor com formatação (o texto que você escreve vai como texto puro), encaminhar levando os anexos do original, uma lista única com todas as contas, e-mail dentro da busca geral, outros provedores e login pelo Google sem senha de app.
 
 ## Instagram, Messenger, Discord e Telegram
 

@@ -12,6 +12,8 @@ import { errorBody } from "./lib/errors.js";
 import { SECURITY_HEADERS } from "./lib/headers.js";
 import type { MediaConfig } from "./lib/media.js";
 import { createSecretBox } from "./lib/secretBox.js";
+import type { MailConnectors, MailDevEndpoints } from "./mail/providers.js";
+import { MailRuntime } from "./mail/runtime.js";
 import { serveWebApp } from "./lib/static.js";
 import { registerModules } from "./modules/index.js";
 
@@ -21,6 +23,8 @@ declare module "fastify" {
     /** Running connections and their drivers. */
     channels: ChannelRuntime;
     media: MediaConfig;
+    /** The owner's mailboxes: sessions, gate and the small in-memory state of the mail code. */
+    mail: MailRuntime;
   }
   interface FastifyRequest {
     /** Id of the owner's current session; set by `requireOwner`. */
@@ -48,6 +52,10 @@ export type AppOptions = {
   enableDemoChannel: boolean;
   /** Homeserver and bridges of Instagram, Messenger, Discord and Telegram; absent or null = those channels are listed as unavailable. */
   matrix?: MatrixConfig | null;
+  /** The development mail server (MAIL_DEV_HOST, or a test's own endpoints); null = the `dev` provider is not offered. */
+  mailDev?: MailDevEndpoints | null;
+  /** Tests only: stub IMAP clients and SMTP transports. */
+  mailConnectors?: MailConnectors;
 };
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -67,16 +75,20 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   // Always registered, so the screens can list them and say why one is unavailable.
   for (const driver of createMatrixDrivers({ matrix: options.matrix ?? null, secretKey: options.secretKey })) registerDriver(driver);
   app.decorate("media", { dataDir: options.dataDir, maxBytes: options.mediaMaxBytes });
+  const secrets = createSecretBox(options.secretKey);
   const channels = new ChannelRuntime({
     db: options.db,
     log: app.log,
-    secrets: createSecretBox(options.secretKey),
+    secrets,
     media: app.media,
     enableDemo: options.enableDemoChannel,
   });
   app.decorate("channels", channels);
   // Shutdown stops the connections without logging out.
   app.addHook("onClose", () => channels.stopAll());
+  const mail = new MailRuntime({ db: options.db, secrets, log: app.log, mailDev: options.mailDev ?? null, connectors: options.mailConnectors });
+  app.decorate("mail", mail);
+  app.addHook("onClose", () => mail.closeAll());
   app.decorateRequest("sessionId", "");
   await app.register(cookie);
   app.setErrorHandler(errorHandler);

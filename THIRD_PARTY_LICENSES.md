@@ -12,7 +12,11 @@ This list covers the **direct** dependencies declared in the `package.json` file
 | @fastify/multipart | 10.1.9 | MIT | server |
 | drizzle-orm | 0.45.4 | Apache-2.0 | server |
 | fastify | 5.12.9 | MIT | server |
+| imapflow | 2.11.0 | MIT | server (e-mail: IMAP) |
+| mailparser | 3.14.3 | MIT | server (e-mail: reading messages) |
+| nodemailer | 10.5.0 | MIT-0 | server (e-mail: building and sending messages) |
 | pg | 8.23.1 | MIT | server |
+| sanitize-html | 2.18.2 | MIT | server (e-mail: the HTML of received messages) |
 | ws | 8.23.2 | MIT | server (Discord login QR over WebSocket) |
 | zod | 4.6.7 | MIT | shared, server, web bundle |
 | @emotion/react | 11.14.0 | MIT | web bundle |
@@ -40,6 +44,7 @@ This list covers the **direct** dependencies declared in the `package.json` file
 | @types/pg | 8.23.1 | MIT |
 | @types/react | 19.3.3 | MIT |
 | @types/react-dom | 19.3.0 | MIT |
+| @types/sanitize-html | 2.16.2 | MIT |
 | @types/ws | 8.18.1 | MIT |
 | @vitejs/plugin-react | 6.3.1 | MIT |
 | drizzle-kit | 0.31.11 | MIT |
@@ -51,6 +56,19 @@ This list covers the **direct** dependencies declared in the `package.json` file
 | typescript-eslint | 8.75.0 | MIT |
 | vite | 8.4.2 | MIT |
 | vitest | 5.1.2 | MIT |
+
+## Transitive, shipped with the e-mail code
+
+The four e-mail packages above bring these into the runtime image (read from `package-lock.json`). Everything else they pull in is MIT. BSD and ISC require their notices to travel with the code: each package's `LICENSE` file is kept inside `node_modules` in the image.
+
+| Package | License | Pulled in by |
+|---|---|---|
+| @zone-eu/mailsplit | MIT OR EUPL-1.1+ (used under MIT) | mailparser |
+| domelementtype, domhandler, domutils, entities (several versions) | BSD-2-Clause | htmlparser2 (sanitize-html, mailparser) |
+| deepmerge-ts | BSD-3-Clause | html-to-text (mailparser) |
+| source-map-js | BSD-3-Clause | postcss (sanitize-html) |
+| picocolors | ISC | postcss (sanitize-html) |
+| split2 | ISC | pino-abstract-transport (imapflow's own logger, which Philotes switches off) |
 
 ## Transitive, build-time only
 

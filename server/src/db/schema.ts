@@ -523,3 +523,48 @@ export const matrixDeadLetters = pgTable(
   },
   (t) => [primaryKey({ columns: [t.connectionId, t.eventId] })],
 );
+
+// ---- v0.4: e-mail (live mode: nothing of a mailbox is stored, only the accounts and the send keys) ----
+
+/** One of the owner's mailboxes. `secret` is the app password sealed by lib/secretBox.ts; it never leaves the server. */
+export const mailAccounts = pgTable(
+  "mail_accounts",
+  {
+    id: id(),
+    provider: text("provider").notNull(),
+    // Lower case.
+    address: text("address").notNull(),
+    // The IMAP user that logged in (iCloud: the local part or the full address), so later logins do not guess.
+    imapUser: text("imap_user").notNull(),
+    secret: text("secret").notNull(),
+    status: text("status").notNull().default("active"),
+    lastErrorCode: text("last_error_code"),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("mail_accounts_address_key").on(t.address),
+    check("mail_accounts_provider_check", sql`${t.provider} in ('icloud', 'gmail', 'dev')`),
+    check("mail_accounts_status_check", sql`${t.status} in ('active', 'auth_error')`),
+  ],
+);
+
+/** Idempotency key of a send: the same clientId never sends twice, and never sends other content. */
+export const mailSends = pgTable(
+  "mail_sends",
+  {
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => mailAccounts.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull(),
+    // SHA-256 hex of the canonical content.
+    fingerprint: text("fingerprint").notNull(),
+    state: text("state").notNull(),
+    result: jsonb("result").$type<{ messageId: string; rejected: string[]; sentCopy: "provider" | "appended" | "skipped" | "failed" }>(),
+    ...timestamps(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.accountId, t.clientId] }),
+    index("mail_sends_created_at_idx").on(t.createdAt),
+    check("mail_sends_state_check", sql`${t.state} in ('pending', 'sent', 'uncertain')`),
+  ],
+);

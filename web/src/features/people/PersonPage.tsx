@@ -20,6 +20,7 @@ import { formatInstant } from "../dates/format";
 import ConversationsSection from "../conversations/PersonSection";
 import DatesSection from "../dates/PersonSection";
 import JournalSection from "../journal/PersonSection";
+import MailSection from "../mail/PersonSection";
 import RelationshipsSection from "../relationships/PersonSection";
 import { useDeletePerson, useMarkPersonContacted, usePerson, useUpdatePerson } from "./api";
 import { PersonDetails } from "./PersonDetails";
@@ -127,6 +128,7 @@ function PersonView({ person }: { person: Person }) {
         <DatesSection personId={person.id} />
         <JournalSection personId={person.id} />
         <ConversationsSection personId={person.id} />
+        <MailSection personId={person.id} hasEmail={person.contactPoints.some((c) => c.kind === "email")} />
       </Stack>
 
       {editing && <PersonFormDialog person={person} onClose={() => setEditing(false)} />}

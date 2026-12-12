@@ -120,6 +120,11 @@ describe("authentication guard", () => {
     expect(routes).toContainEqual({ method: "POST", path: `/api/v1/conversations/${ID}/messages/media` });
     expect(routes).toContainEqual({ method: "GET", path: `/api/v1/media/${ID}` });
     expect(routes).toContainEqual({ method: "GET", path: "/api/v1/events" });
+    expect(routes).toContainEqual({ method: "POST", path: `/api/v1/mail/accounts/${ID}/send` });
+    expect(routes).toContainEqual({ method: "GET", path: `/api/v1/mail/accounts/${ID}/folders/${ID}/messages/${ID}/${ID}/attachments/${ID}` });
+    expect(routes).toContainEqual({ method: "POST", path: `/api/v1/mail/accounts/${ID}/folders/${ID}/delete` });
+    expect(routes).toContainEqual({ method: "GET", path: `/api/v1/people/${ID}/email` });
+    expect(routes).toContainEqual({ method: "GET", path: "/api/v1/mail/unread" });
     const open: string[] = [];
     for (const { method, path } of routes) {
       if (PUBLIC_ROUTES.includes(`${method} ${path}`)) continue;

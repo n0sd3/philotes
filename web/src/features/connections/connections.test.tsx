@@ -75,7 +75,7 @@ describe("ConnectionsPage", () => {
   };
 
   it("lists connections with status and the actions each allows", async () => {
-    mockApi([{ path: "/connections", body: list }]);
+    mockApi([{ path: "/connections", body: list }, { path: "/mail/accounts", body: { items: [], providers: ["icloud", "gmail"] } }]);
     renderPage(<ConnectionsPage />, "/connections");
     const rows = within(await screen.findByRole("list", { name: "Connections" })).getAllByRole("listitem");
     expect(within(rows[0]!).getByText("Disconnected")).toBeInTheDocument();
@@ -86,14 +86,14 @@ describe("ConnectionsPage", () => {
   });
 
   it("asks before deleting, saying the conversations go with it", async () => {
-    mockApi([{ path: "/connections", body: list }]);
+    mockApi([{ path: "/connections", body: list }, { path: "/mail/accounts", body: { items: [], providers: ["icloud", "gmail"] } }]);
     renderPage(<ConnectionsPage />, "/connections");
     await userEvent.click(await screen.findByRole("button", { name: "Delete Demo" }));
     expect(screen.getByText(/conversations, messages and files are deleted/)).toBeInTheDocument();
   });
 
   it("explains that channels come from installed connectors", async () => {
-    mockApi([{ path: "/connections", body: { items: [], channels: [] } }]);
+    mockApi([{ path: "/connections", body: { items: [], channels: [] } }, { path: "/mail/accounts", body: { items: [], providers: ["icloud", "gmail"] } }]);
     renderPage(<ConnectionsPage />, "/connections");
     expect(await screen.findByText("Channels appear here when their connector is installed on the server.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add connection" })).toBeDisabled();

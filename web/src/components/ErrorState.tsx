@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { apiErrorMessage } from "./apiErrorMessage";
 
 /** Shown instead of a list or page whose data failed to load. */
-export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+export function ErrorState({ error, onRetry, message }: { error: unknown; onRetry?: () => void; /** Replaces the generic text, for a feature that translates more of the error than its code. */ message?: string }) {
   const { t } = useTranslation();
   return (
     <Alert
@@ -16,7 +16,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
         )
       }
     >
-      {apiErrorMessage(t, error)}
+      {message ?? apiErrorMessage(t, error)}
     </Alert>
   );
 }

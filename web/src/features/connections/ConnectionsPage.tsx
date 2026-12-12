@@ -17,6 +17,7 @@ import { LoadingState } from "../../components/LoadingState";
 import { MainContainer } from "../../components/MainContainer";
 import { PageHeader } from "../../components/PageHeader";
 import { RowActionIconButton } from "../../components/RowActionIconButton";
+import AccountsSection from "../mail/AccountsSection";
 import { ChannelMark, useChannelLabel } from "../conversations/ConversationAvatar";
 import { useConnectionAction, useConnections, useCreateConnection, useDeleteConnection } from "./api";
 import { LoginDialog } from "./LoginDialog";
@@ -187,6 +188,8 @@ export default function ConnectionsPage() {
           </List>
         </Paper>
       )}
+
+      <AccountsSection />
 
       {adding && (
         <AddConnectionDialog

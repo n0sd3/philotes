@@ -37,8 +37,9 @@ export function usePeopleList(filters: PeopleFilters) {
 }
 
 /** First matches for a search box (PersonPicker). */
-export function usePeopleSearch(q: string) {
+export function usePeopleSearch(q: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: peopleKeys.search(q),
     queryFn: () => api.get<ListResult<PersonSummary>>(`/people${toQuery({ q: q || undefined, limit: PICKER_SIZE })}`),
   });
