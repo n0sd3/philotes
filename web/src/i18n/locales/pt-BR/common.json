@@ -10,7 +10,15 @@
   "account": "Conta",
   "nav": {
     "label": "Navegação principal",
-    "open": "Abrir menu"
+    "more": "Mais",
+    "allPages": "Todas as páginas"
+  },
+  "close": "Fechar",
+  "discard": {
+    "title": "Descartar alterações?",
+    "message": "O que você mudou neste formulário será perdido.",
+    "keepEditing": "Continuar editando",
+    "confirm": "Descartar"
   },
   "errors": {
     "generic": "Algo deu errado. Tente de novo.",

@@ -17,7 +17,7 @@ export function ExportSection() {
       </Typography>
       <Stack direction={{ xs: "column", md: "row" }} spacing={2} useFlexGap>
         {EXPORTS.map(({ key, href }) => (
-          <Paper key={key} variant="outlined" sx={{ p: 2, flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
+          <Paper key={key} sx={{ p: 2, flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
             <Typography variant="subtitle1" component="h3">
               {t(`transfer.export.${key}.title`)}
             </Typography>

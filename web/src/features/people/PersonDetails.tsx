@@ -7,7 +7,7 @@ import { GroupChips } from "./GroupChips";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Paper variant="outlined" component="section" sx={{ p: 2 }}>
+    <Paper component="section" sx={{ p: 2 }}>
       <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
         {title}
       </Typography>
@@ -51,7 +51,7 @@ export function PersonDetails({ person }: { person: Person }) {
                       <>
                         {[t(`people.kinds.${point.kind}`), point.label].filter(Boolean).join(" · ")}
                         {point.isPrimary && (
-                          <Chip component="span" size="small" label={t("people.person.primary")} sx={{ ml: 1, height: 18 }} />
+                          <Chip component="span" size="small" label={t("people.person.primary")} sx={{ ml: 1 }} />
                         )}
                       </>
                     }

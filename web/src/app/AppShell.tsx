@@ -1,65 +1,59 @@
-import MenuIcon from "@mui/icons-material/Menu";
-import { AppBar, Box, Drawer, IconButton, Toolbar, Typography, useMediaQuery, useTheme } from "@mui/material";
-import { useState } from "react";
+import { AppBar, Box, ThemeProvider, Toolbar, Typography } from "@mui/material";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Outlet } from "react-router";
+import { Link, Outlet, useMatch } from "react-router";
 import NotificationBell from "../features/dates/NotificationBell";
 import SearchField from "../features/search/SearchField";
+import { createAppTheme } from "../theme/createTheme";
 import { AccountMenu } from "./AccountMenu";
-import { NavList } from "./navigation";
+import { BottomNav } from "./BottomNav";
+import { useNavSurface } from "./navigation";
+import { TopbarNav } from "./TopbarNav";
 
-const DRAWER_WIDTH = 240;
-
-/** Top bar (search, notifications, account) + side navigation: permanent on desktop, a drawer on phones. */
+/**
+ * The signed-in frame: a top bar that is dark in both modes (product name, desktop links, search, notifications,
+ * account) and, below 900px, the floating pill at the bottom. Its height follows the visual viewport.
+ */
 export default function AppShell() {
-  const { t } = useTranslation();
-  const desktop = useMediaQuery(useTheme().breakpoints.up("md"));
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const { i18n } = useTranslation();
+  const surface = useNavSurface();
+  // The pill would cover the composer of an open conversation.
+  const inConversation = useMatch("/conversations/:id") !== null;
+  // The bar's own theme: its controls and the menus opened from it use the dark palette.
+  const barTheme = useMemo(() => createAppTheme("dark", i18n.language), [i18n.language]);
 
   return (
-    <Box sx={{ display: "flex", minHeight: "100dvh" }}>
-      <AppBar
-        position="fixed"
-        color="inherit"
-        elevation={0}
-        sx={{ zIndex: (theme) => theme.zIndex.drawer + 1, borderBottom: 1, borderColor: "divider" }}
-      >
-        <Toolbar sx={{ gap: 1 }}>
-          {!desktop && (
-            <IconButton edge="start" aria-label={t("common.nav.open")} onClick={() => setDrawerOpen(true)}>
-              <MenuIcon />
-            </IconButton>
-          )}
-          <Typography
-            variant="h6"
-            component={Link}
-            to="/"
-            noWrap
-            sx={{ display: { xs: "none", sm: "block" }, color: "inherit", textDecoration: "none", mr: 2 }}
-          >
-            Philotes
-          </Typography>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <SearchField />
-          </Box>
-          <NotificationBell />
-          <AccountMenu />
-        </Toolbar>
-      </AppBar>
-      <Drawer
-        variant={desktop ? "permanent" : "temporary"}
-        open={desktop || drawerOpen}
-        onClose={() => setDrawerOpen(false)}
-        sx={{ width: desktop ? DRAWER_WIDTH : undefined, flexShrink: 0 }}
-        slotProps={{ paper: { sx: { width: DRAWER_WIDTH, boxSizing: "border-box" } } }}
-      >
-        {desktop && <Toolbar />}
-        <NavList onNavigate={() => setDrawerOpen(false)} />
-      </Drawer>
-      <Box component="main" sx={{ flex: 1, minWidth: 0, p: { xs: 2, md: 3 } }}>
-        <Toolbar />
+    <Box sx={{ display: "flex", flexDirection: "column", height: "var(--ph-vh, 100dvh)" }}>
+      <ThemeProvider theme={barTheme}>
+        <AppBar
+          position="static"
+          sx={{
+            bgcolor: "background.default",
+            color: "text.primary",
+            pt: "env(safe-area-inset-top)",
+            pl: "env(safe-area-inset-left)",
+            pr: "env(safe-area-inset-right)",
+          }}
+        >
+          <Toolbar sx={{ gap: { xs: 1, md: 2 }, px: { xs: 2, md: 3 } }}>
+            <Typography variant="h4" component={Link} to="/" sx={{ color: "inherit", textDecoration: "none", flexShrink: 0 }}>
+              Philotes
+            </Typography>
+            {surface === "topbar" && <TopbarNav />}
+            <Box sx={{ flex: "1 1 120px", minWidth: 0, display: "flex", justifyContent: "flex-end" }}>
+              <SearchField />
+            </Box>
+            <Box sx={{ display: "flex", gap: 0.5, flexShrink: 0 }}>
+              <NotificationBell />
+              <AccountMenu />
+            </Box>
+          </Toolbar>
+        </AppBar>
+      </ThemeProvider>
+      <Box component="main" sx={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
         <Outlet />
       </Box>
+      {surface === "pill" && !inConversation && <BottomNav />}
     </Box>
   );
 }

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
+import { MainContainer } from "../../components/MainContainer";
 import { PageHeader } from "../../components/PageHeader";
 import type { PersonOption } from "../../components/PersonPicker";
 import { useDuplicates } from "./api";
@@ -27,7 +28,7 @@ export default function DuplicatesPage() {
   const pairs = duplicates.data?.pages.flatMap((page) => page.items) ?? [];
 
   return (
-    <>
+    <MainContainer>
       <PageHeader
         title={t("merge.title")}
         actions={
@@ -44,10 +45,10 @@ export default function DuplicatesPage() {
         <EmptyState title={t("merge.empty.title")} description={t("merge.empty.description")} />
       ) : (
         <>
-          <Paper variant="outlined">
-            <List aria-label={t("merge.listLabel")}>
+          <Paper>
+            <List aria-label={t("merge.listLabel")} sx={{ p: 0.5 }}>
               {pairs.map((pair) => (
-                <ListItem key={`${pair.a.id}:${pair.b.id}`} divider sx={{ flexWrap: "wrap", gap: 1 }}>
+                <ListItem key={`${pair.a.id}:${pair.b.id}`} sx={{ flexWrap: "wrap", gap: 1 }}>
                   <Box sx={{ flex: "1 1 200px", minWidth: 0 }}>
                     <Chip size="small" label={t(`merge.reasons.${pair.reason}`)} sx={{ mb: 0.5 }} />
                     <Typography sx={{ overflowWrap: "anywhere" }}>{personLine(pair.a)}</Typography>
@@ -66,7 +67,7 @@ export default function DuplicatesPage() {
           </Paper>
           {duplicates.hasNextPage && (
             <Box sx={{ display: "flex", justifyContent: "center", mt: 2 }}>
-              <Button onClick={() => void duplicates.fetchNextPage()} loading={duplicates.isFetchingNextPage}>
+              <Button variant="outlined" onClick={() => void duplicates.fetchNextPage()} loading={duplicates.isFetchingNextPage}>
                 {t("merge.loadMore")}
               </Button>
             </Box>
@@ -84,6 +85,6 @@ export default function DuplicatesPage() {
         />
       )}
       {merging && <MergeDialog first={merging.first} second={merging.second} onClose={() => setMerging(null)} />}
-    </>
+    </MainContainer>
   );
 }

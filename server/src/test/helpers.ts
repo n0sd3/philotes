@@ -11,6 +11,9 @@
 // every test starts with empty tables (system relationship types re-seeded) and a new app.
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from "fastify";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 import { buildApp } from "../app.js";
@@ -25,10 +28,19 @@ export const OWNER = { displayName: "Test Owner", email: "owner@example.test", p
 /** Headers every state-changing request from the web app carries. */
 export const API_HEADERS = { "x-philotes-request": "1" };
 
+/** Options of buildApp besides the database and the data directory. */
+export const TEST_APP_OPTIONS = {
+  secretKey: process.env.SECRET_KEY ?? "test-only-secret-key-with-at-least-32-characters",
+  mediaMaxBytes: 1024 * 1024,
+  enableDemoChannel: true,
+};
+
 export type Inject = (options: InjectOptions) => Promise<LightMyRequestResponse>;
 
 export type TestContext = {
   readonly app: FastifyInstance;
+  /** This file's DATA_DIR (media lives in `<dataDir>/media`). */
+  readonly dataDir: string;
   readonly db: Db;
   readonly pool: pg.Pool;
   /** Creates the owner through POST /setup and returns an inject bound to its session cookie and the API header. */
@@ -55,6 +67,8 @@ export function useTestApp(): TestContext {
   const name = `philotes_t_${randomBytes(6).toString("hex")}`;
   let resources: { pool: pg.Pool; db: Db } | undefined;
   let app: FastifyInstance | undefined;
+  // tools/check.sh points DATA_DIR at a temporary directory; each test file gets its own folder inside it.
+  const dataDir = mkdtempSync(join(process.env.DATA_DIR ?? tmpdir(), "philotes-t-"));
 
   beforeAll(async () => {
     await admin((c) => c.query(`create database ${name}`));
@@ -69,7 +83,7 @@ export function useTestApp(): TestContext {
     const { rows } = await pool.query<{ t: string }>("select tablename as t from pg_tables where schemaname = 'public'");
     await pool.query(`truncate ${rows.map((r) => `"${r.t}"`).join(", ")} restart identity cascade`);
     await seed(db);
-    app = await buildApp({ db });
+    app = await buildApp({ db, ...TEST_APP_OPTIONS, dataDir });
   });
 
   afterEach(async () => {
@@ -79,12 +93,16 @@ export function useTestApp(): TestContext {
   afterAll(async () => {
     await resources?.pool.end();
     await admin((c) => c.query(`drop database if exists ${name} with (force)`));
+    rmSync(dataDir, { recursive: true, force: true });
   });
 
   return {
     get app() {
       if (!app) throw new Error("app is only available inside a test");
       return app;
+    },
+    get dataDir() {
+      return dataDir;
     },
     get db() {
       return resources!.db;

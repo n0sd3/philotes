@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
+import { MainContainer } from "../../components/MainContainer";
 import { PageHeader } from "../../components/PageHeader";
 import { useCalendar } from "./api";
 import { CalendarAgenda } from "./CalendarAgenda";
@@ -32,14 +33,14 @@ export default function CalendarPage() {
       <IconButton aria-label={t("dates.calendar.next")} onClick={() => setMonth(shiftMonth(data.month, 1))}>
         <ChevronRightIcon />
       </IconButton>
-      <Button onClick={() => setMonth(data.today.slice(0, 7))} disabled={data.month === data.today.slice(0, 7)}>
+      <Button variant="outlined" onClick={() => setMonth(data.today.slice(0, 7))} disabled={data.month === data.today.slice(0, 7)}>
         {t("dates.calendar.today")}
       </Button>
     </Box>
   );
 
   return (
-    <>
+    <MainContainer>
       <PageHeader title={t("dates.calendar.title")} actions={navigation} />
       {calendar.isPending ? (
         <LoadingState />
@@ -52,6 +53,6 @@ export default function CalendarPage() {
       ) : (
         <CalendarAgenda items={calendar.data.items} today={calendar.data.today} />
       )}
-    </>
+    </MainContainer>
   );
 }

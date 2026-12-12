@@ -1,8 +1,9 @@
 import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
 import { personContactPointKinds, type PersonContactPointKind } from "@philotes/shared";
-import { Box, Button, Checkbox, FormControlLabel, IconButton, MenuItem, Stack, TextField, Typography } from "@mui/material";
+import { Box, Button, Checkbox, FormControlLabel, MenuItem, Stack, TextField, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
+import { RowActionIconButton } from "../../components/RowActionIconButton";
 import { type ContactRow, type FieldRow, newRowKey, type PersonFormErrors } from "./personForm";
 
 const rowSx = { display: "flex", flexWrap: "wrap", gap: 1, alignItems: "flex-start" } as const;
@@ -77,18 +78,18 @@ export function ContactPointRows({
                   </Typography>
                 )}
               </Box>
-              <IconButton
+              <RowActionIconButton
                 aria-label={t("people.form.removeContactPoint")}
                 onClick={() => onChange(rows.filter((r) => r.key !== row.key))}
               >
                 <CloseIcon />
-              </IconButton>
+              </RowActionIconButton>
             </Box>
           </Box>
         );
       })}
       <Box>
-        <Button startIcon={<AddIcon />} onClick={add}>
+        <Button variant="outlined" startIcon={<AddIcon />} onClick={add}>
           {t("people.form.addContactPoint")}
         </Button>
       </Box>
@@ -130,14 +131,14 @@ export function FieldRows({
               error={error}
               sx={{ flex: "2 1 180px" }}
             />
-            <IconButton aria-label={t("people.form.removeField")} onClick={() => onChange(rows.filter((r) => r.key !== row.key))}>
+            <RowActionIconButton aria-label={t("people.form.removeField")} onClick={() => onChange(rows.filter((r) => r.key !== row.key))}>
               <CloseIcon />
-            </IconButton>
+            </RowActionIconButton>
           </Box>
         );
       })}
       <Box>
-        <Button startIcon={<AddIcon />} onClick={() => onChange([...rows, { key: newRowKey(), label: "", value: "" }])}>
+        <Button variant="outlined" startIcon={<AddIcon />} onClick={() => onChange([...rows, { key: newRowKey(), label: "", value: "" }])}>
           {t("people.form.addField")}
         </Button>
       </Box>

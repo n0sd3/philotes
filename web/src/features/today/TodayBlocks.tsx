@@ -131,7 +131,11 @@ export function RecentJournalCard({ items }: { items: Today["recentJournal"] }) 
     >
       {items.map((entry) => (
         <TodayRow key={entry.id}>
-          <Typography variant="body1" noWrap>
+          {/* A preview: the title in full, or the first two lines of the body. */}
+          <Typography
+            variant="body1"
+            sx={{ overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}
+          >
             {entry.title ?? entry.body}
           </Typography>
           <Typography variant="body2" color="text.secondary" component="div">

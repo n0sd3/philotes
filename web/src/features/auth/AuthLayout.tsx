@@ -13,12 +13,12 @@ export function AuthLayout({ title, intro, onSubmit, children }: {
     onSubmit();
   };
   return (
-    <Box sx={{ minHeight: "100dvh", display: "grid", placeItems: "center", p: 2 }}>
-      <Paper variant="outlined" sx={{ width: "100%", maxWidth: 420, p: { xs: 3, sm: 4 } }}>
-        <Typography variant="h6" component="p" color="primary" sx={{ mb: 1 }}>
+    <Box sx={{ minHeight: "var(--ph-vh, 100dvh)", display: "grid", placeItems: "center", p: 2 }}>
+      <Paper sx={{ width: "100%", maxWidth: "420px", p: { xs: 3, sm: 4 } }}>
+        <Typography variant="h6" component="p" sx={{ mb: 1, color: "brand.text" }}>
           Philotes
         </Typography>
-        <Typography variant="h5" component="h1">
+        <Typography variant="h2" component="h1">
           {title}
         </Typography>
         {intro && (

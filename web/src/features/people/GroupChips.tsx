@@ -13,7 +13,7 @@ export function GroupChips({ groups }: { groups: readonly PersonGroup[] }) {
           variant="outlined"
           label={group.name}
           icon={
-            group.color ? <Box component="span" sx={{ width: 10, height: 10, borderRadius: "50%", bgcolor: group.color }} /> : undefined
+            group.color ? <Box component="span" sx={{ width: "10px", height: "10px", borderRadius: "50%", bgcolor: group.color }} /> : undefined
           }
           sx={{ maxWidth: "100%" }}
         />

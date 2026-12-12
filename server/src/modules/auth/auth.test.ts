@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../../app.js";
 import { account } from "../../db/schema.js";
-import { API_HEADERS, authedInject, OWNER, sessionCookie, useTestApp } from "../../test/helpers.js";
+import { API_HEADERS, authedInject, OWNER, sessionCookie, TEST_APP_OPTIONS, useTestApp } from "../../test/helpers.js";
 import { currentCost, hashPassword, STRONG_COST, verifyPassword } from "./password.js";
 
 const ctx = useTestApp();
@@ -116,6 +116,10 @@ describe("authentication guard", () => {
     expect(routes).toContainEqual({ method: "PUT", path: `/api/v1/groups/${ID}/members/${ID}` });
     expect(routes).toContainEqual({ method: "POST", path: `/api/v1/trash/people/${ID}/restore` });
     expect(routes).toContainEqual({ method: "GET", path: "/api/v1/transfer/export/json" });
+    expect(routes).toContainEqual({ method: "PUT", path: `/api/v1/conversations/${ID}/messages/${ID}/reaction` });
+    expect(routes).toContainEqual({ method: "POST", path: `/api/v1/conversations/${ID}/messages/media` });
+    expect(routes).toContainEqual({ method: "GET", path: `/api/v1/media/${ID}` });
+    expect(routes).toContainEqual({ method: "GET", path: "/api/v1/events" });
     const open: string[] = [];
     for (const { method, path } of routes) {
       if (PUBLIC_ROUTES.includes(`${method} ${path}`)) continue;
@@ -182,7 +186,7 @@ describe("login and logout", () => {
 
   it("behind a proxy, a forged X-Forwarded-For does not escape the limit", async () => {
     await ctx.signUpOwner();
-    const app = await buildApp({ db: ctx.db, trustProxy: true });
+    const app = await buildApp({ db: ctx.db, trustProxy: true, ...TEST_APP_OPTIONS, dataDir: ctx.dataDir });
     try {
       const attempt = (forwardedFor: string) =>
         app.inject({

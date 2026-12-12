@@ -24,7 +24,15 @@ function PersonCard({ person, stays }: { person: Person; stays: boolean }) {
   const points = person.contactPoints.filter((p) => p.kind === "email" || p.kind === "phone").map((p) => p.value);
   const lines = [...points, person.groups.map((g) => g.name).join(", ")].filter(Boolean);
   return (
-    <Paper variant="outlined" sx={{ p: 2, flex: 1, minWidth: 0, borderColor: stays ? "primary.main" : undefined }}>
+    <Paper
+      sx={{
+        p: 2,
+        flex: 1,
+        minWidth: 0,
+        // Who stays: the selected mark (tint and a 1px inset outline), not a border colour alone.
+        ...(stays && { bgcolor: "brand.tint", boxShadow: (theme) => `inset 0 0 0 1px ${theme.palette.brand.focus}` }),
+      }}
+    >
       <Typography variant="subtitle1" sx={{ overflowWrap: "anywhere" }}>
         {person.displayName}
       </Typography>

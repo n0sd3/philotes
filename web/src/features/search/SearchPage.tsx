@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
+import { MainContainer } from "../../components/MainContainer";
 import { PageHeader } from "../../components/PageHeader";
 import { formatDay } from "../dates/format";
 import { isSearchable, useSearch } from "./api";
@@ -18,14 +19,14 @@ function Category({ title, rows }: { title: string; rows: Row[] }) {
       <Typography variant="subtitle2" component="h2" color="text.secondary" sx={{ mb: 1 }}>
         {title}
       </Typography>
-      <Paper variant="outlined">
-        <List disablePadding aria-label={title}>
+      <Paper>
+        <List aria-label={title} sx={{ p: 0.5 }}>
           {rows.map((row) => (
-            <ListItemButton key={row.key} component={Link} to={row.to} divider>
+            <ListItemButton key={row.key} component={Link} to={row.to}>
               <ListItemText
                 primary={row.primary}
                 secondary={row.secondary}
-                slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
+                slotProps={{ primary: { sx: { overflowWrap: "anywhere" } }, secondary: { sx: { overflowWrap: "anywhere" } } }}
               />
             </ListItemButton>
           ))}
@@ -76,9 +77,9 @@ export default function SearchPage() {
   }
 
   return (
-    <>
+    <MainContainer>
       <PageHeader title={t("search.title")} subtitle={isSearchable(q) ? t("search.resultsFor", { q }) : undefined} />
       {body}
-    </>
+    </MainContainer>
   );
 }

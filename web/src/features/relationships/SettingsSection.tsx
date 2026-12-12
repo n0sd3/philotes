@@ -2,13 +2,14 @@ import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import type { RelationshipType } from "@philotes/shared";
-import { Box, Button, Chip, IconButton, List, ListItem, ListItemText, Paper, Typography } from "@mui/material";
+import { Box, Button, Chip, List, ListItem, ListItemText, Paper, Typography } from "@mui/material";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiErrorMessage } from "../../components/apiErrorMessage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
+import { RowActionIconButton } from "../../components/RowActionIconButton";
 import { relationshipTypeLabel, useDeleteRelationshipType, useRelationshipTypes } from "./api";
 import { TypeFormDialog } from "./TypeFormDialog";
 
@@ -31,12 +32,12 @@ export default function SettingsSection() {
   const inverseOf = (type: RelationshipType) => items.find((other) => other.id === type.inverseTypeId);
 
   return (
-    <Paper variant="outlined" component="section" sx={{ p: { xs: 2, sm: 3 } }}>
+    <Paper component="section" sx={{ p: { xs: 2, sm: 3 } }}>
       <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mb: 2 }}>
         <Typography variant="h6" component="h2" sx={{ flex: "1 1 auto", minWidth: 0 }}>
           {t("relationships.types.title")}
         </Typography>
-        <Button startIcon={<AddIcon />} onClick={() => setEditing("new")}>
+        <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditing("new")}>
           {t("relationships.types.add")}
         </Button>
       </Box>
@@ -59,25 +60,7 @@ export default function SettingsSection() {
               {custom.map((type) => {
                 const inverse = inverseOf(type);
                 return (
-                  <ListItem
-                    key={type.id}
-                    disableGutters
-                    secondaryAction={
-                      <Box sx={{ display: "flex" }}>
-                        <IconButton aria-label={t("relationships.types.renameNamed", { name: type.name })} onClick={() => setEditing(type)}>
-                          <EditOutlinedIcon />
-                        </IconButton>
-                        <IconButton
-                          edge="end"
-                          aria-label={t("relationships.types.deleteNamed", { name: type.name })}
-                          onClick={() => setDeleting(type)}
-                        >
-                          <DeleteOutlinedIcon />
-                        </IconButton>
-                      </Box>
-                    }
-                    sx={{ pr: 12 }}
-                  >
+                  <ListItem key={type.id} disableGutters sx={{ gap: 1 }}>
                     <ListItemText
                       primary={type.name}
                       secondary={
@@ -86,7 +69,16 @@ export default function SettingsSection() {
                           : t("relationships.types.symmetric")
                       }
                       slotProps={{ primary: { sx: { overflowWrap: "anywhere" } } }}
+                      sx={{ minWidth: 0 }}
                     />
+                    <Box sx={{ display: "flex", flexShrink: 0 }}>
+                      <RowActionIconButton aria-label={t("relationships.types.renameNamed", { name: type.name })} onClick={() => setEditing(type)}>
+                        <EditOutlinedIcon />
+                      </RowActionIconButton>
+                      <RowActionIconButton aria-label={t("relationships.types.deleteNamed", { name: type.name })} onClick={() => setDeleting(type)}>
+                        <DeleteOutlinedIcon />
+                      </RowActionIconButton>
+                    </Box>
                   </ListItem>
                 );
               })}

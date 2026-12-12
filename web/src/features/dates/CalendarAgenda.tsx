@@ -12,11 +12,11 @@ export function CalendarAgenda({ items, today }: { items: CalendarItem[]; today:
   const { t, i18n } = useTranslation();
   const days = [...new Set(items.map((item) => item.date))];
   return (
-    <Paper variant="outlined">
-      <List aria-label={t("dates.calendar.title")} disablePadding>
+    <Paper>
+      <List aria-label={t("dates.calendar.title")} sx={{ p: 0.5 }}>
         {days.map((day) => (
           <Fragment key={day}>
-            <ListSubheader sx={{ color: day === today ? "primary.main" : undefined, lineHeight: 2.5 }}>
+            <ListSubheader sx={{ color: day === today ? "brand.text" : undefined }}>
               {formatDay(day, i18n.language, { weekday: "long", day: "numeric", month: "long" })}
             </ListSubheader>
             {items
@@ -26,9 +26,8 @@ export function CalendarAgenda({ items, today }: { items: CalendarItem[]; today:
                   key={item.type === "date" ? item.importantDateId : item.reminderId}
                   component={Link}
                   to={calendarItemHref(item)}
-                  divider
                 >
-                  <ListItemIcon sx={{ minWidth: 36 }}>
+                  <ListItemIcon sx={{ minWidth: "36px" }}>
                     {item.type === "date" ? <CakeOutlinedIcon fontSize="small" /> : <NotificationsNoneIcon fontSize="small" />}
                   </ListItemIcon>
                   <ListItemText

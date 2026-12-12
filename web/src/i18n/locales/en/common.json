@@ -10,7 +10,15 @@
   "account": "Account",
   "nav": {
     "label": "Main navigation",
-    "open": "Open menu"
+    "more": "More",
+    "allPages": "All pages"
+  },
+  "close": "Close",
+  "discard": {
+    "title": "Discard changes?",
+    "message": "What you changed in this form will be lost.",
+    "keepEditing": "Keep editing",
+    "confirm": "Discard"
   },
   "errors": {
     "generic": "Something went wrong. Please try again.",

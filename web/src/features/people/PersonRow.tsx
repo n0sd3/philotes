@@ -18,7 +18,7 @@ export function PersonRow({ person }: { person: PersonSummary }) {
     person.lastContactAt && t("people.lastContact", { date: formatInstant(person.lastContactAt, i18n.language, timeZone) }),
   ].filter(Boolean);
   return (
-    <ListItem disablePadding divider>
+    <ListItem disablePadding>
       <ListItemButton component={Link} to={`/people/${person.id}`} sx={{ alignItems: "flex-start", gap: 0 }}>
         <ListItemAvatar>
           <Avatar aria-hidden>{personInitials(person.displayName)}</Avatar>

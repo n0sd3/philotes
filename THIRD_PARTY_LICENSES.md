@@ -9,6 +9,7 @@ This list covers the **direct** dependencies declared in the `package.json` file
 | Package | Version | License | Where |
 |---|---|---|---|
 | @fastify/cookie | 11.1.5 | MIT | server |
+| @fastify/multipart | 10.1.9 | MIT | server |
 | drizzle-orm | 0.45.4 | Apache-2.0 | server |
 | fastify | 5.12.9 | MIT | server |
 | pg | 8.23.1 | MIT | server |
@@ -57,6 +58,12 @@ These packages come in through `package-lock.json` under a license other than MI
 | lightningcss (and its per-platform `lightningcss-*` binaries) | MPL-2.0 | vite |
 | caniuse-lite | CC-BY-4.0 | browserslist (build tooling) |
 | lru-cache (copy nested under jsdom), minimatch, @isaacs/nonrecursive-glob-match | BlueOak-1.0.0 | jsdom (tests), eslint and typescript-eslint (lint) |
+
+## Fonts (shipped in the web app)
+
+| Font | File | License | Notice |
+|---|---|---|---|
+| Inter Variable (The Inter Project Authors, https://github.com/rsms/inter) | `web/public/fonts/inter/InterVariable.woff2` | OFL-1.1 | `web/public/fonts/inter/OFL.txt` |
 
 ## Container images
 

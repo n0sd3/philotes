@@ -1,0 +1,111 @@
+// Media bytes live on disk under DATA_DIR/media/<conversation id>/<random>/<sanitized name>; the database keeps
+// only the relative path. Files are served only through GET /api/v1/media/:id.
+import { createWriteStream } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
+import { join, posix, resolve, sep } from "node:path";
+import { randomBytes } from "node:crypto";
+import { Transform, type Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { Db } from "../db/client.js";
+import { mediaFiles } from "../db/schema.js";
+import { AppError } from "./errors.js";
+
+export type MediaConfig = { dataDir: string; maxBytes: number };
+
+export type MediaMeta = {
+  mime: string;
+  name?: string | null;
+  width?: number | null;
+  height?: number | null;
+  durationMs?: number | null;
+};
+
+const mediaRoot = (config: MediaConfig) => resolve(config.dataDir, "media");
+
+/** A name safe to use as one path segment: no separators, no "..", no control or invisible format characters. */
+export function sanitizeFileName(name: string | null | undefined): string {
+  const base = (name ?? "").split(/[/\\]/).pop() ?? "";
+  const clean = base
+    .replace(/[\p{Cc}\p{Cf}]/gu, "")
+    .replace(/\.{2,}/g, ".")
+    .replace(/^[.\s]+|[.\s]+$/g, "");
+  // Keeps the end of a long name, where the extension is.
+  return (clean.length > 120 ? clean.slice(-120) : clean) || "file";
+}
+
+/** Counts bytes while they pass and fails as soon as the cap is crossed, before the rest is read. */
+class ByteCap extends Transform {
+  size = 0;
+  constructor(private readonly max: number) {
+    super();
+  }
+  override _transform(chunk: Buffer, _encoding: BufferEncoding, done: (error?: Error | null, data?: Buffer) => void) {
+    this.size += chunk.length;
+    if (this.size > this.max) done(new AppError(413, "PAYLOAD_TOO_LARGE", "File too large", { max: this.max }));
+    else done(null, chunk);
+  }
+}
+
+/** Streams a file of a conversation to disk (the cap enforced while reading) and records it. */
+export async function storeMedia(
+  db: Db,
+  config: MediaConfig,
+  conversationId: string,
+  stream: Readable,
+  meta: MediaMeta,
+): Promise<{ mediaId: string; size: number }> {
+  const dir = posix.join(conversationId, randomBytes(8).toString("hex"));
+  const name = sanitizeFileName(meta.name);
+  const absoluteDir = join(mediaRoot(config), dir);
+  await mkdir(absoluteDir, { recursive: true });
+  const cap = new ByteCap(config.maxBytes);
+  try {
+    await pipeline(stream, cap, createWriteStream(join(absoluteDir, name), { flags: "wx" }));
+  } catch (error) {
+    await rm(absoluteDir, { recursive: true, force: true });
+    throw error;
+  }
+  const [row] = await db
+    .insert(mediaFiles)
+    .values({
+      conversationId,
+      path: posix.join(dir, name),
+      mime: meta.mime || "application/octet-stream",
+      size: cap.size,
+      name: meta.name ? name : null,
+      width: meta.width ?? null,
+      height: meta.height ?? null,
+      durationMs: meta.durationMs ?? null,
+    })
+    .returning({ id: mediaFiles.id });
+  return { mediaId: row!.id, size: cap.size };
+}
+
+/** Absolute path of a stored file; refuses anything that would leave the media directory. */
+export function mediaPath(config: MediaConfig, relative: string): string {
+  const root = mediaRoot(config);
+  const full = resolve(root, relative);
+  if (!full.startsWith(root + sep)) throw new AppError(404, "NOT_FOUND", "Media not found");
+  return full;
+}
+
+/** Removes the files of conversations that are gone (their rows were deleted by cascade). */
+export async function removeConversationMedia(config: MediaConfig, conversationIds: string[]): Promise<void> {
+  await Promise.all(conversationIds.map((id) => rm(mediaPath(config, id), { recursive: true, force: true })));
+}
+
+const INLINE_TYPES = /^(image\/(png|jpeg|gif|webp|avif|heic|heif)|audio\/[\w.+-]+|video\/[\w.+-]+|application\/pdf)$/;
+
+/** Types a browser may show inline; anything else (html, svg, scripts...) is served as a neutral download. */
+export function isInlineType(mime: string): boolean {
+  return INLINE_TYPES.test(mime.toLowerCase());
+}
+
+/** Kind of message for an uploaded file. */
+export function mediaKindOf(mime: string): "image" | "video" | "audio" | "document" {
+  const type = mime.toLowerCase();
+  if (/^image\/(png|jpeg|gif|webp|avif|heic|heif)$/.test(type)) return "image";
+  if (type.startsWith("video/")) return "video";
+  if (type.startsWith("audio/")) return "audio";
+  return "document";
+}

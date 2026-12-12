@@ -1,0 +1,315 @@
+// What channels write: identities, conversations and messages, through the ChannelHost (channels/host.ts) and
+// the send service. Every lookup of a message is scoped by conversation: channel ids repeat across them.
+import { and, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
+import { MESSAGE_ACK, type MessageKind } from "@philotes/shared";
+import type { InboundMessage, InboundParty, MessageRef } from "../../channels/types.js";
+import { conversations, identities, messageEdits, messages, people, personContactPoints } from "../../db/schema.js";
+import { isUniqueViolation } from "../../lib/errors.js";
+import { publish } from "../../lib/events.js";
+import { phoneDigits, phoneMatchVariants } from "../../lib/phone.js";
+import { normalizeForSearch } from "../../lib/text.js";
+import type { PeopleDb } from "../people/service.js";
+
+type Identity = typeof identities.$inferSelect;
+
+const HISTORY_UNREAD_WINDOW_MS = 2 * 60 * 1000;
+
+/** The only live person whose phone (by digits, Brazilian ninth digit tolerated) or e-mail matches; null when none or several. */
+async function personMatching(db: PeopleDb, phone: string | null, email: string | null): Promise<string | null> {
+  const matches: SQL[] = [];
+  if (phone) {
+    matches.push(
+      and(
+        eq(personContactPoints.kind, "phone"),
+        inArray(sql`regexp_replace(${personContactPoints.value}, '\\D', '', 'g')`, phoneMatchVariants(phone)),
+      )!,
+    );
+  }
+  if (email) matches.push(and(eq(personContactPoints.kind, "email"), sql`lower(trim(${personContactPoints.value})) = ${email}`)!);
+  if (matches.length === 0) return null;
+  const rows = await db
+    .selectDistinct({ id: people.id })
+    .from(people)
+    .innerJoin(personContactPoints, eq(personContactPoints.personId, people.id))
+    .where(and(isNull(people.deletedAt), or(...matches)))
+    .limit(2);
+  return rows.length === 1 ? rows[0]!.id : null;
+}
+
+const emailOf = (party: InboundParty) => party.email?.trim().toLowerCase() || null;
+
+/**
+ * Finds or creates the identity of `party` on a connection. Race-safe: the unique (connection, external id)
+ * decides, and the loser of a concurrent insert adopts the winner's row. A person is linked automatically only
+ * when the identity is created, or when it gets its first phone/e-mail while unlinked, so an unlink by the
+ * owner is never undone by the next message.
+ */
+export async function resolveIdentity(db: PeopleDb, connectionId: string, party: InboundParty): Promise<Identity> {
+  const phone = phoneDigits(party.phone);
+  const email = emailOf(party);
+  const where = and(eq(identities.connectionId, connectionId), eq(identities.externalId, party.externalId));
+  let [identity] = await db.select().from(identities).where(where);
+  if (!identity) {
+    const personId = party.isGroup ? null : await personMatching(db, phone, email);
+    [identity] = await db
+      .insert(identities)
+      .values({
+        connectionId,
+        externalId: party.externalId,
+        personId,
+        displayName: party.displayName || null,
+        phone,
+        isGroup: party.isGroup ?? false,
+        avatarMediaId: party.avatarMediaId ?? null,
+        metadata: email || party.metadata ? { ...party.metadata, ...(email && { email }) } : null,
+      })
+      .onConflictDoNothing({ target: [identities.connectionId, identities.externalId] })
+      .returning();
+    if (!identity) [identity] = await db.select().from(identities).where(where);
+    return identity!;
+  }
+  const patch: Partial<typeof identities.$inferInsert> = {};
+  if (party.displayName && party.displayName !== identity.displayName) patch.displayName = party.displayName;
+  if (phone && phone !== identity.phone) patch.phone = phone;
+  if (party.avatarMediaId && party.avatarMediaId !== identity.avatarMediaId) patch.avatarMediaId = party.avatarMediaId;
+  // An identity first seen without the flag (e.g. through storeMedia) learns it is a group later.
+  if (party.isGroup !== undefined && party.isGroup !== identity.isGroup) patch.isGroup = party.isGroup;
+  const isGroup = party.isGroup ?? identity.isGroup;
+  const storedEmail = typeof identity.metadata?.email === "string" ? identity.metadata.email : null;
+  if (party.metadata || (email && email !== storedEmail)) patch.metadata = { ...identity.metadata, ...party.metadata, ...(email && { email }) };
+  const firstKey = !identity.phone && !storedEmail && (phone || email);
+  if (!identity.personId && !isGroup && firstKey) {
+    const personId = await personMatching(db, phone, email);
+    if (personId) patch.personId = personId;
+  }
+  if (Object.keys(patch).length === 0) return identity;
+  const [updated] = await db.update(identities).set(patch).where(eq(identities.id, identity.id)).returning();
+  return updated ?? identity;
+}
+
+/** The conversation of an identity, created when missing; race-safe like resolveIdentity. */
+export async function resolveConversation(db: PeopleDb, identity: Pick<Identity, "id" | "connectionId">): Promise<string> {
+  const find = () => db.select({ id: conversations.id }).from(conversations).where(eq(conversations.identityId, identity.id));
+  const [found] = await find();
+  if (found) return found.id;
+  const [created] = await db
+    .insert(conversations)
+    .values({ identityId: identity.id, connectionId: identity.connectionId })
+    .onConflictDoNothing({ target: conversations.identityId })
+    .returning({ id: conversations.id });
+  return created?.id ?? (await find())[0]!.id;
+}
+
+/** Conversation of a chat (external id) on a connection, if it exists. */
+export async function conversationOfChat(db: PeopleDb, connectionId: string, chatId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ id: conversations.id })
+    .from(conversations)
+    .innerJoin(identities, eq(identities.id, conversations.identityId))
+    .where(and(eq(identities.connectionId, connectionId), eq(identities.externalId, chatId)));
+  return row?.id ?? null;
+}
+
+/** Moves `last_message_at` forward only (never for reactions: callers do not call it for them). */
+export async function touchLastMessageAt(db: PeopleDb, conversationId: string, at: Date): Promise<void> {
+  await db
+    .update(conversations)
+    .set({ lastMessageAt: at })
+    .where(and(eq(conversations.id, conversationId), sql`(${conversations.lastMessageAt} is null or ${conversations.lastMessageAt} < ${at})`));
+}
+
+/** Ack moves forward only; a failure (-1) applies only while the channel had not accepted the message (ack 0 or 1). */
+export async function moveAck(db: PeopleDb, conversationId: string, messageId: string, ack: number): Promise<boolean> {
+  const guard = ack === MESSAGE_ACK.failed ? sql`${messages.ack} in (0, 1)` : sql`${messages.ack} < ${ack}`;
+  const rows = await db
+    .update(messages)
+    .set({ ack })
+    .where(and(eq(messages.conversationId, conversationId), eq(messages.id, messageId), guard))
+    .returning({ id: messages.id });
+  return rows.length > 0;
+}
+
+/**
+ * Replaces the provisional id (`local:<clientId>`) of a sent message with the channel's id. When the channel's
+ * echo already stored that id, the two rows become one: the echo keeps its id and takes the client id.
+ */
+export async function adoptChannelId(db: PeopleDb, conversationId: string, localId: string, channelId: string, ack: number): Promise<string> {
+  if (localId === channelId) return channelId;
+  const local = and(eq(messages.conversationId, conversationId), eq(messages.id, localId));
+  try {
+    await db.update(messages).set({ id: channelId, ack: sql`greatest(${messages.ack}, ${ack})`, error: null }).where(local);
+  } catch (error) {
+    if (!isUniqueViolation(error, "messages_conversation_id_id_pk")) throw error;
+    await db.transaction(async (tx) => {
+      const [removed] = await tx.delete(messages).where(local).returning();
+      if (!removed) return;
+      await tx
+        .update(messages)
+        .set({
+          clientId: removed.clientId,
+          mediaId: sql`coalesce(${messages.mediaId}, ${removed.mediaId})`,
+          quotedId: sql`coalesce(${messages.quotedId}, ${removed.quotedId})`,
+          ack: sql`greatest(${messages.ack}, ${ack})`,
+          error: null,
+        })
+        .where(and(eq(messages.conversationId, conversationId), eq(messages.id, channelId)));
+    });
+  }
+  return channelId;
+}
+
+type Reaction = {
+  conversationId: string;
+  id: string;
+  targetId: string;
+  fromMe: boolean;
+  authorId: string | null;
+  emoji: string;
+  sentAt: Date;
+  raw?: unknown;
+};
+
+/** One reaction per author and target: reacting again replaces it, an empty emoji removes it. */
+export async function applyReaction(db: PeopleDb, r: Reaction): Promise<void> {
+  const same = and(
+    eq(messages.conversationId, r.conversationId),
+    eq(messages.kind, "reaction"),
+    eq(messages.quotedId, r.targetId),
+    eq(messages.fromMe, r.fromMe),
+    r.authorId ? eq(messages.authorIdentityId, r.authorId) : isNull(messages.authorIdentityId),
+  );
+  if (!r.emoji) {
+    await db.delete(messages).where(same);
+    return;
+  }
+  const replace = () => db.update(messages).set({ body: r.emoji, sentAt: r.sentAt, raw: r.raw ?? null }).where(same).returning({ id: messages.id });
+  if ((await replace()).length > 0) return;
+  try {
+    await db
+      .insert(messages)
+      .values({
+        conversationId: r.conversationId,
+        id: r.id,
+        fromMe: r.fromMe,
+        authorIdentityId: r.authorId,
+        kind: "reaction",
+        body: r.emoji,
+        quotedId: r.targetId,
+        ack: r.fromMe ? MESSAGE_ACK.sent : MESSAGE_ACK.delivered,
+        sentAt: r.sentAt,
+        raw: r.raw ?? null,
+      })
+      .onConflictDoNothing({ target: [messages.conversationId, messages.id] });
+  } catch (error) {
+    if (!isUniqueViolation(error, "messages_reaction_author_key")) throw error;
+    await replace();
+  }
+}
+
+/** Stores an edit: the previous text goes to message_edits. Identical text, a deleted or a missing message: nothing happens. */
+export async function recordEdit(db: PeopleDb, conversationId: string, messageId: string, body: string, editedAt = new Date()): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const key = and(eq(messages.conversationId, conversationId), eq(messages.id, messageId));
+    const [message] = await tx.select({ body: messages.body, isDeleted: messages.isDeleted }).from(messages).where(key).for("update");
+    if (!message || message.isDeleted || message.body === body) return false;
+    await tx.insert(messageEdits).values({ conversationId, messageId, body: message.body, editedAt });
+    await tx.update(messages).set({ body, isEdited: true, searchText: normalizeForSearch(body) }).where(key);
+    return true;
+  });
+}
+
+/** Marks a message deleted and drops its text and file reference. */
+export async function markDeleted(db: PeopleDb, conversationId: string, messageId: string): Promise<boolean> {
+  const rows = await db
+    .update(messages)
+    .set({ isDeleted: true, body: null, mediaId: null, searchText: "" })
+    .where(and(eq(messages.conversationId, conversationId), eq(messages.id, messageId), eq(messages.isDeleted, false)))
+    .returning({ id: messages.id });
+  return rows.length > 0;
+}
+
+/** ChannelHost.receiveMessage: see channels/types.ts. */
+export async function receiveMessage(db: PeopleDb, connectionId: string, inbound: InboundMessage): Promise<{ conversationId: string; stored: boolean }> {
+  const identity = await resolveIdentity(db, connectionId, inbound.chat);
+  const conversationId = await resolveConversation(db, identity);
+  const authorId = inbound.author ? (await resolveIdentity(db, connectionId, inbound.author)).id : null;
+  const kind: MessageKind = inbound.kind ?? "text";
+
+  if (kind === "reaction") {
+    if (!inbound.quotedId) return { conversationId, stored: false };
+    await applyReaction(db, {
+      conversationId,
+      id: inbound.id,
+      targetId: inbound.quotedId,
+      fromMe: inbound.fromMe,
+      authorId,
+      emoji: inbound.body ?? "",
+      sentAt: inbound.sentAt,
+      raw: inbound.raw,
+    });
+    publish({ type: "message", conversationId, id: inbound.quotedId });
+    return { conversationId, stored: true };
+  }
+
+  // The echo of our own send: the provisional row takes the channel's id instead of a second row being stored.
+  if (inbound.fromMe && inbound.clientId) {
+    const [sent] = await db
+      .select({ id: messages.id })
+      .from(messages)
+      .where(and(eq(messages.conversationId, conversationId), eq(messages.clientId, inbound.clientId)));
+    if (sent) {
+      await adoptChannelId(db, conversationId, sent.id, inbound.id, inbound.ack ?? MESSAGE_ACK.server);
+      publish({ type: "message", conversationId, id: inbound.id });
+      return { conversationId, stored: false };
+    }
+  }
+
+  let ack = inbound.ack ?? (inbound.fromMe ? MESSAGE_ACK.server : MESSAGE_ACK.delivered);
+  // Inbound messages count as unread while their ack is below "read"; old history is already read.
+  if (!inbound.fromMe && inbound.history && Date.now() - inbound.sentAt.getTime() > HISTORY_UNREAD_WINDOW_MS) {
+    ack = Math.max(ack, MESSAGE_ACK.read);
+  }
+  const inserted = await db
+    .insert(messages)
+    .values({
+      conversationId,
+      id: inbound.id,
+      fromMe: inbound.fromMe,
+      authorIdentityId: authorId,
+      kind,
+      body: inbound.body ?? null,
+      ack,
+      quotedId: inbound.quotedId ?? null,
+      mediaId: inbound.mediaId ?? null,
+      isForwarded: inbound.isForwarded ?? false,
+      sentAt: inbound.sentAt,
+      raw: inbound.raw ?? null,
+      searchText: normalizeForSearch(inbound.body),
+    })
+    .onConflictDoNothing({ target: [messages.conversationId, messages.id] })
+    .returning({ id: messages.id });
+  if (inserted.length === 0) {
+    if (inbound.ack !== undefined && (await moveAck(db, conversationId, inbound.id, inbound.ack))) {
+      publish({ type: "message", conversationId, id: inbound.id });
+    }
+    return { conversationId, stored: false };
+  }
+  await touchLastMessageAt(db, conversationId, inbound.sentAt);
+  publish({ type: "message", conversationId, id: inbound.id });
+  return { conversationId, stored: true };
+}
+
+/** Runs `change` on the message a driver refers to and publishes when something changed. */
+async function onRef(db: PeopleDb, connectionId: string, ref: MessageRef, change: (conversationId: string) => Promise<boolean>): Promise<void> {
+  const conversationId = await conversationOfChat(db, connectionId, ref.chatId);
+  if (conversationId && (await change(conversationId))) publish({ type: "message", conversationId, id: ref.id });
+}
+
+export const updateAck = (db: PeopleDb, connectionId: string, ref: MessageRef, ack: number) =>
+  onRef(db, connectionId, ref, (conversationId) => moveAck(db, conversationId, ref.id, ack));
+
+export const applyEdit = (db: PeopleDb, connectionId: string, ref: MessageRef, body: string, editedAt?: Date) =>
+  onRef(db, connectionId, ref, (conversationId) => recordEdit(db, conversationId, ref.id, body, editedAt));
+
+export const applyDelete = (db: PeopleDb, connectionId: string, ref: MessageRef) =>
+  onRef(db, connectionId, ref, (conversationId) => markDeleted(db, conversationId, ref.id));

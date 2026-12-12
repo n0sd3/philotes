@@ -1,8 +1,9 @@
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import type { JournalEntry } from "@philotes/shared";
-import { Box, Chip, IconButton, Typography } from "@mui/material";
+import { Box, Chip, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
+import { RowActionIconButton } from "../../components/RowActionIconButton";
 import { formatDay } from "../dates/format";
 
 type Props = { entry: JournalEntry; onEdit: (entry: JournalEntry) => void; onDelete: (entry: JournalEntry) => void };
@@ -12,7 +13,7 @@ export function JournalEntryCard({ entry, onEdit, onDelete }: Props) {
   const { t, i18n } = useTranslation();
   const name = entry.title ?? formatDay(entry.happenedOn, i18n.language, { dateStyle: "medium" });
   return (
-    <Box component="li" sx={{ display: "flex", gap: 1, p: 2, borderBottom: 1, borderColor: "divider", listStyle: "none" }}>
+    <Box component="li" sx={{ display: "flex", gap: 1, p: 2, listStyle: "none" }}>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
           <Typography variant="body2" color="text.secondary">
@@ -49,12 +50,12 @@ export function JournalEntryCard({ entry, onEdit, onDelete }: Props) {
         )}
       </Box>
       <Box sx={{ display: "flex", alignSelf: "flex-start" }}>
-        <IconButton aria-label={t("journal.editNamed", { name })} onClick={() => onEdit(entry)}>
+        <RowActionIconButton aria-label={t("journal.editNamed", { name })} onClick={() => onEdit(entry)}>
           <EditOutlinedIcon />
-        </IconButton>
-        <IconButton aria-label={t("journal.deleteNamed", { name })} onClick={() => onDelete(entry)}>
+        </RowActionIconButton>
+        <RowActionIconButton aria-label={t("journal.deleteNamed", { name })} onClick={() => onDelete(entry)}>
           <DeleteOutlinedIcon />
-        </IconButton>
+        </RowActionIconButton>
       </Box>
     </Box>
   );

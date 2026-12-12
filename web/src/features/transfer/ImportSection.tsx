@@ -76,7 +76,7 @@ export function ImportSection() {
   };
 
   return (
-    <Paper variant="outlined" component="section" sx={{ p: 2 }}>
+    <Paper component="section" sx={{ p: 2 }}>
       <Typography variant="h6" component="h2" sx={{ mb: 1 }}>
         {t("transfer.import.title")}
       </Typography>

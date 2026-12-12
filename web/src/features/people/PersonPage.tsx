@@ -14,6 +14,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
+import { MainContainer } from "../../components/MainContainer";
 import { PageHeader } from "../../components/PageHeader";
 import { formatInstant } from "../dates/format";
 import DatesSection from "../dates/PersonSection";
@@ -28,20 +29,30 @@ export default function PersonPage() {
   const { id = "" } = useParams();
   const person = usePerson(id);
 
-  if (person.isPending) return <LoadingState />;
+  if (person.isPending) {
+    return (
+      <MainContainer>
+        <LoadingState />
+      </MainContainer>
+    );
+  }
   if (person.isError) {
-    return person.error instanceof ApiError && person.error.status === 404 ? (
-      <EmptyState
-        title={t("people.notFound.title")}
-        description={t("people.notFound.description")}
-        action={
-          <Button component={Link} to="/people">
-            {t("people.notFound.back")}
-          </Button>
-        }
-      />
-    ) : (
-      <ErrorState error={person.error} onRetry={() => void person.refetch()} />
+    return (
+      <MainContainer>
+        {person.error instanceof ApiError && person.error.status === 404 ? (
+          <EmptyState
+            title={t("people.notFound.title")}
+            description={t("people.notFound.description")}
+            action={
+              <Button variant="outlined" component={Link} to="/people">
+                {t("people.notFound.back")}
+              </Button>
+            }
+          />
+        ) : (
+          <ErrorState error={person.error} onRetry={() => void person.refetch()} />
+        )}
+      </MainContainer>
     );
   }
   return <PersonView person={person.data} />;
@@ -82,8 +93,9 @@ function PersonView({ person }: { person: Person }) {
   );
 
   return (
-    <>
+    <MainContainer>
       <PageHeader
+        keepVisible
         title={person.displayName}
         subtitle={[person.nickname, person.pronouns].filter(Boolean).join(" · ") || undefined}
         actions={actions}
@@ -92,7 +104,7 @@ function PersonView({ person }: { person: Person }) {
         {(update.isError || contacted.isError) && (
           <Alert severity="error">{apiErrorMessage(t, update.error ?? contacted.error, "people")}</Alert>
         )}
-        <Paper variant="outlined" sx={{ p: 2, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
+        <Paper sx={{ p: 2, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1 }}>
           <Box sx={{ flex: "1 1 220px", minWidth: 0 }}>
             <Typography variant="body2">
               {person.keepInTouchDays
@@ -105,7 +117,7 @@ function PersonView({ person }: { person: Person }) {
                 : t("people.neverContacted")}
             </Typography>
           </Box>
-          <Button onClick={() => contacted.mutate(person.id)} loading={contacted.isPending}>
+          <Button variant="outlined" onClick={() => contacted.mutate(person.id)} loading={contacted.isPending}>
             {t("people.person.markContacted")}
           </Button>
         </Paper>
@@ -127,6 +139,6 @@ function PersonView({ person }: { person: Person }) {
         onConfirm={() => remove.mutate(person.id, { onSuccess: () => navigate("/people") })}
         onClose={closeTrash}
       />
-    </>
+    </MainContainer>
   );
 }

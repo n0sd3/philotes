@@ -32,7 +32,7 @@ export default function PersonSection({ personId }: { personId: string }) {
   };
 
   return (
-    <Paper variant="outlined" component="section" aria-labelledby="journal-section-title" sx={{ p: 2 }}>
+    <Paper component="section" aria-labelledby="journal-section-title" sx={{ p: 2 }}>
       <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mb: 1 }}>
         <Typography variant="h6" component="h2" id="journal-section-title" sx={{ flex: "1 1 auto" }}>
           {t("journal.personSection.title")}

@@ -1,7 +1,7 @@
 import DeleteForeverOutlinedIcon from "@mui/icons-material/DeleteForeverOutlined";
 import RestoreFromTrashOutlinedIcon from "@mui/icons-material/RestoreFromTrashOutlined";
 import type { TrashItem, TrashKind } from "@philotes/shared";
-import { Alert, Box, Button, IconButton, List, ListItem, ListItemText, Paper, Typography } from "@mui/material";
+import { Alert, Box, Button, List, ListItem, ListItemText, Paper, Typography } from "@mui/material";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiErrorMessage } from "../../components/apiErrorMessage";
@@ -9,7 +9,9 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
+import { MainContainer } from "../../components/MainContainer";
 import { PageHeader } from "../../components/PageHeader";
+import { RowActionIconButton } from "../../components/RowActionIconButton";
 import { useAccountTimeZone } from "../../app/auth";
 import { formatDay, formatInstant } from "../dates/format";
 import { useEmptyTrash, usePurgeTrashItem, useRestoreTrashItem, useTrash } from "./api";
@@ -48,7 +50,7 @@ export default function TrashPage() {
   const name = (item: TrashItem) => item.title ?? t("trash.untitledEntry");
 
   return (
-    <>
+    <MainContainer>
       <PageHeader title={t("trash.title")} subtitle={t("trash.subtitle")} actions={emptyButton} />
       {restore.isError && (
         <Alert severity="error" onClose={() => restore.reset()} sx={{ mb: 2 }}>
@@ -74,33 +76,10 @@ export default function TrashPage() {
                   {t("trash.groups.none")}
                 </Typography>
               ) : (
-                <Paper variant="outlined">
-                  <List aria-label={t(`trash.groups.${kind}`)} disablePadding>
+                <Paper>
+                  <List aria-label={t(`trash.groups.${kind}`)} sx={{ p: 0.5 }}>
                     {group.map((item) => (
-                      <ListItem
-                        key={item.id}
-                        divider
-                        secondaryAction={
-                          <Box sx={{ display: "flex" }}>
-                            <IconButton
-                              aria-label={t("trash.restoreNamed", { name: name(item) })}
-                              disabled={item.merged || restore.isPending}
-                              onClick={() => restore.mutate(item)}
-                            >
-                              <RestoreFromTrashOutlinedIcon />
-                            </IconButton>
-                            <IconButton
-                              edge="end"
-                              color="error"
-                              aria-label={t("trash.deleteNamed", { name: name(item) })}
-                              onClick={() => setDeleting(item)}
-                            >
-                              <DeleteForeverOutlinedIcon />
-                            </IconButton>
-                          </Box>
-                        }
-                        sx={{ pr: 13 }}
-                      >
+                      <ListItem key={item.id} sx={{ gap: 1, pr: 1 }}>
                         <ListItemText
                           primary={name(item)}
                           secondary={
@@ -121,7 +100,24 @@ export default function TrashPage() {
                             </>
                           }
                           slotProps={{ primary: { sx: { overflowWrap: "anywhere" } }, secondary: { sx: { overflowWrap: "anywhere" } } }}
+                          sx={{ minWidth: 0 }}
                         />
+                        <Box sx={{ display: "flex", flexShrink: 0 }}>
+                          <RowActionIconButton
+                            aria-label={t("trash.restoreNamed", { name: name(item) })}
+                            disabled={item.merged || restore.isPending}
+                            onClick={() => restore.mutate(item)}
+                          >
+                            <RestoreFromTrashOutlinedIcon />
+                          </RowActionIconButton>
+                          <RowActionIconButton
+                            color="error"
+                            aria-label={t("trash.deleteNamed", { name: name(item) })}
+                            onClick={() => setDeleting(item)}
+                          >
+                            <DeleteForeverOutlinedIcon />
+                          </RowActionIconButton>
+                        </Box>
                       </ListItem>
                     ))}
                   </List>
@@ -143,6 +139,6 @@ export default function TrashPage() {
         onConfirm={confirmDelete}
         onClose={closeDialog}
       />
-    </>
+    </MainContainer>
   );
 }

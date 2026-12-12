@@ -81,7 +81,7 @@ export function GroupFormDialog({ group, onClose }: { group: Group | null; onClo
           </ToggleButton>
           {COLORS.map(({ name, value }) => (
             <ToggleButton key={value} value={value} aria-label={t(`groups.form.colorNames.${name}`)}>
-              <Box sx={{ width: 20, height: 20, borderRadius: "50%", bgcolor: value }} />
+              <Box sx={{ width: "20px", height: "20px", borderRadius: "50%", bgcolor: value }} />
             </ToggleButton>
           ))}
         </ToggleButtonGroup>

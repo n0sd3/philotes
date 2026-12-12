@@ -51,13 +51,15 @@ Onde um campo de licença for exigido (por exemplo, em `package.json`), o valor 
 
 Você precisa de um computador ou servidor com Docker e Docker Compose. O Philotes roda em dois contêineres: o aplicativo e o banco de dados PostgreSQL.
 
-1. **Configure.** Copie o arquivo de exemplo e defina a senha do banco de dados:
+1. **Configure.** Copie o arquivo de exemplo e defina a senha do banco de dados e a chave dos segredos:
 
    ```bash
    cp .env.example .env
    ```
 
    Abra o `.env` e preencha `DB_PASSWORD` com uma senha longa e aleatória (por exemplo, a saída de `openssl rand -base64 32`). Não existe senha padrão: sem ela, o Compose se recusa a subir.
+
+   Preencha também `SECRET_KEY` com outra sequência aleatória de pelo menos 32 caracteres (gere-a do mesmo jeito). Ela protege as credenciais das conexões de mensagens guardadas no banco. Guarde-a junto das cópias de segurança e não a troque: sem ela, será preciso parear todas as conexões de novo. `MEDIA_MAX_BYTES` limita o tamanho de cada arquivo das conversas (padrão: 64 MiB).
 
 2. **Suba os contêineres:**
 
@@ -69,4 +71,4 @@ Você precisa de um computador ou servidor com Docker e Docker Compose. O Philot
 
 3. **Crie sua conta.** Abra `http://127.0.0.1:3000` no navegador da mesma máquina. Na primeira visita, o Philotes pede seu nome, e-mail e uma senha de pelo menos 10 caracteres, e essa passa a ser a única conta da instância. Não existe usuário nem senha padrão.
 
-Por padrão, o aplicativo só aceita conexões da própria máquina. Para acessá-lo de outros aparelhos, coloque na frente um proxy reverso com HTTPS e ajuste `BIND_ADDRESS` e `TRUST_PROXY` no `.env`. Se você colocar o Philotes atrás de um proxy reverso com HTTPS, defina `TRUST_PROXY=true`: sem isso, o cookie de sessão perde a marca `Secure` e o limite de tentativas de login passa a tratar todos os acessos como vindos do endereço do proxy. Os dados ficam no volume `db-data` do Docker; faça cópias de segurança dele.
+Por padrão, o aplicativo só aceita conexões da própria máquina. Para acessá-lo de outros aparelhos, coloque na frente um proxy reverso com HTTPS e ajuste `BIND_ADDRESS` e `TRUST_PROXY` no `.env`. Se você colocar o Philotes atrás de um proxy reverso com HTTPS, defina `TRUST_PROXY=true`: sem isso, o cookie de sessão perde a marca `Secure` e o limite de tentativas de login passa a tratar todos os acessos como vindos do endereço do proxy. Os dados ficam nos volumes `db-data` (banco) e `app-data` (arquivos das conversas) do Docker; faça cópias de segurança dos dois.

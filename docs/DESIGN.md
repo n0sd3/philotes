@@ -1,0 +1,160 @@
+# Philotes design system
+
+How every screen of Philotes looks and behaves. The values live in `web/src/theme/tokens.json`; the MUI theme
+that applies them is `web/src/theme/createTheme.ts`. A new screen is built from the pieces described here, never
+from a blank `sx`.
+
+## Principles
+
+- Calm and dense enough for daily use by one person: neutral surfaces, one brand colour, text that is never cut.
+- Areas separate by fill and spacing, never by dividing lines.
+- The same screen works on a phone (393x852) and a desktop window (1200x720). The 720 px height counts too:
+  dialogs, headers and bars must leave room for content.
+- Light and dark modes are equal citizens; the owner picks light, dark or system in Settings.
+
+## Tokens
+
+All values come from `tokens.json`. In code, use theme values (`palette.*`, `theme.spacing(n)`, `typography`
+variants) or the tokens file; a value outside the scale needs a comment saying why.
+
+### Colour
+
+| Role | Light | Dark | Use |
+|---|---|---|---|
+| `bg.canvas` | `#f3f1ec` with a dotted pattern | `#111111` | page background (`background.default`) |
+| `bg.surface` | `#ffffff` | `#1c1b19` | cards, lists (`background.paper`) |
+| `bg.raised` | `#ffffff` | `#252421` | dialogs, menus, popovers |
+| `bg.subtle` / `hover` / `selected` | greys one step apart | | control fills, hover, selected rows |
+| `fg.default` / `muted` | near black / grey | near white / grey | primary and secondary text |
+| `status.*` | success, warning, danger, info | | alerts and status text only |
+
+**Brand.** One fixed colour, `#2c5fa8`. `theme/brand.ts` derives from it, per mode, the fill (`primary.main`),
+its hover and pressed tones, `brand.text` (the brand as text), `brand.focus` (focus ring) and `brand.tint`
+(selected fill). The derivation keeps the hue and moves lightness until:
+
+- text on the brand fill reaches 4.5:1;
+- `brand.text` reaches 4.5:1 on canvas, surface and subtle, and on the tint;
+- the focus ring reaches 3:1 on every surface.
+
+Use `brand.text` (not `primary.main`) when the brand colours text or a link. Dark mode desaturates the brand by
+20 % first. `theme/theme.test.ts` checks these contrasts in both modes.
+
+**Controls on surfaces.** Buttons, icon buttons, fields and rows take their fill from three CSS variables
+(`--ph-control-fill`, `--ph-control-hover`, `--ph-row-fill`) that each surface sets: the page, paper, and raised
+surfaces. A control is always one step above the surface that holds it, so it never needs a border.
+
+**Selected.** A selected item is bold with a 1 px inset outline in the brand text colour (and, in lists, the
+tint fill). Colour alone never marks a state.
+
+### Type
+
+Inter Variable, self-hosted (`web/public/fonts/inter/`, SIL OFL 1.1), with the system UI stack as fallback.
+
+| Variant | Size / line | Weight | Role |
+|---|---|---|---|
+| `h1` | 28 / 36 | 600 | rarely used; the page h1 is usually hidden (see Title) |
+| `h2` | 22 / 30 | 600 | visible page title (person name, greeting), sign-in title |
+| `h3` | 18 / 26 | 600 | dialog title |
+| `h4` | 16 / 24 | 600 | small dialog title, card heading |
+| `h5`, `h6`, `subtitle1` | 14 / 20 | 600 | section heading inside a page or card |
+| `subtitle2` | 13 / 18 | 600 | group label above a list (month, category) |
+| `body1` | 16 / 24 | 400 | main text, list primary text |
+| `body2` | 13 / 18 | 400 | secondary text, descriptions |
+| `button` | 14 / 20 | 500 | buttons, no uppercase |
+| `caption` | 12 / 16 | 400 | metadata, calendar cells |
+| `overline` | 11 / 16 | 600 | list subheaders |
+
+A literal `fontSize` in a component is a sign of the wrong variant. Secondary text uses
+`color="text.secondary"`; the theme makes this prop work on every variant.
+
+### Space, radius, size
+
+- Spacing unit 8 px: `theme.spacing(n)`; `p: 2` is 16 px. The scale is 4, 8, 12, 16, 20, 24, 32, 40, 48, 64.
+- Radii: `sm` 6 (small marks), `md` 8 (controls, rows), `lg` 12 (cards), `xl` 16 (dialogs), `pill`.
+- Controls: fields and medium buttons 40 px high (2.5rem, so they follow the browser's text size); 44 px below
+  600 px, where every touch target is at least 44x44. Row actions (`RowActionIconButton`) are 44x44 everywhere.
+- Motion: 120 / 180 / 280 ms. With reduced motion, transitions are off.
+
+### Units in `sx`
+
+In `sx`, a bare number is not always pixels: padding, margin and gap multiply the spacing unit, `borderRadius`
+multiplies the theme radius, and a width or height of 1 or less becomes a percentage. Write `"12px"` or
+`px(12)` (`theme/px.ts`) where pixels are meant. `src/sxNumericUnits.test.ts` enforces this.
+
+## Page anatomy
+
+```
+MainContainer            the scroll owner of the page
+  MainHeader             title block on the left, controls on the right, wrapping
+    Title                the page h1 (hidden unless keepVisible)
+    MainHeaderButtons    search, filters, outlined buttons, primary contained button last
+  content                lists in Paper, cards, EmptyState / ErrorState / LoadingState
+```
+
+- `PageHeader` composes the three for the common case (title, optional subtitle, actions).
+- The page title is visually hidden: the navigation already says where the owner is. Pages whose title is their
+  subject show it (`keepVisible`): a person's page, the home greeting.
+- Header controls keep this order: search, filters, outlined buttons, the primary contained button last. With
+  `searchFirst` the search grows and, below 600 px, takes a line of its own.
+- Fields are full width in forms and dialogs. Long names wrap (`overflowWrap: "anywhere"`); an ellipsis may not
+  cut a label that matters.
+- A list is a `Paper` holding a `List`; rows separate by spacing and hover fill. Row actions are
+  `RowActionIconButton`s in a flex row after the text, never absolutely positioned over it.
+- `MainContainer` scrolls; nothing hides overflow to look tidy. Only a table or chart may scroll sideways.
+- No dividing lines: no `divider` props, no borders in the divider colour, no grey hairlines. The single
+  exception is the month grid of the calendar, whose lines are its structure. `src/noDividerBorders.test.ts`
+  holds the list.
+- Selectors on MUI classes must name classes that the installed MUI generates (`src/muiClassSelectors.test.ts`).
+
+## Dialogs
+
+Every dialog is `BaseModal`; `FormDialog` (a form) and `ConfirmDialog` (a question) are built on it.
+
+- Header: an optional icon tile in the brand fill, the title (`h3`, it names the dialog), a close button.
+- Body: scrolls; fields stacked with 16 px gaps.
+- Action bar: Cancel (outlined) on the left, the confirming action (contained, red when destructive) on the
+  right. Enter submits a form dialog.
+- `loading`: nothing closes, the confirming button shows progress.
+- `dirty`: closing (Cancel, close button, Escape, backdrop) asks "Discard changes?" first.
+- Form dialogs are full screen below 600 px, with the action bar fixed at the bottom above the keyboard and the
+  safe area; that bar's top edge is the one line the system allows. Confirmations stay small and centred.
+
+## Navigation
+
+`web/src/app/navigation.tsx` holds `NAV_ITEMS`, the single list of pages: each item has `to`, `labelKey`, `icon`
+and `shows` (the surfaces where it is a direct link). A feature adds its page there.
+
+- **Top bar**, always dark in both modes: product name, global search, notifications, account menu.
+- **900 px and wider:** the top bar also holds the links marked `topbar` (Home, People, Calendar, Reminders,
+  Journal, Groups) and a "More" menu with the rest.
+- **Below 900 px:** the links leave the top bar. A floating pill at the bottom shows the four items marked
+  `pill` (Home, People, Calendar, Journal) and "More", which opens a full-screen list of every page. The pill
+  hides inside an open conversation, where it would cover the composer.
+- `useNavSurface()` decides the surface; both switch at the same breakpoint.
+- The app root follows the visual viewport (`--ph-vh`, `--ph-vv-top`, set from `window.visualViewport`), so the
+  shell and dialogs shrink above the phone keyboard. Safe-area insets are respected at the top bar, the pill and
+  full-screen dialogs.
+
+## Responsive targets
+
+- Phone 393x852 and desktop 1200x720 are the targets; check 768 for two-column layouts and 1440 as wide.
+- Breakpoints: `sm` 600 (phone layout, touch targets, full-screen dialogs), `md` 900 (navigation surface),
+  `lg` 1200.
+- Fixed widths in `sx` come with `maxWidth: "100%"`; a flex child with long text has `minWidth: 0`.
+
+## States
+
+- **Loading:** `LoadingState` (skeleton rows, announced as "Loading") or `TableRowSkeleton` in tables; an
+  action in progress is `loading` on its button or dialog.
+- **Empty:** `EmptyState` inside the list or page: a short title, an optional description and action.
+- **Failure:** `ErrorState`, with a retry when the data can be fetched again.
+
+## Accessibility
+
+- Every page has one h1 (the Title), sections use h2.
+- Focus is always visible: a 2 px ring in `brand.focus`.
+- Text contrast 4.5:1, focus ring and control edges 3:1, in both modes; Switch thumbs keep 3:1 against the track.
+- Icon-only buttons carry an `aria-label` that names the object ("Edit Ana Example").
+- Touch targets are 44x44 below 600 px.
+- `prefers-reduced-motion` turns transitions off; forced-colors mode keeps borders and focus visible.
+- User-visible text comes from i18next, in pt-BR and en.

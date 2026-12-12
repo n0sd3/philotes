@@ -66,6 +66,7 @@ timeout --kill-after=30s "$RUN_TIMEOUT" docker run --rm --init --name "$name" --
   -e HOME=/app/.cache/home -e npm_config_cache=/app/.cache/npm -e CI=1 \
   -e NODE_OPTIONS="--max-old-space-size=3072" \
   -e TEST_DATABASE_URL="postgres://philotes:philotes-dev-only@${DB}:5432/philotes_test" \
+  -e SECRET_KEY="philotes-dev-only-secret-key-not-for-real-data" -e DATA_DIR=/tmp \
   -v "$ROOT":/app -w /app "$IMG" sh -c "$inner"
 rc=$?
 set -e

@@ -18,12 +18,7 @@ export function SessionsList() {
   return (
     <List disablePadding>
       {sessions.data.items.map((session) => (
-        <ListItem
-          key={session.id}
-          divider
-          disableGutters
-          sx={{ flexWrap: "wrap", gap: 1 }}
-        >
+        <ListItem key={session.id} disableGutters sx={{ flexWrap: "wrap", gap: 1 }}>
           <ListItemText
             primary={session.userAgent ?? t("settings.sessions.unknownDevice")}
             secondary={t("settings.sessions.lastSeen", { date: format(session.lastSeenAt) })}
@@ -35,6 +30,7 @@ export function SessionsList() {
           ) : (
             <Button
               size="small"
+              variant="outlined"
               color="error"
               loading={revoke.isPending && revoke.variables === session.id}
               onClick={() => revoke.mutate(session.id)}

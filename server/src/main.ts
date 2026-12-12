@@ -1,4 +1,5 @@
 import { buildApp } from "./app.js";
+import { loadConnectors } from "./channels/registry.js";
 import { loadConfig } from "./config.js";
 import { createDb, runMigrations } from "./db/client.js";
 import { seed } from "./db/seed.js";
@@ -9,9 +10,21 @@ const { pool, db } = createDb(config.databaseUrl);
 await runMigrations(db);
 await seed(db);
 
-const app = await buildApp({ db, webDist: config.webDist, trustProxy: config.trustProxy, logLevel: config.logLevel });
+const app = await buildApp({
+  db,
+  webDist: config.webDist,
+  trustProxy: config.trustProxy,
+  logLevel: config.logLevel,
+  secretKey: config.secretKey,
+  dataDir: config.dataDir,
+  mediaMaxBytes: config.mediaMaxBytes,
+  enableDemoChannel: config.enableDemoChannel,
+});
 const stopScheduler = startScheduler({ pool, db, log: app.log });
 await app.listen({ host: config.host, port: config.port });
+await loadConnectors(app.log);
+// In the background: a slow or failing connection must not delay the web app.
+void app.channels.startAll().catch((error: Error) => app.log.error({ err: { message: error.message } }, "starting connections failed"));
 if (!["127.0.0.1", "::1", "localhost"].includes(config.host) && !config.trustProxy) {
   app.log.warn(
     "Listening on a non-loopback address with TRUST_PROXY off. Behind a reverse proxy with HTTPS, set TRUST_PROXY=true: otherwise the session cookie loses the Secure flag and the login rate limit sees only the proxy's address. Ignore this if clients connect directly.",

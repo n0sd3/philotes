@@ -2,6 +2,8 @@ import type { CalendarItem } from "@philotes/shared";
 import { Box, Link as MuiLink, Paper, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
+import { px } from "../../theme/px";
+import tokens from "../../theme/tokens.json";
 import { calendarItemHref, calendarItemText, calendarWeeks, formatDay, weekdayNames } from "./format";
 
 const columns = { display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" } as const;
@@ -10,7 +12,7 @@ const columns = { display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr
 export function CalendarGrid({ month, items, today }: { month: string; items: CalendarItem[]; today: string }) {
   const { t, i18n } = useTranslation();
   return (
-    <Paper variant="outlined" sx={{ overflow: "hidden" }}>
+    <Paper sx={{ overflow: "hidden" }}>
       <Box sx={columns} aria-hidden>
         {weekdayNames(i18n.language).map((name) => (
           <Typography key={name} variant="caption" color="text.secondary" sx={{ p: 1, textAlign: "center" }}>
@@ -19,7 +21,7 @@ export function CalendarGrid({ month, items, today }: { month: string; items: Ca
         ))}
       </Box>
       {calendarWeeks(month).map((week, w) => (
-        <Box key={w} sx={{ ...columns, borderTop: 1, borderColor: "divider" }}>
+        <Box key={w} sx={{ ...columns, borderTop: (theme) => `1px solid ${theme.palette.divider}` }}>
           {week.map((day, d) => (
             <Box
               key={day ?? `empty-${d}`}
@@ -27,10 +29,9 @@ export function CalendarGrid({ month, items, today }: { month: string; items: Ca
               aria-label={day ? formatDay(day, i18n.language) : undefined}
               sx={{
                 minWidth: 0,
-                minHeight: 96,
+                minHeight: "96px",
                 p: 0.5,
-                borderLeft: d === 0 ? 0 : 1,
-                borderColor: "divider",
+                borderLeft: (theme) => (d === 0 ? "none" : `1px solid ${theme.palette.divider}`),
                 bgcolor: day ? undefined : "action.hover",
               }}
             >
@@ -40,9 +41,9 @@ export function CalendarGrid({ month, items, today }: { month: string; items: Ca
                     variant="caption"
                     sx={{
                       display: "inline-block",
-                      minWidth: 24,
+                      minWidth: "24px",
                       textAlign: "center",
-                      borderRadius: 1,
+                      borderRadius: px(tokens.radius.sm),
                       ...(day === today && { bgcolor: "primary.main", color: "primary.contrastText" }),
                     }}
                   >
@@ -58,10 +59,10 @@ export function CalendarGrid({ month, items, today }: { month: string; items: Ca
                         variant="caption"
                         underline="hover"
                         title={calendarItemText(t, item)}
-                        noWrap
                         sx={{
                           display: "block",
-                          color: item.type === "date" ? "primary.main" : "text.primary",
+                          overflowWrap: "anywhere",
+                          color: item.type === "date" ? "brand.text" : "text.primary",
                           textDecoration: item.type === "reminder" && item.done ? "line-through" : undefined,
                         }}
                       >

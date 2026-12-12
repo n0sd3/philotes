@@ -64,9 +64,9 @@ export function ImportPreview({ fileName, preview, skipDuplicates, onSkipDuplica
           <Typography variant="subtitle2" component="h4">
             {t("transfer.preview.people")}
           </Typography>
-          <List dense aria-label={t("transfer.preview.people")} sx={{ maxHeight: 320, overflowY: "auto" }}>
+          <List dense aria-label={t("transfer.preview.people")} sx={{ maxHeight: "320px", overflowY: "auto" }}>
             {preview.people.map((person) => (
-              <ListItem key={person.position} divider disableGutters>
+              <ListItem key={person.position} disableGutters sx={{ flexWrap: "wrap", columnGap: 1 }}>
                 <ListItemText
                   primary={person.displayName || t("transfer.preview.unnamed")}
                   secondary={[person.primaryPhone, person.primaryEmail].filter(Boolean).join(" · ") || undefined}
@@ -78,7 +78,7 @@ export function ImportPreview({ fileName, preview, skipDuplicates, onSkipDuplica
                     color="warning"
                     variant="outlined"
                     label={t("transfer.preview.duplicateOf", { name: person.duplicateOf.displayName })}
-                    sx={{ ml: 1, maxWidth: "50%" }}
+                    sx={{ maxWidth: "100%", height: "auto", "& .MuiChip-label": { whiteSpace: "normal", overflowWrap: "anywhere" } }}
                   />
                 )}
               </ListItem>
@@ -107,11 +107,11 @@ export function ImportPreview({ fileName, preview, skipDuplicates, onSkipDuplica
       {error != null && <Alert severity="error">{apiErrorMessage(t, error, "transfer")}</Alert>}
 
       <Stack direction={{ xs: "column", sm: "row" }} spacing={1} useFlexGap>
+        <Button variant="outlined" onClick={onCancel} disabled={importing}>
+          {t("transfer.import.cancel")}
+        </Button>
         <Button variant="contained" disabled={nothing || importing} loading={importing} onClick={onConfirm}>
           {toImport > 0 ? t("transfer.preview.confirm", { count: toImport }) : t("transfer.preview.confirmEmpty")}
-        </Button>
-        <Button onClick={onCancel} disabled={importing}>
-          {t("transfer.import.cancel")}
         </Button>
       </Stack>
     </Stack>

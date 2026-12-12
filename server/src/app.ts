@@ -1,16 +1,23 @@
 import cookie from "@fastify/cookie";
 import Fastify, { type FastifyInstance } from "fastify";
+import { ChannelRuntime } from "./channels/runtime.js";
 import type { Db } from "./db/client.js";
 import { requireOwner } from "./lib/auth.js";
 import { requireRequestHeader } from "./lib/csrf.js";
 import { errorHandler } from "./lib/error-handler.js";
 import { errorBody } from "./lib/errors.js";
+import { SECURITY_HEADERS } from "./lib/headers.js";
+import type { MediaConfig } from "./lib/media.js";
+import { createSecretBox } from "./lib/secretBox.js";
 import { serveWebApp } from "./lib/static.js";
 import { registerModules } from "./modules/index.js";
 
 declare module "fastify" {
   interface FastifyInstance {
     db: Db;
+    /** Running connections and their drivers. */
+    channels: ChannelRuntime;
+    media: MediaConfig;
   }
   interface FastifyRequest {
     /** Id of the owner's current session; set by `requireOwner`. */
@@ -29,14 +36,13 @@ export type AppOptions = {
   /** Behind one reverse proxy: trust exactly one hop, so clients cannot forge their IP (rate limit). */
   trustProxy?: boolean;
   logLevel?: string;
-};
-
-const SECURITY_HEADERS = {
-  "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer",
-  "x-frame-options": "DENY",
-  "content-security-policy":
-    "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  /** Seals connection secrets (32+ characters). */
+  secretKey: string;
+  /** Media files live under `<dataDir>/media`. */
+  dataDir: string;
+  mediaMaxBytes: number;
+  /** Offer the built-in demo channel. */
+  enableDemoChannel: boolean;
 };
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -53,6 +59,17 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   app.decorate("db", options.db);
+  app.decorate("media", { dataDir: options.dataDir, maxBytes: options.mediaMaxBytes });
+  const channels = new ChannelRuntime({
+    db: options.db,
+    log: app.log,
+    secrets: createSecretBox(options.secretKey),
+    media: app.media,
+    enableDemo: options.enableDemoChannel,
+  });
+  app.decorate("channels", channels);
+  // Shutdown stops the connections without logging out.
+  app.addHook("onClose", () => channels.stopAll());
   app.decorateRequest("sessionId", "");
   await app.register(cookie);
   app.setErrorHandler(errorHandler);

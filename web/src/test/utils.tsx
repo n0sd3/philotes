@@ -1,9 +1,10 @@
-import { CssBaseline, ThemeProvider, createTheme } from "@mui/material";
+import { CssBaseline, ThemeProvider } from "@mui/material";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { createMemoryRouter, RouterProvider, useLocation } from "react-router";
 import { vi } from "vitest";
+import { createAppTheme } from "../theme/createTheme";
 
 /**
  * Renders a page inside the app providers: `path` is the route pattern, `url` the address it starts on
@@ -20,7 +21,7 @@ export function renderPage(element: ReactElement, path = "/", url = path) {
   );
   render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={createTheme()}>
+      <ThemeProvider theme={createAppTheme("light")}>
         <CssBaseline />
         <RouterProvider router={router} />
       </ThemeProvider>

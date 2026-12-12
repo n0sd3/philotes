@@ -6,8 +6,8 @@ This document is the contract every contributor (human or agent) follows. If the
 
 ## Hard rules
 
-1. **Original code only.** Do not copy code from any other project, whatever its license. Other personal CRMs are references for *what* the product does, never for how the code is written.
-2. **Dependencies:** permissive licenses only (MIT, Apache-2.0, BSD, ISC) in the core. Anything else is an optional, clearly separated component and must be listed in `THIRD_PARTY_LICENSES.md`.
+1. **Code written for this project, or brought by its owner.** Do not copy code from any other project, whatever its license. The single exception: files the copyright holder of Philotes wrote alone in earlier private work may be ported, adapted to this document, and never together with code by anyone else. Other personal CRMs are references for *what* the product does, never for how the code is written.
+2. **Dependencies:** permissive licenses only (MIT, Apache-2.0, BSD, ISC, OFL for fonts) in `shared`, `server` and `web`. Anything else lives in an optional, clearly separated component (`connectors/<name>/`, or a separate container reached over the network), is listed in `THIRD_PARTY_LICENSES.md` and is announced in the README.
 3. **One owner.** No `companyId`, no `userId` on domain tables, no roles. Authentication answers one question: is this the owner?
 4. **Privacy.** No telemetry, no external calls unless the owner configures them. Never log personal data (names, notes, message bodies); log ids.
 5. **Every command that builds or tests runs through `tools/check.sh`** (resource caps and a lock). Never run `npm install`, `tsc`, `vitest` or `vite build` directly on the host.
@@ -29,7 +29,7 @@ Passwords are hashed with Node's built-in `crypto.scrypt`. Do not add a dependen
 ## Repository layout
 
 ```
-package.json            npm workspaces: shared, server, web
+package.json            npm workspaces: shared, server, web, connectors/*
 tsconfig.base.json
 shared/src/             zod schemas and types shared by server and web (the API contract)
 server/src/
@@ -192,6 +192,83 @@ Web:
 - Web: one test per page for the main rendering path is enough; logic-heavy hooks get their own test.
 - Run with `tools/check.sh test-server [pattern]`, `tools/check.sh test-web [pattern]`, `tools/check.sh typecheck`.
 
-## Not in v0.1
+## v0.2 contract: design system, conversations, connections
 
-Conversations and channel connections, e-mail, calendar events and tasks, assistant, automation, Pix, voice calls, external integrations, CardDAV sync, network graph, map, gifts and loans, API tokens, two-factor authentication, PWA offline mode. The data model leaves room for them; do not build stubs for them.
+v0.2 adds the look of the product and conversations. A **conversation simply exists** for one identity on one connection: it is never opened, closed, assigned or queued, and has no sessions.
+
+### Design system
+
+- `docs/DESIGN.md` holds the rules; `web/src/theme/` holds the values (`tokens.json` is the single source, `createTheme.ts` builds the MUI theme for `light`/`dark`). Screens never write a colour, a font size, a radius or a shadow by hand.
+- Page = `MainContainer` + `MainHeader` (+ `Title`, `MainHeaderButtons`). Dialog = `BaseModal` (confirmation: `ConfirmDialog`, form: `FormDialog`, both built on it). Row action = `RowActionIconButton`. Loading = `Skeleton`/`TableRowSkeleton`; empty = `EmptyState`; failure = `ErrorState`.
+- No dividing lines: areas separate by fill and spacing. In `sx`, a bare number in padding/margin/gap/size/radius is not pixels: write `"12px"` or `px(12)`. Tests `sxNumericUnits.test.ts`, `noDividerBorders.test.ts` and `muiClassSelectors.test.ts` enforce this.
+- Navigation: one switch at 900 px (`useNavSurface`). Desktop: dark top bar with the main links and a "more" menu. Phone: floating pill bar at the bottom with four links plus "more"; it hides inside an open conversation.
+- Dialogs are full screen below 600 px with the action bar fixed at the bottom; root height follows the visual viewport so the keyboard never hides the actions.
+
+### Data model (v0.2 additions, migration `0003`)
+
+All ids `uuid` (`uuidv7()`), timestamps `timestamptz`.
+
+| Table | Columns that matter | Notes |
+|---|---|---|
+| `connections` | `channel text`, `name`, `status` (`disconnected`/`pairing`/`connecting`/`connected`/`error`), `status_detail text`, `enabled boolean`, `config jsonb`, `secret text` (sealed), `sync_cursor text`, `self_external_id text` | One row per account on a channel. `secret` is sealed with `lib/secretBox.ts`; never returned by the API |
+| `identities` | `connection_id` (cascade), `external_id text`, `person_id` (nullable, set null), `display_name`, `phone text`, `avatar_media_id`, `is_group boolean`, `metadata jsonb` | Unique `(connection_id, external_id)`. The other side of a conversation as the channel knows it |
+| `conversations` | `identity_id` (unique, cascade), `connection_id` (cascade), `archived_at`, `blocked_at`, `muted_until`, `cleared_at`, `viewed_at`, `last_message_at` | Exactly one per identity. Index `(coalesce(last_message_at, created_at) desc, id desc)` |
+| `messages` | PK `(conversation_id, id text)`; `client_id text` (unique when not null), `from_me`, `author_identity_id` (groups), `kind text`, `body text`, `ack smallint`, `quoted_id text`, `media_id`, `is_edited`, `is_deleted`, `is_forwarded`, `is_starred`, `sent_at`, `raw jsonb`, `error jsonb`, `search_text` | `id` is the channel's message id and repeats across conversations: every lookup is scoped by conversation. Index `(conversation_id, sent_at desc, id desc)` |
+| `message_edits` | `conversation_id`, `message_id`, `body`, `edited_at` | Previous texts of an edited message |
+| `media_files` | `path text` (relative to `DATA_DIR/media`), `mime`, `size bigint`, `name`, `width`, `height`, `duration_ms`, `thumb_path`, `state` (`ready`/`pending`/`unavailable`) | Bytes live on disk, never in the database |
+| `wa_keys` | PK `(connection_id, type, key)`, `value jsonb` | Key store of the WhatsApp connector |
+| `wa_lid_map` | PK `(connection_id, lid)`, `phone_jid text` | Alternate id ↔ phone id of the WhatsApp connector |
+
+- **People and identities.** An inbound message never creates a person. The identity is created; it is linked to a person automatically when its phone (compared by digits, tolerating the Brazilian ninth digit both ways) or e-mail matches exactly one live person's contact point, otherwise the owner links it (or creates the person from it) in the conversation. Deleting a person for good sets `person_id` null: conversations survive. Merging people moves the identities to the survivor.
+- **Reactions** are rows with `kind = 'reaction'` and `quoted_id` = the target; the same author reacting again replaces the row, an empty body removes it. Reactions never move `last_message_at`, never count as unread and never appear as the preview.
+- **Unread** is derived: inbound messages newer than the latest of our last sent message, `cleared_at` and 7 days ago, capped at 100. Opening a conversation sets `cleared_at`. Nothing is sent to the channel by opening.
+- **Ack** is `0` pending, `1` sent to the channel, `2` accepted by the server, `3` delivered, `4` read, `5` played; `-1` failed. It only moves forward; a failure never demotes an accepted message.
+- **Resolving** identity + conversation is race-safe: the unique indexes decide and the loser of a concurrent create adopts the winner's rows.
+- **Archive, block, mute** belong to the conversation. Block calls the channel first and saves nothing if the channel refuses. State that came from the device is not echoed back to the device.
+
+### Channels
+
+`server/src/channels/types.ts` is the contract of every channel:
+
+```ts
+interface ChannelDriver {
+  channel: string;                                   // "whatsapp", "telegram", "discord", "instagram", "messenger", "demo"
+  capabilities: { media: boolean; reactions: boolean; edit: boolean; delete: boolean; typing: boolean; readReceipts: boolean; pairing: Array<"qr" | "code" | "form"> };
+  start(connection: ConnectionRow, host: ChannelHost): Promise<void>;   // idempotent
+  stop(connectionId: string, opts: { logout: boolean }): Promise<void>;
+  requestPairingCode?(connectionId: string, phone: string): Promise<string>;
+  sendText(target: SendTarget, text: string, opts: { quotedId?: string; clientId: string }): Promise<SentMessage>;
+  sendMedia?(target: SendTarget, media: OutgoingMedia, opts: { caption?: string; quotedId?: string; clientId: string }): Promise<SentMessage>;
+  sendReaction?(target: SendTarget, messageId: string, emoji: string): Promise<void>;
+  editMessage?(target: SendTarget, messageId: string, text: string): Promise<void>;
+  deleteMessage?(target: SendTarget, messageId: string): Promise<void>;
+  sendTyping?(target: SendTarget, state: "composing" | "recording" | "paused"): Promise<void>;
+  markRead?(target: SendTarget, messageIds: string[]): Promise<void>;
+  setBlocked?(target: SendTarget, blocked: boolean): Promise<void>;
+}
+```
+
+`ChannelHost` is what the server gives a driver, and the only way a driver touches the application: `receiveMessage(inbound)` (the single inbound entry: resolves identity and conversation, stores, emits the event; idempotent by `(conversation, id)`), `updateAck`, `applyEdit`, `applyDelete`, `upsertIdentity`, `setStatus(status, detail?, { qr? })`, `saveSecret`/`loadSecret`, `saveCursor`, `storeMedia(stream, meta)` (enforces the size cap while reading), `logger`, and `db` for a driver's own tables. Drivers register in `server/src/channels/registry.ts`; optional connectors (`connectors/<name>/`, own workspace package `@philotes/connector-<name>`) are loaded with a dynamic `import()` that may fail: a missing connector only means its channel is not offered. The built-in `demo` driver echoes what it is sent and exists for tests and for trying the screens.
+
+- Connections start one after another at boot, with backoff on failure, and stop on shutdown without logging out.
+- Sending: the client chooses `clientId` (`^[A-Za-z0-9_.:-]{1,64}$`); the row is written with ack `0` before the driver is called and updated with the channel id after. Repeating a `clientId` returns the stored message instead of sending again. A failure after the channel may have accepted the message is stored as uncertain (`error.uncertain = true`) and never retried automatically.
+- No send throttles, queues or business-hour rules of any kind.
+
+### Realtime, media, secrets
+
+- `GET /api/v1/events` is a Server-Sent Events stream for the owner. Events carry ids only (`{type: "message", conversationId, id}`, `{type: "conversation", id}`, `{type: "connection", id}`); the web refetches. `server/src/lib/events.ts` exports `publish(event)`.
+- Media is stored under `DATA_DIR/media/<conversation id>/<random>/<sanitized name>` and served only through `GET /api/v1/media/:id` (session required, `Range` supported, `Content-Disposition: attachment` and a neutral type for anything a browser would execute). Default cap 64 MiB per file (`MEDIA_MAX_BYTES`).
+- `SECRET_KEY` (32+ characters, required) seals connection secrets: HKDF then AES-256-GCM, envelope `v1:<base64>`. No plaintext fallback. Losing the key means pairing the connections again.
+- New environment: `SECRET_KEY`, `DATA_DIR` (default `/data`), `MEDIA_MAX_BYTES`.
+
+### Routes (v0.2)
+
+`/connections` (GET list with capabilities per channel, POST, PATCH `/:id`, DELETE `/:id`), `/connections/:id/start`, `/stop`, `/logout`, `/pairing-code`; `/conversations` (GET `?q&archived&cursor`), `/conversations/:id` (GET, PATCH `archived|muted|blocked`), `/conversations/:id/read`, `/conversations/:id/person` (PUT link, DELETE unlink), `/conversations/:id/messages` (GET `?before&around&q`, POST text, POST `/media` multipart), `/conversations/:id/messages/:messageId` (PATCH edit, DELETE), `.../reaction` (PUT), `.../star` (PUT), `/conversations/unread` (GET), `/conversations/start` (POST `{connectionId, personId | address}`), `/media/:id`, `/events`. Web pages: `/conversations`, `/conversations/:id`, `/connections`.
+
+### WhatsApp connector (`connectors/whatsapp/`)
+
+Optional workspace package with its own `package.json`, `README.md` and license notes; it is the only place that imports the WhatsApp library. Removing the directory removes the channel and its dependencies. One session object per connection: credentials saved through a serialized queue; events buffered from the first instant and replayed in order once the listener is ready; reconnect with backoff, jitter and a generation counter so only one socket lives per connection; `getMessage` answered from stored sent messages; alternate-id (LID) map kept and replies sent to the id the contact wrote from; phone ids always taken from the server's answer, never built from typed digits; presence never set to available on connect; batches processed in order with one failure not stopping the rest.
+
+## Not built yet
+
+E-mail, calendar events and tasks, cloud notes/files/photos, assistant, automation, Pix, voice calls, external integrations, CardDAV sync, network graph, map, gifts and loans, API tokens, two-factor authentication, PWA offline mode. The data model leaves room for them; do not build stubs for them.

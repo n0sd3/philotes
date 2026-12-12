@@ -12,3 +12,6 @@ export * from "./search.js";
 export * from "./trash.js";
 export * from "./transfer.js";
 export * from "./merge.js";
+export * from "./connections.js";
+export * from "./conversations.js";
+export * from "./events.js";

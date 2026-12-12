@@ -9,6 +9,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
+import { MainContainer } from "../../components/MainContainer";
 import { PageHeader } from "../../components/PageHeader";
 import type { PersonOption } from "../../components/PersonPicker";
 import { usePerson } from "../people/api";
@@ -51,7 +52,7 @@ export default function JournalPage() {
   };
 
   return (
-    <>
+    <MainContainer>
       <PageHeader
         title={t("journal.title")}
         actions={
@@ -85,8 +86,8 @@ export default function JournalPage() {
               <Typography variant="subtitle2" component="h2" color="text.secondary" id={`journal-month-${group.month}`} sx={{ mb: 1 }}>
                 {formatMonth(group.month, i18n.language)}
               </Typography>
-              <Paper variant="outlined">
-                <Box component="ul" sx={{ m: 0, p: 0 }}>
+              <Paper>
+                <Box component="ul" sx={{ m: 0, p: 0, display: "grid", gap: 0.5 }}>
                   {group.entries.map((entry) => (
                     <JournalEntryCard key={entry.id} entry={entry} onEdit={setEditing} onDelete={setDeleting} />
                   ))}
@@ -95,7 +96,7 @@ export default function JournalPage() {
             </Box>
           ))}
           {timeline.hasNextPage && (
-            <Button onClick={() => void timeline.fetchNextPage()} loading={timeline.isFetchingNextPage} sx={{ justifySelf: "center" }}>
+            <Button variant="outlined" onClick={() => void timeline.fetchNextPage()} loading={timeline.isFetchingNextPage} sx={{ justifySelf: "center" }}>
               {t("journal.loadMore")}
             </Button>
           )}
@@ -114,6 +115,6 @@ export default function JournalPage() {
         onConfirm={() => deleting && remove.mutate(deleting.id, { onSuccess: closeDelete })}
         onClose={closeDelete}
       />
-    </>
+    </MainContainer>
   );
 }

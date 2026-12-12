@@ -11,12 +11,13 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    # The server only reads its own files and talks to PostgreSQL: it writes nothing to disk
-    # (no uploads, no logs to files, data lives in the database). So the filesystem is read-only;
-    # /tmp is a small tmpfs for anything Node or a library may need to drop there.
+    # The filesystem is read-only: the only place the server writes is the app-data volume at /data
+    # (media files of conversations). /tmp is a small tmpfs for anything Node or a library may need.
     read_only: true
     tmpfs:
       - /tmp:size=16m
+    volumes:
+      - app-data:/data
     depends_on:
       db:
         condition: service_healthy
@@ -24,6 +25,10 @@ services:
       DATABASE_URL: postgres://philotes@db:5432/philotes
       # Read by the database driver; kept out of the URL so any character works.
       PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      # Seals the secrets of channel connections; losing it means pairing the connections again.
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      DATA_DIR: /data
+      MEDIA_MAX_BYTES: ${MEDIA_MAX_BYTES:-67108864}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:
@@ -46,3 +51,4 @@ services:
 
 volumes:
   db-data:
+  app-data:

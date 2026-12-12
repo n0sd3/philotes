@@ -2,7 +2,7 @@ import AddIcon from "@mui/icons-material/Add";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import type { ImportantDate } from "@philotes/shared";
-import { Box, Button, IconButton, List, ListItem, ListItemText, Paper, Typography } from "@mui/material";
+import { Box, Button, List, ListItem, ListItemText, Paper, Typography } from "@mui/material";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiErrorMessage } from "../../components/apiErrorMessage";
@@ -10,6 +10,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
+import { RowActionIconButton } from "../../components/RowActionIconButton";
 import { useDeleteImportantDate, usePersonDates } from "./api";
 import { formatMonthDay, importantDateTitle, whenText, yearsText } from "./format";
 import { ImportantDateFormDialog } from "./ImportantDateFormDialog";
@@ -37,12 +38,12 @@ export default function PersonSection({ personId }: { personId: string }) {
       .join(" · ");
 
   return (
-    <Paper variant="outlined" component="section" sx={{ p: 2 }}>
+    <Paper component="section" sx={{ p: 2 }}>
       <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 1, mb: 1 }}>
         <Typography variant="h6" component="h2" sx={{ flex: 1, minWidth: 0 }}>
           {t("dates.personSection.title")}
         </Typography>
-        <Button startIcon={<AddIcon />} onClick={() => setEditing("new")}>
+        <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setEditing("new")}>
           {t("dates.personSection.add")}
         </Button>
       </Box>
@@ -57,31 +58,21 @@ export default function PersonSection({ personId }: { personId: string }) {
           {dates.data.items.map((date) => {
             const name = importantDateTitle(t, date);
             return (
-              <ListItem
-                key={date.id}
-                divider
-                disableGutters
-                secondaryAction={
-                  <Box sx={{ display: "flex" }}>
-                    <IconButton aria-label={t("dates.personSection.editNamed", { name })} onClick={() => setEditing(date)}>
-                      <EditOutlinedIcon />
-                    </IconButton>
-                    <IconButton
-                      edge="end"
-                      aria-label={t("dates.personSection.deleteNamed", { name })}
-                      onClick={() => setDeleting(date)}
-                    >
-                      <DeleteOutlinedIcon />
-                    </IconButton>
-                  </Box>
-                }
-                sx={{ pr: 11 }}
-              >
+              <ListItem key={date.id} disableGutters sx={{ gap: 1 }}>
                 <ListItemText
                   primary={name}
                   secondary={[describe(date), date.notes].filter(Boolean).join(" — ")}
                   slotProps={{ primary: { sx: { overflowWrap: "anywhere" } }, secondary: { sx: { overflowWrap: "anywhere" } } }}
+                  sx={{ minWidth: 0 }}
                 />
+                <Box sx={{ display: "flex", flexShrink: 0 }}>
+                  <RowActionIconButton aria-label={t("dates.personSection.editNamed", { name })} onClick={() => setEditing(date)}>
+                    <EditOutlinedIcon />
+                  </RowActionIconButton>
+                  <RowActionIconButton aria-label={t("dates.personSection.deleteNamed", { name })} onClick={() => setDeleting(date)}>
+                    <DeleteOutlinedIcon />
+                  </RowActionIconButton>
+                </Box>
               </ListItem>
             );
           })}

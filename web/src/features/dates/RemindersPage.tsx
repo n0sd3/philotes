@@ -4,7 +4,7 @@ import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import ReplayIcon from "@mui/icons-material/Replay";
 import type { Reminder, ReminderStatus } from "@philotes/shared";
-import { Box, Button, Chip, IconButton, Link as MuiLink, List, ListItem, ListItemText, Paper, Tab, Tabs } from "@mui/material";
+import { Box, Button, Chip, Link as MuiLink, List, ListItem, ListItemText, Paper, Tab, Tabs } from "@mui/material";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -13,7 +13,9 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
+import { MainContainer } from "../../components/MainContainer";
 import { PageHeader } from "../../components/PageHeader";
+import { RowActionIconButton } from "../../components/RowActionIconButton";
 import { useReminderAction, useReminders } from "./api";
 import { formatDay } from "./format";
 import { ReminderFormDialog } from "./ReminderFormDialog";
@@ -60,7 +62,7 @@ export default function RemindersPage() {
   );
 
   return (
-    <>
+    <MainContainer>
       <PageHeader title={t("dates.reminders.title")} actions={newButton} />
       <Tabs value={status} onChange={(_, value: typeof status) => setStatus(value)} aria-label={t("dates.reminders.tabs.label")} sx={{ mb: 2 }}>
         <Tab value="open" label={t("dates.reminders.tabs.open")} />
@@ -82,35 +84,12 @@ export default function RemindersPage() {
           <EmptyState title={t("dates.reminders.empty.done")} />
         )
       ) : (
-        <Paper variant="outlined">
-          <List aria-label={t("dates.reminders.title")}>
+        <Paper>
+          <List aria-label={t("dates.reminders.title")} sx={{ p: 0.5 }}>
             {reminders.data.items.map((reminder) => {
               const title = reminder.title;
               return (
-                <ListItem
-                  key={reminder.id}
-                  divider
-                  secondaryAction={
-                    <Box sx={{ display: "flex" }}>
-                      {reminder.doneAt ? (
-                        <IconButton aria-label={t("dates.reminders.reopen", { title })} onClick={() => action.mutate({ id: reminder.id, action: "reopen" })}>
-                          <ReplayIcon />
-                        </IconButton>
-                      ) : (
-                        <IconButton aria-label={t("dates.reminders.markDone", { title })} onClick={() => action.mutate({ id: reminder.id, action: "done" })}>
-                          <CheckCircleOutlineIcon />
-                        </IconButton>
-                      )}
-                      <IconButton aria-label={t("dates.reminders.editNamed", { title })} onClick={() => setEditing(reminder)}>
-                        <EditOutlinedIcon />
-                      </IconButton>
-                      <IconButton edge="end" aria-label={t("dates.reminders.deleteNamed", { title })} onClick={() => setDeleting(reminder)}>
-                        <DeleteOutlinedIcon />
-                      </IconButton>
-                    </Box>
-                  }
-                  sx={{ pr: 18 }}
-                >
+                <ListItem key={reminder.id} sx={{ gap: 1, pr: 1 }}>
                   <ListItemText
                     primary={
                       <>
@@ -123,7 +102,25 @@ export default function RemindersPage() {
                       primary: { sx: { overflowWrap: "anywhere" } },
                       secondary: { sx: { overflowWrap: "anywhere", color: reminder.overdue ? "error.main" : undefined } },
                     }}
+                    sx={{ minWidth: 0 }}
                   />
+                  <Box sx={{ display: "flex", flexShrink: 0 }}>
+                    {reminder.doneAt ? (
+                      <RowActionIconButton aria-label={t("dates.reminders.reopen", { title })} onClick={() => action.mutate({ id: reminder.id, action: "reopen" })}>
+                        <ReplayIcon />
+                      </RowActionIconButton>
+                    ) : (
+                      <RowActionIconButton aria-label={t("dates.reminders.markDone", { title })} onClick={() => action.mutate({ id: reminder.id, action: "done" })}>
+                        <CheckCircleOutlineIcon />
+                      </RowActionIconButton>
+                    )}
+                    <RowActionIconButton aria-label={t("dates.reminders.editNamed", { title })} onClick={() => setEditing(reminder)}>
+                      <EditOutlinedIcon />
+                    </RowActionIconButton>
+                    <RowActionIconButton aria-label={t("dates.reminders.deleteNamed", { title })} onClick={() => setDeleting(reminder)}>
+                      <DeleteOutlinedIcon />
+                    </RowActionIconButton>
+                  </Box>
                 </ListItem>
               );
             })}
@@ -143,6 +140,6 @@ export default function RemindersPage() {
         onConfirm={() => deleting && remove.mutate({ id: deleting.id, action: "delete" }, { onSuccess: closeDelete })}
         onClose={closeDelete}
       />
-    </>
+    </MainContainer>
   );
 }

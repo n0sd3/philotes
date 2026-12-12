@@ -5,14 +5,17 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -304,3 +307,191 @@ export const settings = pgTable("settings", {
     .defaultNow()
     .$onUpdate(() => new Date()),
 });
+
+// ---- v0.2: connections and conversations ----
+
+/** One account on a messaging channel. `secret` is sealed by lib/secretBox.ts and never leaves the server. */
+export const connections = pgTable(
+  "connections",
+  {
+    id: id(),
+    channel: text("channel").notNull(),
+    name: text("name").notNull(),
+    status: text("status").notNull().default("disconnected"),
+    statusDetail: text("status_detail"),
+    enabled: boolean("enabled").notNull().default(true),
+    config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
+    secret: text("secret"),
+    syncCursor: text("sync_cursor"),
+    selfExternalId: text("self_external_id"),
+    ...timestamps(),
+  },
+  (t) => [
+    check("connections_status_check", sql`${t.status} in ('disconnected', 'pairing', 'connecting', 'connected', 'error')`),
+  ],
+);
+
+/** The other side of a conversation as the channel knows it. */
+export const identities = pgTable(
+  "identities",
+  {
+    id: id(),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    externalId: text("external_id").notNull(),
+    personId: uuid("person_id").references(() => people.id, { onDelete: "set null" }),
+    displayName: text("display_name"),
+    // Bare digits.
+    phone: text("phone"),
+    avatarMediaId: uuid("avatar_media_id").references((): AnyPgColumn => mediaFiles.id, { onDelete: "set null" }),
+    isGroup: boolean("is_group").notNull().default(false),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("identities_connection_external_key").on(t.connectionId, t.externalId),
+    index("identities_person_id_idx").on(t.personId),
+  ],
+);
+
+/** Exactly one per identity; it simply exists (never opened, closed or assigned). */
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: id(),
+    identityId: uuid("identity_id")
+      .notNull()
+      .references(() => identities.id, { onDelete: "cascade" }),
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    archivedAt: timestamptz("archived_at"),
+    blockedAt: timestamptz("blocked_at"),
+    mutedUntil: timestamptz("muted_until"),
+    clearedAt: timestamptz("cleared_at"),
+    viewedAt: timestamptz("viewed_at"),
+    // Moves only forward; reactions never move it.
+    lastMessageAt: timestamptz("last_message_at"),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("conversations_identity_id_key").on(t.identityId),
+    index("conversations_connection_id_idx").on(t.connectionId),
+    index("conversations_recent_idx").on(sql`coalesce(${t.lastMessageAt}, ${t.createdAt}) desc`, sql`${t.id} desc`),
+  ],
+);
+
+/** Bytes live on disk under DATA_DIR/media/<path>, never in the database. */
+export const mediaFiles = pgTable(
+  "media_files",
+  {
+    id: id(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references((): AnyPgColumn => conversations.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    mime: text("mime").notNull(),
+    size: bigint("size", { mode: "number" }).notNull(),
+    name: text("name"),
+    width: integer("width"),
+    height: integer("height"),
+    durationMs: integer("duration_ms"),
+    thumbPath: text("thumb_path"),
+    state: text("state").notNull().default("ready"),
+    ...timestamps(),
+  },
+  (t) => [
+    index("media_files_conversation_id_idx").on(t.conversationId),
+    check("media_files_state_check", sql`${t.state} in ('ready', 'pending', 'unavailable')`),
+  ],
+);
+
+/** `id` is the channel's message id and repeats across conversations: every lookup is scoped by conversation. */
+export const messages = pgTable(
+  "messages",
+  {
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    clientId: text("client_id"),
+    fromMe: boolean("from_me").notNull(),
+    authorIdentityId: uuid("author_identity_id").references(() => identities.id, { onDelete: "set null" }),
+    kind: text("kind").notNull().default("text"),
+    body: text("body"),
+    ack: smallint("ack").notNull().default(0),
+    // Reactions: the message reacted to.
+    quotedId: text("quoted_id"),
+    mediaId: uuid("media_id").references(() => mediaFiles.id, { onDelete: "set null" }),
+    isEdited: boolean("is_edited").notNull().default(false),
+    isDeleted: boolean("is_deleted").notNull().default(false),
+    isForwarded: boolean("is_forwarded").notNull().default(false),
+    isStarred: boolean("is_starred").notNull().default(false),
+    sentAt: timestamptz("sent_at").notNull(),
+    raw: jsonb("raw"),
+    error: jsonb("error").$type<{ message: string; uncertain?: boolean }>(),
+    searchText: text("search_text").notNull().default(""),
+    ...timestamps(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.conversationId, t.id] }),
+    unique("messages_client_id_key").on(t.clientId),
+    index("messages_conversation_sent_idx").on(t.conversationId, t.sentAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
+    index("messages_search_text_idx").using("gin", t.searchText.op("gin_trgm_ops")),
+    // One reaction per author and target: the same author reacting again replaces the row.
+    uniqueIndex("messages_reaction_author_key")
+      .on(t.conversationId, t.quotedId, t.fromMe, sql`coalesce(${t.authorIdentityId}, '00000000-0000-0000-0000-000000000000'::uuid)`)
+      .where(sql`${t.kind} = 'reaction'`),
+    check(
+      "messages_kind_check",
+      sql`${t.kind} in ('text', 'image', 'video', 'audio', 'document', 'sticker', 'location', 'contact', 'reaction', 'system', 'unsupported')`,
+    ),
+    check("messages_ack_check", sql`${t.ack} between -1 and 5`),
+  ],
+);
+
+/** Previous texts of an edited message. */
+export const messageEdits = pgTable(
+  "message_edits",
+  {
+    id: id(),
+    conversationId: uuid("conversation_id").notNull(),
+    messageId: text("message_id").notNull(),
+    body: text("body"),
+    editedAt: timestamptz("edited_at").notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({ columns: [t.conversationId, t.messageId], foreignColumns: [messages.conversationId, messages.id] })
+      .onDelete("cascade")
+      .onUpdate("cascade"),
+    index("message_edits_message_idx").on(t.conversationId, t.messageId),
+  ],
+);
+
+/** Key store of the WhatsApp connector. */
+export const waKeys = pgTable(
+  "wa_keys",
+  {
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    key: text("key").notNull(),
+    value: jsonb("value").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.type, t.key] })],
+);
+
+/** Alternate id (LID) to phone id of the WhatsApp connector. */
+export const waLidMap = pgTable(
+  "wa_lid_map",
+  {
+    connectionId: uuid("connection_id")
+      .notNull()
+      .references(() => connections.id, { onDelete: "cascade" }),
+    lid: text("lid").notNull(),
+    phoneJid: text("phone_jid").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.connectionId, t.lid] })],
+);

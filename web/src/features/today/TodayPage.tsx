@@ -7,6 +7,7 @@ import { useMe } from "../../app/auth";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
+import { MainContainer } from "../../components/MainContainer";
 import { PageHeader } from "../../components/PageHeader";
 import { JournalEntryDialog } from "../journal/JournalEntryDialog";
 import { PersonFormDialog } from "../people/PersonFormDialog";
@@ -30,17 +31,18 @@ export default function TodayPage() {
   );
 
   return (
-    <>
+    <MainContainer>
       <PageHeader
+        keepVisible
         title={name ? t("today.greeting", { name }) : t("today.title")}
         subtitle={t("today.subtitle")}
         actions={
           today.data && today.data.peopleTotal > 0 ? (
             <>
-              {addPerson}
               <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setDialog("journal")}>
                 {t("today.addJournal")}
               </Button>
+              {addPerson}
             </>
           ) : undefined
         }
@@ -55,10 +57,10 @@ export default function TodayPage() {
           description={t("today.firstSteps.description")}
           action={
             <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 1 }}>
-              {addPerson}
               <Button variant="outlined" component={RouterLink} to="/import-export">
                 {t("today.firstSteps.import")}
               </Button>
+              {addPerson}
             </Box>
           }
         />
@@ -74,6 +76,6 @@ export default function TodayPage() {
         <PersonFormDialog person={null} onClose={() => setDialog(null)} onSaved={(person) => navigate(`/people/${person.id}`)} />
       )}
       {dialog === "journal" && <JournalEntryDialog entry={null} onClose={() => setDialog(null)} />}
-    </>
+    </MainContainer>
   );
 }

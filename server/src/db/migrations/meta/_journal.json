@@ -22,6 +22,13 @@
       "when": 1797026719505,
       "tag": "0002_reminder_anchor_day",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797031584508,
+      "tag": "0003_conversations",
+      "breakpoints": true
     }
   ]
 }

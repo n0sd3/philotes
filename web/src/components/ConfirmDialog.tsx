@@ -1,5 +1,6 @@
-import { Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle } from "@mui/material";
+import { Alert, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
+import { BaseModal } from "./BaseModal";
 
 type Props = {
   open: boolean;
@@ -15,27 +16,29 @@ type Props = {
   onClose: () => void;
 };
 
+/** A question before an action; it stays a small centred dialog on every screen. */
 export function ConfirmDialog({ open, title, message, confirmLabel, destructive, loading, error, onConfirm, onClose }: Props) {
   const { t } = useTranslation();
   return (
-    <Dialog open={open} onClose={loading ? undefined : onClose} fullWidth maxWidth="xs">
-      <DialogTitle>{title}</DialogTitle>
-      <DialogContent>
-        <DialogContentText>{message}</DialogContentText>
-        {error && (
-          <Alert severity="error" sx={{ mt: 2 }}>
-            {error}
-          </Alert>
-        )}
-      </DialogContent>
-      <DialogActions>
-        <Button onClick={onClose} disabled={loading}>
-          {t("common.cancel")}
-        </Button>
-        <Button onClick={onConfirm} loading={loading} variant="contained" color={destructive ? "error" : "primary"}>
-          {confirmLabel ?? t("common.confirm")}
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <BaseModal
+      open={open}
+      title={title}
+      confirmText={confirmLabel ?? t("common.confirm")}
+      destructive={destructive}
+      loading={loading}
+      onConfirm={onConfirm}
+      onClose={onClose}
+      fullWidth={false}
+      maxWidth="xs"
+    >
+      <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: "anywhere" }}>
+        {message}
+      </Typography>
+      {error && (
+        <Alert severity="error" sx={{ mt: 2 }}>
+          {error}
+        </Alert>
+      )}
+    </BaseModal>
   );
 }

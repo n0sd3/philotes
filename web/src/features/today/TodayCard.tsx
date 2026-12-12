@@ -17,7 +17,7 @@ type Props = {
 /** One block of the home screen: heading, optional link, list rows or an empty message. */
 export function TodayCard({ title, emptyText, empty, more, error, children }: Props) {
   return (
-    <Paper variant="outlined" component="section" sx={{ p: 2, minWidth: 0 }}>
+    <Paper component="section" sx={{ p: 2, minWidth: 0 }}>
       <Box sx={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 1, mb: 1 }}>
         <Typography variant="h6" component="h2">
           {title}

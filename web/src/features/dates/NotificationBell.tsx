@@ -9,6 +9,9 @@ import { Link } from "react-router";
 import { EmptyState } from "../../components/EmptyState";
 import { ErrorState } from "../../components/ErrorState";
 import { LoadingState } from "../../components/LoadingState";
+import { RowActionIconButton } from "../../components/RowActionIconButton";
+import { px } from "../../theme/px";
+import tokens from "../../theme/tokens.json";
 import { useMarkNotificationsRead, useNotifications } from "./api";
 import { formatDay, yearsText } from "./format";
 
@@ -48,13 +51,13 @@ export default function NotificationBell() {
         onClose={() => setAnchor(null)}
         anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
         transformOrigin={{ vertical: "top", horizontal: "right" }}
-        slotProps={{ paper: { sx: { width: 360, maxWidth: "calc(100vw - 16px)", maxHeight: "70vh" } } }}
+        slotProps={{ paper: { sx: { width: "360px", maxWidth: "calc(100vw - 16px)", maxHeight: "70vh" } } }}
       >
         <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 2, py: 1 }}>
           <Typography variant="subtitle1" component="h2" sx={{ flex: 1 }}>
             {t("dates.notifications.title")}
           </Typography>
-          <Button size="small" disabled={unread === 0} onClick={() => markRead.mutate(null)}>
+          <Button size="small" variant="text" disabled={unread === 0} onClick={() => markRead.mutate(null)}>
             {t("dates.notifications.markAllRead")}
           </Button>
         </Box>
@@ -65,24 +68,12 @@ export default function NotificationBell() {
         ) : notifications.data.items.length === 0 ? (
           <EmptyState title={t("dates.notifications.empty")} />
         ) : (
-          <List aria-label={t("dates.notifications.title")} disablePadding>
+          <List aria-label={t("dates.notifications.title")} sx={{ px: 0.5, pb: 0.5 }}>
             {notifications.data.items.map((n) => {
               const text = notificationText(t, i18n.language, n);
               const isUnread = n.readAt === null;
               return (
-                <ListItem
-                  key={n.id}
-                  disablePadding
-                  divider
-                  secondaryAction={
-                    isUnread && (
-                      <IconButton edge="end" aria-label={t("dates.notifications.markReadNamed", { name: text.primary })} onClick={() => markRead.mutate(n.id)}>
-                        <DoneIcon fontSize="small" />
-                      </IconButton>
-                    )
-                  }
-                  sx={{ bgcolor: isUnread ? "action.selected" : undefined }}
-                >
+                <ListItem key={n.id} disablePadding sx={{ gap: 0.5, bgcolor: isUnread ? "action.selected" : undefined, borderRadius: px(tokens.radius.md) }}>
                   <ListItemButton
                     component={Link}
                     to={href(n)}
@@ -97,6 +88,11 @@ export default function NotificationBell() {
                       slotProps={{ primary: { sx: { overflowWrap: "anywhere", fontWeight: isUnread ? 600 : undefined } } }}
                     />
                   </ListItemButton>
+                  {isUnread && (
+                    <RowActionIconButton aria-label={t("dates.notifications.markReadNamed", { name: text.primary })} onClick={() => markRead.mutate(n.id)}>
+                      <DoneIcon fontSize="small" />
+                    </RowActionIconButton>
+                  )}
                 </ListItem>
               );
             })}

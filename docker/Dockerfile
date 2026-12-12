@@ -22,7 +22,8 @@ COPY --from=build /app/server/package.json server/
 COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/web/dist web/dist
 COPY LICENSE THIRD_PARTY_LICENSES.md ./
-# Files stay owned by root and read-only for the process.
+# Files stay owned by root and read-only for the process; only /data (a volume) is writable.
+RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

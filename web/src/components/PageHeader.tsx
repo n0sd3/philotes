@@ -1,21 +1,39 @@
 import { Box, Typography } from "@mui/material";
 import type { ReactNode } from "react";
+import { MainHeader } from "./MainHeader";
+import { MainHeaderButtons } from "./MainHeaderButtons";
+import { Title } from "./Title";
 
-/** Title row of every page, with optional actions on the right (they wrap below on narrow screens). */
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
+type Props = {
+  title: string;
+  subtitle?: string;
+  /** Header controls, in order: search, filters, outlined buttons, primary contained button last. */
+  actions?: ReactNode;
+  /** Show the title (it is screen-reader only otherwise): for pages whose title is their subject. */
+  keepVisible?: boolean;
+  /** The first action is a search field: it grows, and takes its own line below 600px. */
+  searchFirst?: boolean;
+};
+
+/** The header of a page: MainHeader with the Title, an optional subtitle and the MainHeaderButtons. */
+export function PageHeader({ title, subtitle, actions, keepVisible = false, searchFirst = false }: Props) {
+  // A hidden title alone must not leave an empty row.
+  if (!subtitle && !actions && !keepVisible) return <Title>{title}</Title>;
   return (
-    <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2, mb: 3 }}>
-      <Box sx={{ flex: "1 1 auto", minWidth: 0 }}>
-        <Typography variant="h5" component="h1" sx={{ overflowWrap: "anywhere" }}>
-          {title}
-        </Typography>
-        {subtitle && (
-          <Typography variant="body2" color="text.secondary">
-            {subtitle}
-          </Typography>
-        )}
-      </Box>
-      {actions && <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>{actions}</Box>}
-    </Box>
+    <MainHeader>
+      {keepVisible || subtitle ? (
+        <Box sx={{ flex: "1 1 auto" }}>
+          <Title keepVisible={keepVisible}>{title}</Title>
+          {subtitle && (
+            <Typography variant="body2" color="text.secondary">
+              {subtitle}
+            </Typography>
+          )}
+        </Box>
+      ) : (
+        <Title>{title}</Title>
+      )}
+      {actions && <MainHeaderButtons searchFirst={searchFirst}>{actions}</MainHeaderButtons>}
+    </MainHeader>
   );
 }

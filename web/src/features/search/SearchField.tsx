@@ -63,7 +63,7 @@ export default function SearchField() {
       fullWidth
       size="small"
       role="search"
-      sx={{ maxWidth: 480, mx: "auto" }}
+      sx={{ maxWidth: "480px", mx: "auto" }}
       value={null}
       onChange={(_, value) => open(value)}
       inputValue={input}
@@ -75,7 +75,7 @@ export default function SearchField() {
       getOptionLabel={(option) => (typeof option === "string" ? option : option.label)}
       renderOption={({ key, ...props }, option) => (
         <li key={key} {...props}>
-          <Typography noWrap>{option.label}</Typography>
+          <Typography sx={{ overflowWrap: "anywhere" }}>{option.label}</Typography>
         </li>
       )}
       renderInput={(params) => (
