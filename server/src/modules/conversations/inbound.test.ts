@@ -93,15 +93,39 @@ describe("receiveMessage", () => {
 
   it("applies edits with history and deletes, scoped by chat", async () => {
     const { conversationId } = await receiveMessage(ctx.db, connectionId, inboundText({ id: "e1", body: "first" }));
-    await applyEdit(ctx.db, connectionId, { chatId: CHAT, id: "e1" }, "second");
-    await applyEdit(ctx.db, connectionId, { chatId: CHAT, id: "e1" }, "second");
-    await applyEdit(ctx.db, connectionId, { chatId: "nobody@test", id: "e1" }, "lost");
+    const by = { fromMe: false };
+    await applyEdit(ctx.db, connectionId, { chatId: CHAT, id: "e1", by }, "second");
+    await applyEdit(ctx.db, connectionId, { chatId: CHAT, id: "e1", by }, "second");
+    await applyEdit(ctx.db, connectionId, { chatId: "nobody@test", id: "e1", by }, "lost");
     let res = await owner.inject({ url: `/api/v1/conversations/${conversationId}/messages` });
     const [edited] = res.json().items;
     expect(edited).toMatchObject({ body: "second", isEdited: true, edits: [{ body: "first" }] });
-    await applyDelete(ctx.db, connectionId, { chatId: CHAT, id: "e1" });
+    await applyDelete(ctx.db, connectionId, { chatId: CHAT, id: "e1", by });
     res = await owner.inject({ url: `/api/v1/conversations/${conversationId}/messages` });
     expect(res.json().items[0]).toMatchObject({ isDeleted: true, body: null });
+  });
+
+  it("applies an edit or delete only from the message's author", async () => {
+    const group = { externalId: "group@test", isGroup: true };
+    const { conversationId } = await receiveMessage(ctx.db, connectionId, inboundText({ id: "g1", chat: group, author: { externalId: "ana@test" }, body: "da Ana" }));
+    await receiveMessage(ctx.db, connectionId, inboundText({ id: "g2", chat: group, fromMe: true, body: "meu" }));
+    const ref = (id: string, by: { fromMe: boolean; authorExternalId?: string | null }) => ({ chatId: "group@test", id, by });
+    // Another participant, or someone claiming our own message, changes nothing.
+    expect(await applyDelete(ctx.db, connectionId, ref("g1", { fromMe: false, authorExternalId: "bruno@test" }))).toBe("ignored");
+    expect(await applyEdit(ctx.db, connectionId, ref("g2", { fromMe: false, authorExternalId: "ana@test" }), "hacked")).toBe("ignored");
+    expect(await applyEdit(ctx.db, connectionId, ref("g1", { fromMe: true }), "hacked")).toBe("ignored");
+    let items = (await owner.inject({ url: `/api/v1/conversations/${conversationId}/messages` })).json().items;
+    expect(items.map((m: { body: string; isDeleted: boolean }) => [m.body, m.isDeleted])).toEqual([
+      ["meu", false],
+      ["da Ana", false],
+    ]);
+    await applyEdit(ctx.db, connectionId, ref("g2", { fromMe: true }), "meu editado");
+    await applyDelete(ctx.db, connectionId, ref("g1", { fromMe: false, authorExternalId: "ana@test" }));
+    items = (await owner.inject({ url: `/api/v1/conversations/${conversationId}/messages` })).json().items;
+    expect(items.map((m: { body: string; isDeleted: boolean }) => [m.body, m.isDeleted])).toEqual([
+      ["meu editado", false],
+      [null, true],
+    ]);
   });
 });
 
@@ -128,12 +152,59 @@ describe("unread", () => {
     expect((await owner.inject({ url: "/api/v1/conversations/unread" })).json().items).toEqual([]);
   });
 
-  it("does not count history older than two minutes, but counts a recent backlog", async () => {
-    const { conversationId } = await receiveMessage(ctx.db, connectionId, inboundText({ id: "h1", history: true, sentAt: minutesAgo(30) }));
+  // Contract change of v0.2 review: history never counts (it used to count when under two minutes old).
+  it("never counts history, and history of our own old messages does not hide what arrived", async () => {
+    const { conversationId } = await receiveMessage(ctx.db, connectionId, inboundText({ id: "live", sentAt: minutesAgo(5) }));
+    await receiveMessage(ctx.db, connectionId, inboundText({ id: "h1", history: true, sentAt: minutesAgo(30) }));
+    await receiveMessage(ctx.db, connectionId, inboundText({ id: "h2", history: true, sentAt: new Date(Date.now() - 30_000) }));
+    await receiveMessage(ctx.db, connectionId, inboundText({ id: "h-mine", fromMe: true, history: true, sentAt: minutesAgo(24 * 60) }));
+    expect((await conversation(conversationId)).unreadCount).toBe(1);
+  });
+
+  it("counts a reply in the same second as our send, and sorts it below our message", async () => {
+    // WhatsApp gives whole seconds; our own sends carry milliseconds.
+    const second = Math.floor(Date.now() / 1000) * 1000 - 60_000;
+    const { conversationId } = await receiveMessage(ctx.db, connectionId, inboundText({ id: "mine", fromMe: true, sentAt: new Date(second + 700) }));
+    await receiveMessage(ctx.db, connectionId, inboundText({ id: "reply", sentAt: new Date(second) }));
+    const conv = await conversation(conversationId);
+    expect(conv.unreadCount).toBe(1);
+    expect(conv.lastMessage.id).toBe("reply");
+    const res = await owner.inject({ url: `/api/v1/conversations/${conversationId}/messages` });
+    expect(res.json().items.map((m: { id: string }) => m.id)).toEqual(["reply", "mine"]);
+  });
+
+  it("counts messages delivered late, after the owner read and after our send, though written before", async () => {
+    const { conversationId } = await receiveMessage(ctx.db, connectionId, inboundText({ id: "a", sentAt: minutesAgo(30) }));
+    await receiveMessage(ctx.db, connectionId, inboundText({ id: "mine", fromMe: true, sentAt: minutesAgo(20) }));
+    await owner.inject({ method: "POST", url: `/api/v1/conversations/${conversationId}/read` });
     expect((await conversation(conversationId)).unreadCount).toBe(0);
-    await receiveMessage(ctx.db, connectionId, inboundText({ id: "h2", history: true, sentAt: minutesAgo(1) }));
-    await receiveMessage(ctx.db, connectionId, inboundText({ id: "late", sentAt: minutesAgo(30) }));
+    // The application was offline: these were written before our send and before the read, and arrive now.
+    await receiveMessage(ctx.db, connectionId, inboundText({ id: "late-1", sentAt: minutesAgo(25) }));
+    await receiveMessage(ctx.db, connectionId, inboundText({ id: "late-2", sentAt: minutesAgo(15) }));
     expect((await conversation(conversationId)).unreadCount).toBe(2);
+    expect((await owner.inject({ url: "/api/v1/conversations/unread" })).json().items).toEqual([{ id: conversationId, unreadCount: 2 }]);
+    // Ordered by channel time all the same.
+    const res = await owner.inject({ url: `/api/v1/conversations/${conversationId}/messages` });
+    expect(res.json().items.map((m: { id: string }) => m.id)).toEqual(["late-2", "mine", "late-1", "a"]);
+  });
+
+  it("pages messages of the same second in arrival order, never skipping or repeating one", async () => {
+    const at = minutesAgo(3);
+    // Ids sort opposite to arrival, so only the arrival order can give the expected result.
+    const arrival = ["g", "f", "e", "d", "c", "b", "a"].map((l) => `same-${l}`);
+    let conversationId = "";
+    for (const id of arrival) ({ conversationId } = await receiveMessage(ctx.db, connectionId, inboundText({ id, sentAt: at })));
+    const seen: string[] = [];
+    let before = "";
+    for (;;) {
+      const page = (await owner.inject({ url: `/api/v1/conversations/${conversationId}/messages?limit=3${before && `&before=${before}`}` })).json();
+      seen.push(...page.items.map((m: { id: string }) => m.id));
+      if (!page.hasOlder) break;
+      before = seen.at(-1)!;
+    }
+    expect(seen).toEqual([...arrival].reverse());
+    const around = (await owner.inject({ url: `/api/v1/conversations/${conversationId}/messages?limit=4&around=same-d` })).json();
+    expect(around.items.map((m: { id: string }) => m.id)).toEqual(["same-b", "same-c", "same-d", "same-e"]);
   });
 });
 

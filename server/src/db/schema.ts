@@ -429,6 +429,13 @@ export const messages = pgTable(
     isForwarded: boolean("is_forwarded").notNull().default(false),
     isStarred: boolean("is_starred").notNull().default(false),
     sentAt: timestamptz("sent_at").notNull(),
+    // Channel time cut to whole seconds (channels like WhatsApp give seconds, our own sends carry milliseconds):
+    // messages sort by it, then by arrival (`seq`), then by id.
+    sortAt: timestamp("sort_at")
+      .notNull()
+      .generatedAlwaysAs(sql`date_trunc('second', sent_at at time zone 'UTC')`),
+    // Arrival order of live messages; history sync rows get 0, so they never count as arrived (unread, our last send).
+    seq: bigint("seq", { mode: "number" }).notNull().generatedByDefaultAsIdentity(),
     raw: jsonb("raw"),
     error: jsonb("error").$type<{ message: string; uncertain?: boolean }>(),
     searchText: text("search_text").notNull().default(""),
@@ -437,7 +444,9 @@ export const messages = pgTable(
   (t) => [
     primaryKey({ columns: [t.conversationId, t.id] }),
     unique("messages_client_id_key").on(t.clientId),
-    index("messages_conversation_sent_idx").on(t.conversationId, t.sentAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
+    index("messages_conversation_order_idx").on(t.conversationId, t.sortAt.desc().nullsFirst(), t.seq.desc().nullsFirst(), t.id.desc().nullsFirst()),
+    // Unread: our last message and the messages that arrived after it.
+    index("messages_conversation_seq_idx").on(t.conversationId, t.seq),
     index("messages_search_text_idx").using("gin", t.searchText.op("gin_trgm_ops")),
     // One reaction per author and target: the same author reacting again replaces the row.
     uniqueIndex("messages_reaction_author_key")

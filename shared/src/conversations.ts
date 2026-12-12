@@ -35,6 +35,8 @@ export const MESSAGE_ACK = { failed: -1, pending: 0, sent: 1, server: 2, deliver
 export const conversationListParamsSchema = z.object({
   q: z.string().trim().min(1).max(200).optional(),
   archived: z.stringbool().optional(),
+  /** Conversations linked to this person, archived or not (`archived` is ignored). */
+  personId: idSchema.optional(),
   /** Opaque `nextCursor` of the previous page. */
   cursor: z.string().min(1).max(500).optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),

@@ -32,31 +32,46 @@ function numberOf(node: ts.Expression): number | null {
 
 const keyName = (name: ts.PropertyName) => (ts.isIdentifier(name) || ts.isStringLiteral(name) ? name.text : null);
 
-/** Walks an sx value (object, array, theme callback, conditional...) and reports bare numbers in the wrong place. */
-function scan(node: ts.Node, report: (node: ts.Node, text: string) => void, parentKey: string | null = null): void {
-  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return scan(node.expression, report, parentKey);
-  if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
-    if (ts.isBlock(node.body)) {
-      node.body.statements.forEach((s) => ts.isReturnStatement(s) && s.expression && scan(s.expression, report, parentKey));
-    } else scan(node.body, report, parentKey);
+type Resolve = (name: string) => ts.Node | undefined;
+
+/**
+ * Walks an sx value (object, array, theme callback, conditional...) and reports bare numbers in the wrong place.
+ * A constant of the same file used as the value or spread into it (`sx={base}`, `{ ...base }`) is walked too,
+ * whatever its name.
+ */
+function scan(node: ts.Node, report: (node: ts.Node, text: string) => void, parentKey: string | null = null, resolve: Resolve = () => undefined, seen = new Set<ts.Node>()): void {
+  const next = (child: ts.Node, key: string | null) => scan(child, report, key, resolve, seen);
+  if (ts.isIdentifier(node) && parentKey === null) {
+    const target = resolve(node.text);
+    if (target && !seen.has(target)) {
+      seen.add(target);
+      next(target, null);
+    }
     return;
   }
-  if (ts.isArrayLiteralExpression(node)) return node.elements.forEach((e) => scan(e, report, parentKey));
-  if (ts.isConditionalExpression(node)) {
-    scan(node.whenTrue, report, parentKey);
-    return scan(node.whenFalse, report, parentKey);
+  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node)) return next(node.expression, parentKey);
+  if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
+    if (ts.isBlock(node.body)) {
+      node.body.statements.forEach((s) => ts.isReturnStatement(s) && s.expression && next(s.expression, parentKey));
+    } else next(node.body, parentKey);
+    return;
   }
-  if (ts.isBinaryExpression(node) && LOGICAL.has(node.operatorToken.kind)) return scan(node.right, report, parentKey);
+  if (ts.isArrayLiteralExpression(node)) return node.elements.forEach((e) => next(e, parentKey));
+  if (ts.isConditionalExpression(node)) {
+    next(node.whenTrue, parentKey);
+    return next(node.whenFalse, parentKey);
+  }
+  if (ts.isBinaryExpression(node) && LOGICAL.has(node.operatorToken.kind)) return next(node.right, parentKey);
   if (!ts.isObjectLiteralExpression(node)) {
     const n = parentKey === null ? null : numberOf(node as ts.Expression);
     if (n !== null && parentKey !== null && isWrong(parentKey, n)) report(node, `${parentKey}: ${n}`);
     return;
   }
   for (const prop of node.properties) {
-    if (ts.isSpreadAssignment(prop)) scan(prop.expression, report, null);
+    if (ts.isSpreadAssignment(prop)) next(prop.expression, null);
     else if (ts.isPropertyAssignment(prop)) {
       const key = keyName(prop.name);
-      scan(prop.initializer, report, key !== null && BREAKPOINTS.has(key) ? parentKey : key);
+      next(prop.initializer, key !== null && BREAKPOINTS.has(key) ? parentKey : key);
     }
   }
 }
@@ -78,11 +93,24 @@ function sxRoots(ast: ts.SourceFile): ts.Node[] {
   return roots;
 }
 
+/** The file's constants by name, so a constant used inside sx is walked as sx. */
+function constantsOf(ast: ts.SourceFile): Resolve {
+  const found = new Map<string, ts.Node>();
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) found.set(node.name.text, node.initializer);
+    ts.forEachChild(node, visit);
+  };
+  visit(ast);
+  return (name) => found.get(name);
+}
+
+// Not scanned: `style={{}}` props and styled() objects, where React and emotion read a bare number as pixels.
 describe("units in sx", () => {
   it("has no bare number that sx would not read as intended", () => {
     const problems: string[] = [];
     for (const file of sourceFiles()) {
-      for (const root of sxRoots(file.ast)) scan(root, (node, text) => problems.push(`${file.path}:${lineOf(node)} ${text}`));
+      const resolve = constantsOf(file.ast);
+      for (const root of sxRoots(file.ast)) scan(root, (node, text) => problems.push(`${file.path}:${lineOf(node)} ${text}`), null, resolve);
     }
     expect(problems).toEqual([]);
   });
@@ -91,13 +119,16 @@ describe("units in sx", () => {
     const ast = ts.createSourceFile(
       "x.tsx",
       `const a = <B sx={{ borderRadius: 1, width: 1, pr: 13, p: 2, height: 96, border: 0, md: 1 }} />;
-       const cardSx = (t) => ({ boxShadow: 2, [t.breakpoints.up("md")]: { gap: { xs: 16 } } });`,
+       const cardSx = (t) => ({ boxShadow: 2, [t.breakpoints.up("md")]: { gap: { xs: 16 } } });
+       const base = { mt: 10 }; const plain = { borderRadius: 2 };
+       const b = <B sx={{ ...base }} />; const c = <C sx={plain} />;`,
       ts.ScriptTarget.Latest,
       true,
       ts.ScriptKind.TSX,
     );
     const found: string[] = [];
-    sxRoots(ast).forEach((root) => scan(root, (_, text) => found.push(text)));
-    expect(found).toEqual(["borderRadius: 1", "width: 1", "pr: 13", "boxShadow: 2", "gap: 16"]);
+    const resolve = constantsOf(ast);
+    sxRoots(ast).forEach((root) => scan(root, (_, text) => found.push(text), null, resolve));
+    expect(found).toEqual(["borderRadius: 1", "width: 1", "pr: 13", "boxShadow: 2", "gap: 16", "mt: 10", "borderRadius: 2"]);
   });
 });

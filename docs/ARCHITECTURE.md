@@ -34,24 +34,28 @@ tsconfig.base.json
 shared/src/             zod schemas and types shared by server and web (the API contract)
 server/src/
   app.ts                builds the Fastify instance (used by tests and by main.ts)
-  main.ts               entry point: migrate, start scheduler, listen
+  main.ts               entry point: migrate, load connectors, start connections and scheduler, listen
   config.ts             environment parsing (zod)
   db/schema.ts          ALL tables (single file, the data contract)
   db/client.ts          pool + drizzle instance
   db/migrations/        generated SQL
-  lib/                  errors, auth guard, pagination, text normalization
+  channels/             channel contract (types.ts), registry, runtime (running connections), demo driver
+  lib/                  errors, auth guard, pagination, text normalization, phone matching, media files, events bus, secretBox
   modules/<name>/       routes.ts, service.ts, <name>.test.ts
   modules/index.ts      registers every module (one line per module)
   scheduler/            index.ts (tick + advisory lock), jobs.ts (registration list); jobs: reminders, trash purge
+connectors/whatsapp/    optional WhatsApp channel (@philotes/connector-whatsapp), its own README and licenses
 web/src/
   main.tsx, App.tsx, routes.tsx
-  api/client.ts         fetch wrapper (credentials, CSRF header, error mapping)
-  app/                  layout shell, navigation, theme, auth context
-  components/           shared UI (PageHeader, EmptyState, ConfirmDialog, PersonPicker, ...)
+  api/client.ts         fetch wrapper (credentials, CSRF header, error mapping; JSON or FormData bodies)
+  app/                  layout shell, navigation (top bar / pill), viewport, auth context
+  theme/                tokens.json, createTheme.ts, brand and colour helpers, px()
+  components/           shared UI (MainContainer, MainHeader, BaseModal, FormDialog, ConfirmDialog, EmptyState, PersonPicker, ...)
   features/<name>/      pages, components and hooks of one feature
   i18n/                 index.ts + locales/<lang>/<feature>.json
+docs/ARCHITECTURE.md, docs/DESIGN.md
 docker/Dockerfile, docker-compose.yml, .env.example
-tools/check.sh
+tools/check.sh          install | typecheck | lint | build | test-server | test-web | test-connectors | run
 ```
 
 A feature owns its `server/src/modules/<name>/` and `web/src/features/<name>/` directories and its `web/src/i18n/locales/*/<name>.json` files. Shared files (`db/schema.ts`, `modules/index.ts`, `routes.tsx`, navigation) are written once by the foundation and already reference every v0.1 feature; a feature fills in its own directories and does not edit shared files unless there is no alternative (and then says so in its report).
@@ -61,7 +65,7 @@ A feature owns its `server/src/modules/<name>/` and `web/src/features/<name>/` d
 - Base path `/api/v1`. JSON in and out. Timestamps are ISO 8601 UTC; calendar dates are `YYYY-MM-DD`.
 - Request and response shapes are zod schemas in `shared/src/<feature>.ts`. The server validates input with them; the web infers its types from them. No hand-written duplicate types.
 - Errors: HTTP status plus `{ "error": { "code": "SNAKE_CASE", "message": "human text", "details": {...} } }`. Throw `AppError` from `server/src/lib/errors.ts`; never send ad-hoc shapes. Unknown id → 404 `NOT_FOUND`; invalid body → 400 `VALIDATION_ERROR`; unauthenticated → 401 `UNAUTHENTICATED`.
-- Lists: `?limit=` (default 50, max 200) and `?offset=`; response `{ items, total }`.
+- Lists: `?limit=` (default 50, max 200) and `?offset=`; response `{ items, total }`. Conversations and messages page by cursor instead (see "Routes (v0.2)").
 - Auth: session cookie `philotes_session` (httpOnly, `SameSite=Strict`, `Secure` when the request is HTTPS). Only a hash of the token is stored. Every route under `/api/v1` requires a session except `GET /api/v1/setup/status`, `POST /api/v1/setup`, `POST /api/v1/auth/login` and `GET /api/v1/health`.
 - **The gates look at the route that matched, never at the text of the URL.** The router decodes paths (`/%61pi/v1/people` reaches `/api/v1/people`), so the session check, the request-header check and `Cache-Control: no-store` are applied to every registered route (`!request.is404`); the web app is served by the not-found handler. A test in `auth.test.ts` pins this. Never gate on `request.url`.
 - State-changing requests must carry the header `X-Philotes-Request: 1` (cheap CSRF defence on top of `SameSite=Strict`). The web client adds it. Without it: 403 `CSRF_HEADER_MISSING` (also for setup and login).
@@ -109,6 +113,9 @@ Deleting a person is a soft delete (`deleted_at`). Every query that lists or sea
 | `trash` | list, restore, purge now; scheduled purge | Trash page |
 | `transfer` | import vCard (3.0/4.0) and JSON with preview; export vCard and full JSON | Import/Export page |
 | `merge` | duplicate suggestions, merge two people (moves contact points, fields, groups, relationships, dates, journal links; loser gets `merged_into_id` and goes to trash) | Duplicates page, merge dialog |
+| `connections` (v0.2) | CRUD, start/stop/logout, pairing code; channel runtime in `channels/` | Connections page, pairing dialog |
+| `conversations` (v0.2) | lists, search, start, state, read, person link, messages (send, media, edit, delete, react, star), inbound path | Conversations page, Person page section, realtime layout |
+| `media`, `events` (v0.2) | `GET /media/:id`; SSE stream | used by `conversations` |
 
 The Person page is composed of sections exported by features: `web/src/features/<name>/PersonSection.tsx` exports `default function PersonSection({ personId }: { personId: string })`. The `people` feature owns the page shell and renders the sections of `relationships`, `dates` and `journal`.
 
@@ -190,7 +197,8 @@ Web:
 
 - Server: each module has `<name>.test.ts` covering the happy path, validation errors, 404s and the rules in this document (soft delete filtering, idempotent notifications, merge moving every reference). Tests build the app with `buildApp()` and call it with `app.inject()`; the helper `server/src/test/helpers.ts` (`useTestApp()`) gives each test file its own migrated database (files run in parallel), empties it before every test and creates a logged-in owner with `signUpOwner()`.
 - Web: one test per page for the main rendering path is enough; logic-heavy hooks get their own test.
-- Run with `tools/check.sh test-server [pattern]`, `tools/check.sh test-web [pattern]`, `tools/check.sh typecheck`.
+- Conversations: `modules/conversations/flow.test.ts` walks the whole owner flow on the demo channel (connect, start, send text and media, echo, unread, read, react, edit, delete, archive, link). The WhatsApp connector has its own tests against a fake socket and the real database.
+- Run with `tools/check.sh test-server [pattern]`, `tools/check.sh test-web [pattern]`, `tools/check.sh test-connectors [pattern]`, `tools/check.sh typecheck`.
 
 ## v0.2 contract: design system, conversations, connections
 
@@ -213,18 +221,18 @@ All ids `uuid` (`uuidv7()`), timestamps `timestamptz`.
 | `connections` | `channel text`, `name`, `status` (`disconnected`/`pairing`/`connecting`/`connected`/`error`), `status_detail text`, `enabled boolean`, `config jsonb`, `secret text` (sealed), `sync_cursor text`, `self_external_id text` | One row per account on a channel. `secret` is sealed with `lib/secretBox.ts`; never returned by the API |
 | `identities` | `connection_id` (cascade), `external_id text`, `person_id` (nullable, set null), `display_name`, `phone text`, `avatar_media_id`, `is_group boolean`, `metadata jsonb` | Unique `(connection_id, external_id)`. The other side of a conversation as the channel knows it |
 | `conversations` | `identity_id` (unique, cascade), `connection_id` (cascade), `archived_at`, `blocked_at`, `muted_until`, `cleared_at`, `viewed_at`, `last_message_at` | Exactly one per identity. Index `(coalesce(last_message_at, created_at) desc, id desc)` |
-| `messages` | PK `(conversation_id, id text)`; `client_id text` (unique when not null), `from_me`, `author_identity_id` (groups), `kind text`, `body text`, `ack smallint`, `quoted_id text`, `media_id`, `is_edited`, `is_deleted`, `is_forwarded`, `is_starred`, `sent_at`, `raw jsonb`, `error jsonb`, `search_text` | `id` is the channel's message id and repeats across conversations: every lookup is scoped by conversation. Index `(conversation_id, sent_at desc, id desc)` |
+| `messages` | PK `(conversation_id, id text)`; `client_id text` (unique when not null), `from_me`, `author_identity_id` (groups), `kind text`, `body text`, `ack smallint`, `quoted_id text`, `media_id`, `is_edited`, `is_deleted`, `is_forwarded`, `is_starred`, `sent_at`, `sort_at` (generated: `sent_at` cut to the second, UTC), `seq bigint` (identity: arrival order; 0 for history), `raw jsonb`, `error jsonb`, `search_text` | `id` is the channel's message id and repeats across conversations: every lookup is scoped by conversation. Order `(sort_at, seq, id)`, index `(conversation_id, sort_at desc, seq desc, id desc)`; index `(conversation_id, seq)` for unread (migration `0004`) |
 | `message_edits` | `conversation_id`, `message_id`, `body`, `edited_at` | Previous texts of an edited message |
-| `media_files` | `path text` (relative to `DATA_DIR/media`), `mime`, `size bigint`, `name`, `width`, `height`, `duration_ms`, `thumb_path`, `state` (`ready`/`pending`/`unavailable`) | Bytes live on disk, never in the database |
+| `media_files` | `conversation_id` (cascade), `path text` (relative to `DATA_DIR/media`), `mime`, `size bigint`, `name`, `width`, `height`, `duration_ms`, `thumb_path`, `state` (`ready`/`pending`/`unavailable`) | Bytes live on disk, never in the database |
 | `wa_keys` | PK `(connection_id, type, key)`, `value jsonb` | Key store of the WhatsApp connector |
 | `wa_lid_map` | PK `(connection_id, lid)`, `phone_jid text` | Alternate id ↔ phone id of the WhatsApp connector |
 
 - **People and identities.** An inbound message never creates a person. The identity is created; it is linked to a person automatically when its phone (compared by digits, tolerating the Brazilian ninth digit both ways) or e-mail matches exactly one live person's contact point, otherwise the owner links it (or creates the person from it) in the conversation. Deleting a person for good sets `person_id` null: conversations survive. Merging people moves the identities to the survivor.
 - **Reactions** are rows with `kind = 'reaction'` and `quoted_id` = the target; the same author reacting again replaces the row, an empty body removes it. Reactions never move `last_message_at`, never count as unread and never appear as the preview.
-- **Unread** is derived: inbound messages newer than the latest of our last sent message, `cleared_at` and 7 days ago, capped at 100. Opening a conversation sets `cleared_at`. Nothing is sent to the channel by opening.
+- **Unread** is derived: inbound messages with ack below 4 (read) that arrived after our last message and after `cleared_at`, written in the last 7 days, capped at 100. Opening a conversation sets `cleared_at`. Nothing is sent to the channel by opening.
 - **Ack** is `0` pending, `1` sent to the channel, `2` accepted by the server, `3` delivered, `4` read, `5` played; `-1` failed. It only moves forward; a failure never demotes an accepted message.
 - **Resolving** identity + conversation is race-safe: the unique indexes decide and the loser of a concurrent create adopts the winner's rows.
-- **Archive, block, mute** belong to the conversation. Block calls the channel first and saves nothing if the channel refuses. State that came from the device is not echoed back to the device.
+- **Archive, block, mute** belong to the conversation. Block calls the channel first and saves nothing if the channel refuses; with the channel's driver not loaded it is 409 `CHANNEL_UNAVAILABLE`. State that came from the device is not echoed back to the device.
 
 ### Channels
 
@@ -250,7 +258,7 @@ interface ChannelDriver {
 
 `ChannelHost` is what the server gives a driver, and the only way a driver touches the application: `receiveMessage(inbound)` (the single inbound entry: resolves identity and conversation, stores, emits the event; idempotent by `(conversation, id)`), `updateAck`, `applyEdit`, `applyDelete`, `upsertIdentity`, `setStatus(status, detail?, { qr? })`, `saveSecret`/`loadSecret`, `saveCursor`, `storeMedia(stream, meta)` (enforces the size cap while reading), `logger`, and `db` for a driver's own tables. Drivers register in `server/src/channels/registry.ts`; optional connectors (`connectors/<name>/`, own workspace package `@philotes/connector-<name>`) are loaded with a dynamic `import()` that may fail: a missing connector only means its channel is not offered. The built-in `demo` driver echoes what it is sent and exists for tests and for trying the screens.
 
-- Connections start one after another at boot, with backoff on failure, and stop on shutdown without logging out.
+- Connections start side by side at boot, with backoff on failure, and stop on shutdown without logging out (in parallel, 15 s each, before host calls are refused).
 - Sending: the client chooses `clientId` (`^[A-Za-z0-9_.:-]{1,64}$`); the row is written with ack `0` before the driver is called and updated with the channel id after. Repeating a `clientId` returns the stored message instead of sending again. A failure after the channel may have accepted the message is stored as uncertain (`error.uncertain = true`) and never retried automatically.
 - No send throttles, queues or business-hour rules of any kind.
 
@@ -259,16 +267,43 @@ interface ChannelDriver {
 - `GET /api/v1/events` is a Server-Sent Events stream for the owner. Events carry ids only (`{type: "message", conversationId, id}`, `{type: "conversation", id}`, `{type: "connection", id}`); the web refetches. `server/src/lib/events.ts` exports `publish(event)`.
 - Media is stored under `DATA_DIR/media/<conversation id>/<random>/<sanitized name>` and served only through `GET /api/v1/media/:id` (session required, `Range` supported, `Content-Disposition: attachment` and a neutral type for anything a browser would execute). Default cap 64 MiB per file (`MEDIA_MAX_BYTES`).
 - `SECRET_KEY` (32+ characters, required) seals connection secrets: HKDF then AES-256-GCM, envelope `v1:<base64>`. No plaintext fallback. Losing the key means pairing the connections again.
-- New environment: `SECRET_KEY`, `DATA_DIR` (default `/data`), `MEDIA_MAX_BYTES`.
+- New environment: `SECRET_KEY`, `DATA_DIR` (default `/data`; the `app-data` volume in Docker), `MEDIA_MAX_BYTES`, `ENABLE_DEMO_CHANNEL`.
 
 ### Routes (v0.2)
 
-`/connections` (GET list with capabilities per channel, POST, PATCH `/:id`, DELETE `/:id`), `/connections/:id/start`, `/stop`, `/logout`, `/pairing-code`; `/conversations` (GET `?q&archived&cursor`), `/conversations/:id` (GET, PATCH `archived|muted|blocked`), `/conversations/:id/read`, `/conversations/:id/person` (PUT link, DELETE unlink), `/conversations/:id/messages` (GET `?before&around&q`, POST text, POST `/media` multipart), `/conversations/:id/messages/:messageId` (PATCH edit, DELETE), `.../reaction` (PUT), `.../star` (PUT), `/conversations/unread` (GET), `/conversations/start` (POST `{connectionId, personId | address}`), `/media/:id`, `/events`. Web pages: `/conversations`, `/conversations/:id`, `/connections`.
+All below `/api/v1`, behind the session; every write needs `X-Philotes-Request: 1` (the route walk in `auth.test.ts` checks both on every registered route).
+
+| Feature | Routes |
+|---|---|
+| connections | `GET /connections` (`{items, channels}`: the offered channels with their capabilities), `POST /connections` (created stopped and disabled), `GET\|PATCH\|DELETE /connections/:id` (GET adds `qr`, non-null only while pairing; PATCH changes `name`/`config`; DELETE removes its conversations and files), `POST /connections/:id/start` (sets `enabled`), `POST /connections/:id/stop`, `POST /connections/:id/logout` (both clear `enabled`), `POST /connections/:id/pairing-code` (`{phone}` → `{code}`) |
+| conversations | `GET /conversations` (`q`, `archived`, `personId`, `cursor`, `limit` → `{items, nextCursor}`; without `archived` only non-archived, blocked included; `personId` lists that person's conversations, archived or not), `GET /conversations/unread`, `GET /conversations/search?q=&limit=` (messages across conversations, newest first, `{items, hasMore}`), `POST /conversations/start` (`{connectionId, personId \| address}`), `GET\|PATCH /conversations/:id` (PATCH `{archived?, blocked?, mutedUntil?: ISO \| null}`), `POST /conversations/:id/read`, `PUT\|DELETE /conversations/:id/person` |
+| messages | `GET /conversations/:id/messages` (`before`, `around`, `q`, `limit` → `{items, hasOlder, hasNewer}`, newest first), `POST /conversations/:id/messages` (`{clientId, body, quotedId?}`; 201 new, 200 repeated clientId), `POST /conversations/:id/messages/media` (multipart: the fields `clientId`, `caption`, `quotedId` before the single file part), `PATCH\|DELETE /conversations/:id/messages/:messageId`, `PUT .../:messageId/reaction` (`{emoji}`, empty removes), `PUT .../:messageId/star` (`{starred}`) |
+| media, events | `GET /media/:id` (Range), `GET /events` (SSE) |
+
+Web pages: `/conversations`, `/conversations/:id` (one page component; list and conversation side by side from 900 px), `/connections`. The Person page shows a conversations section (`features/conversations/PersonSection`).
+
+### Decisions made while building v0.2
+
+- **Channel contract location.** `server/src/channels/types.ts` stays in the server (it needs the row and `Db` types); connectors import it from `@philotes/server/channels` (`server/package.json` exports, `declaration: true` in the build). A connector package default-exports one `ChannelDriver`; `CONNECTOR_PACKAGES` in `channels/registry.ts` lists them. A missing package is logged at debug; one that fails for any other reason at warn.
+- **Contract additions.** `resolveAddress?(connectionId, address)` (→ `{externalId, phone?, displayName?}` or null when not reachable; without it a phone-like address becomes its digits); `setStatus(..., { qr?, selfExternalId? })`; `updateAck`/`applyEdit`/`applyDelete` take `MessageRef {chatId, id}`; `storeMedia(stream, {chatId, mime, ...})` creates the identity and conversation when missing; `InboundMessage.history` and `.clientId`; reactions arrive as `kind: "reaction"`; `SentMessage.raw` is stored on the sent row so a driver can answer a resend request after its cache expired. `ChannelRejectedError` = certainly not sent (ack -1); any other error, or no answer within 60 s (`CHANNEL_LIMITS.sendMs`), = uncertain (ack stays 0, never retried). `applyEdit`/`applyDelete` take `AuthoredMessageRef` (`MessageRef` + `by: {fromMe, authorExternalId?}`): applied only when the stored message has the same `from_me` and, when it has an author identity (groups), the same author external id; otherwise ignored and logged at debug. `setStatus(..., { disable: true })` also clears `enabled` (the WhatsApp connector passes it on logout and when the QR limit is reached). `InboundMessage.history` is true only for a history synchronisation; late delivery after downtime is not history.
+- **Order and unread.** Messages sort by channel time cut to the second (`sort_at`: WhatsApp gives whole seconds, our sends carry milliseconds), then by arrival (`seq`), then by id; the `before`/`around` cursors use the same triple, so pages never skip or repeat. Inbound messages are stored with ack 3 (delivered) unless the channel says more; ack ≥ 4 means read elsewhere and does not count. History rows get ack ≥ 4 and `seq` 0, so they never count and never move "our last message". Unread = inbound, not deleted, ack < 4, `seq` above our last message's, `created_at` (arrival, database clock) after `cleared_at` (set with the database's `now()`), `sent_at` within 7 days, capped at 100: a reply in the same second as our send and a message delivered late with an older channel time both count. `/conversations/unread` leaves out archived, blocked and muted conversations. A late message does not move the conversation up: `last_message_at` stays channel time.
+- **Sending.** The row starts with id `local:<clientId>`; the channel's id replaces it, and when the channel's echo already stored that id the two rows merge. Sending to a blocked conversation is 409 `CONVERSATION_BLOCKED`. Edit window 20 minutes; identical text does nothing. Delete happens only after the channel accepted; a provisional row is removed locally only when it certainly was not sent (ack -1), a pending or uncertain one is 409 `MESSAGE_ACTION_NOT_ALLOWED`. An echo carrying the clientId of a row deleted that way is stored as its own message. At boot, before listening, own rows still at ack 0 with a `local:` id and no error (the server stopped mid-send) become uncertain (`markInterruptedSends`).
+- **Mute** is `muted_until` (null = not muted; the web mutes with a far date). **Read** sets `cleared_at` and `viewed_at` and sends nothing to the channel.
+- **Linking.** An identity is linked automatically only when it is created, or when it gets its first phone or e-mail while unlinked, so an unlink by the owner sticks. A linked person in the trash shows as `person: null`.
+- **Media.** `media_files.conversation_id` (cascade) ties a file to its conversation; deleting a connection removes its media folders. A file whose row cannot be written is removed. Names are capped at 200 UTF-8 bytes (the end kept). Image, audio, video and PDF are served inline, judged and labelled by the type's essence (`audio/ogg; codecs=opus` → `audio/ogg`); everything else (svg and html included) as `application/octet-stream` attachments. The connector's temporary files go to `/tmp`, a tmpfs of 256 MiB in the compose file.
+- **Demo channel.** Offered when `NODE_ENV` is not `production` or `ENABLE_DEMO_CHANNEL=true`. Every echo comes from the fixed identity `echo`: start a conversation with the address `echo` to see the answer in the same conversation.
+- **Realtime in the web.** One `EventSource` for the app, mounted by a layout route (`RealtimeLayout`) between the owner guard and the shell; each event maps to query invalidations (`invalidationsFor`), a reconnect refetches everything. The unread total shows on the Conversations nav icon and in the page title.
+- **Outbox in the web.** Every send gets a clientId and shows as pending at once; text sends survive a reload in `localStorage` and are posted again with the same clientId. A stored failure offers Retry, an uncertain one only a manual "Send again", both with a new clientId. A stored item still unsent ten minutes after it was written is never posted again by itself: it is shown with "send again" and "discard". Signing out clears the outbox and the drafts. A message of ours still pending two minutes after it was created is shown as uncertain.
+- **Navigation.** Desktop bar from 1100 px: Home, Conversations, People, Calendar, Reminders, Journal, then "more"; between 900 and 1099 px Reminders and Journal move into "more" and the search field keeps at least 160 px. Phone pill: Home, Conversations, People, Calendar, then "more"; it hides on `/conversations/:id`. `NAV_ITEMS` is the single list.
+- **Location and contact messages** carry only `body`: the WhatsApp connector writes the place's name and address, then `lat, lng` on the last line; contacts are vCard text. The web links the coordinates to openstreetmap.org (opened only when clicked).
+- **Error codes (v0.2):** `CHANNEL_UNAVAILABLE` 409 (channel's driver not loaded), `CHANNEL_UNSUPPORTED` 409, `CHANNEL_REFUSED` 502 (`details.reason`), `MESSAGE_ACTION_NOT_ALLOWED` 409, `EDIT_WINDOW_EXPIRED` 409, `CONVERSATION_BLOCKED` 409. A clientId used in another conversation, an unreachable address and a bad cursor are 400 `VALIDATION_ERROR`; a file over the cap is 413 `PAYLOAD_TOO_LARGE`.
 
 ### WhatsApp connector (`connectors/whatsapp/`)
 
-Optional workspace package with its own `package.json`, `README.md` and license notes; it is the only place that imports the WhatsApp library. Removing the directory removes the channel and its dependencies. One session object per connection: credentials saved through a serialized queue; events buffered from the first instant and replayed in order once the listener is ready; reconnect with backoff, jitter and a generation counter so only one socket lives per connection; `getMessage` answered from stored sent messages; alternate-id (LID) map kept and replies sent to the id the contact wrote from; phone ids always taken from the server's answer, never built from typed digits; presence never set to available on connect; batches processed in order with one failure not stopping the rest.
+Optional workspace package with its own `package.json`, `README.md` and license notes; it is the only place that imports the WhatsApp library (`libzapitu-rf`, patched after install by `scripts/patch-lib.mjs`, which the Dockerfile also runs explicitly so a skipped postinstall fails the build). Removing it removes the channel and its dependencies: delete the directory, its entries in the root `package.json` scripts and the `libsignal` override, its lines in `docker/Dockerfile`, then `tools/check.sh install` (steps in its README). One session object per connection: credentials saved through a serialized queue; events buffered from the first instant and replayed in order once the listener is ready; reconnect with backoff, jitter and a generation counter so only one socket lives per connection; `getMessage` answered from stored sent messages; alternate-id (LID) map kept and replies sent to the id the contact wrote from; phone ids always taken from the server's answer, never built from typed digits; presence never set to available on connect; batches processed in order with one failure not stopping the rest.
 
 ## Not built yet
 
 E-mail, calendar events and tasks, cloud notes/files/photos, assistant, automation, Pix, voice calls, external integrations, CardDAV sync, network graph, map, gifts and loans, API tokens, two-factor authentication, PWA offline mode. The data model leaves room for them; do not build stubs for them.
+
+Gaps of v0.2 conversations: typing indicators and read receipts sent to the channel (no routes; the drivers have `sendTyping`/`markRead`), thumbnails, archive/mute/block state coming from the device (no host method), paging newer messages after an `around` jump (`after`), mute durations, retrying a failed media send, downloading media of the initial history sync, a check for the same account linked on two connections, a watchdog for a silent socket, poll votes. A file of a deleted message stays on disk until its connection is deleted. Deletes by group admins of other participants' messages are ignored (only the author's edit or delete applies). A send that answers after its 60 s limit stays uncertain unless the channel's echo brings its id. Order inside a second assumes our clock and the channel's agree within that second. A start that never resolves is not timed out (it only no longer delays the other connections). Logging out a WhatsApp connection that is not running clears its credentials but cannot unlink the device on the phone (remove it there under linked devices); its stored keys are cleared at the next start.

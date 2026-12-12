@@ -9,10 +9,10 @@ export type ThemeMode = "light" | "dark";
 
 declare module "@mui/material/styles" {
   interface Palette {
-    brand: Pick<Brand, "main" | "contrastText" | "text" | "tint" | "focus">;
+    brand: Pick<Brand, "main" | "contrastText" | "text" | "tint" | "focus" | "control">;
   }
   interface PaletteOptions {
-    brand?: Pick<Brand, "main" | "contrastText" | "text" | "tint" | "focus">;
+    brand?: Pick<Brand, "main" | "contrastText" | "text" | "tint" | "focus" | "control">;
   }
 }
 
@@ -106,7 +106,7 @@ export function createAppTheme(mode: ThemeMode, language = "en"): Theme {
         warning: status("warning"),
         success: status("success"),
         info: status("info"),
-        brand: { main: brand.main, contrastText: brand.contrastText, text: brand.text, tint: brand.tint, focus: brand.focus },
+        brand: { main: brand.main, contrastText: brand.contrastText, text: brand.text, tint: brand.tint, focus: brand.focus, control: brand.control },
         background: { default: t.bg.canvas, paper: t.bg.surface },
         text: { primary: t.fg.default, secondary: t.fg.muted, disabled: t.fg.disabled },
         divider: t.border.default,
@@ -267,6 +267,8 @@ export function createAppTheme(mode: ThemeMode, language = "en"): Theme {
               [SM_DOWN]: { minWidth: pxs(tokens.control.touchTarget), minHeight: pxs(tokens.control.touchTarget) },
             },
             colorInherit: { color: "inherit", "&:hover": { color: "inherit" } },
+            // An icon alone (send) is a control shape: the 3:1 tone, not the fill.
+            colorPrimary: { color: brand.control, "&:hover": { color: brand.control } },
             colorError: { color: t.status.danger.fg, "&:hover": { color: t.status.danger.fg } },
             // A minimum, not a fixed size: the 1.5rem icon grows with the text size.
             sizeSmall: { minWidth: pxs(32), minHeight: pxs(32), padding: 0 },
@@ -338,7 +340,8 @@ export function createAppTheme(mode: ThemeMode, language = "en"): Theme {
               color: t.border.control,
               padding: pxs((tokens.control.height.md - 24) / 2),
               borderRadius: pxs(r.md),
-              "&.Mui-checked, &.MuiCheckbox-indeterminate": { color: brand.main },
+              "&.Mui-checked, &.MuiCheckbox-indeterminate": { color: brand.control },
+              [SM_DOWN]: { padding: pxs((tokens.control.touchTarget - 24) / 2) },
             },
           },
         },
@@ -347,20 +350,24 @@ export function createAppTheme(mode: ThemeMode, language = "en"): Theme {
             root: {
               color: t.border.control,
               padding: pxs((tokens.control.height.md - 24) / 2),
-              "&.Mui-checked": { color: brand.main },
+              "&.Mui-checked": { color: brand.control },
+              [SM_DOWN]: { padding: pxs((tokens.control.touchTarget - 24) / 2) },
             },
           },
         },
         MuiSwitch: {
           styleOverrides: {
-            root: { padding: "8px" },
+            // Below 600px the root (it clips the input, so it is the tap area) grows to 44px; the track keeps its
+            // 42x22 size and the thumb its 1px inset.
+            root: { padding: "8px", [SM_DOWN]: { width: "64px", height: "44px", padding: "11px" } },
             sizeSmall: { padding: "4px" },
             track: { backgroundColor: t.border.control, opacity: 1, borderRadius: pxs(r.pill) },
             thumb: { boxShadow: t.shadow.sm },
             switchBase: {
               // The thumb keeps ≥ 3:1 against its track.
               color: isLight ? t.bg.surface : t.fg.default,
-              "&.Mui-checked + .MuiSwitch-track": { backgroundColor: brand.main, opacity: 1 },
+              [SM_DOWN]: { padding: "12px" },
+              "&.Mui-checked + .MuiSwitch-track": { backgroundColor: brand.control, opacity: 1 },
               "&.Mui-checked .MuiSwitch-thumb": { color: brand.contrastText },
               "&.Mui-disabled + .MuiSwitch-track": { opacity: 0.4 },
               // The switch root clips the round button's ring; the ring goes on the track instead.

@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { beforeEach, describe, expect, it } from "vitest";
 import { mediaFiles } from "../../db/schema.js";
-import { sanitizeFileName } from "../../lib/media.js";
+import { isInlineType, mediaKindOf, sanitizeFileName, storeMedia } from "../../lib/media.js";
 import { inboundText, insertConnection, multipartBody } from "../../test/conversations.js";
 import { type Inject, TEST_APP_OPTIONS, useTestApp } from "../../test/helpers.js";
 import { receiveMessage } from "../conversations/inbound.js";
@@ -31,6 +33,25 @@ describe("sanitizeFileName", () => {
     expect(sanitizeFileName("x..y")).toBe("x.y");
     expect(sanitizeFileName("..")).toBe("file");
     expect(sanitizeFileName(`${"a".repeat(300)}.pdf`)).toMatch(/^a+\.pdf$/);
+  });
+
+  it("caps a name by bytes, keeping the extension and whole characters", () => {
+    for (const long of [`${"文".repeat(90)}.pdf`, `${"😀".repeat(70)}.pdf`]) {
+      const name = sanitizeFileName(long);
+      expect(Buffer.byteLength(name)).toBeLessThanOrEqual(200);
+      expect(name.endsWith(".pdf")).toBe(true);
+      expect(name).not.toContain("\uFFFD");
+      expect(long.endsWith(name)).toBe(true);
+    }
+  });
+});
+
+describe("media types with parameters", () => {
+  it("judges the type by its essence", () => {
+    expect(isInlineType("audio/ogg; codecs=opus")).toBe(true);
+    expect(isInlineType("video/mp4; codecs=avc1")).toBe(true);
+    expect(isInlineType("text/html; charset=utf-8")).toBe(false);
+    expect(mediaKindOf("audio/ogg; codecs=opus")).toBe("audio");
   });
 });
 
@@ -88,6 +109,19 @@ describe("media", () => {
     expect(readdirSync(join(ctx.dataDir, "media", conversationId))).toEqual([]);
     // A file exactly at the cap is accepted.
     expect((await upload("ok.bin", "application/octet-stream", Buffer.alloc(TEST_APP_OPTIONS.mediaMaxBytes))).statusCode).toBe(201);
+  });
+
+  it("serves a voice note stored with codec parameters inline as audio", async () => {
+    const { mediaId } = await storeMedia(ctx.db, ctx.app.media, conversationId, Readable.from([Buffer.from("OggS")]), { mime: "audio/ogg; codecs=opus" });
+    const res = await owner.inject({ url: `/api/v1/media/${mediaId}` });
+    expect(res.headers["content-type"]).toBe("audio/ogg");
+    expect(res.headers["content-disposition"]).toMatch(/^inline/);
+  });
+
+  it("leaves no file behind when its row cannot be written", async () => {
+    const gone = randomUUID();
+    await expect(storeMedia(ctx.db, ctx.app.media, gone, Readable.from([Buffer.from("x")]), { mime: "image/png", name: "a.png" })).rejects.toThrow();
+    expect(readdirSync(join(ctx.dataDir, "media", gone))).toEqual([]);
   });
 
   it("returns the stored message when a clientId repeats", async () => {

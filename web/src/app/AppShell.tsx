@@ -40,7 +40,9 @@ export default function AppShell() {
               Philotes
             </Typography>
             {surface === "topbar" && <TopbarNav />}
-            <Box sx={{ flex: "1 1 120px", minWidth: 0, display: "flex", justifyContent: "flex-end" }}>
+            {/* With the links (900px+) the search keeps 160px: the links give way first (fewer below 1100px,
+                without icons below 1200px). A phone bar has no links and keeps every pixel it can. */}
+            <Box sx={{ flex: "1 1 120px", minWidth: { xs: 0, md: "160px" }, display: "flex", justifyContent: "flex-end" }}>
               <SearchField />
             </Box>
             <Box sx={{ display: "flex", gap: 0.5, flexShrink: 0 }}>

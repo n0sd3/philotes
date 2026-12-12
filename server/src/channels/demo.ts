@@ -10,12 +10,13 @@ export const DEMO_ECHO = { externalId: "echo", displayName: "Echo" } as const;
 const hosts = new Map<string, ChannelHost>();
 
 function echo(host: ChannelHost, text: string): void {
-  // After the send returns, as a real channel answers later; a closed host only loses the echo.
-  setImmediate(() => {
+  // After the send returns, as a real channel answers later; a closed host only loses the echo. It arrives after
+  // our message, so it sorts below it and counts as unread.
+  setTimeout(() => {
     host
       .receiveMessage({ id: `demo-${randomUUID()}`, chat: DEMO_ECHO, fromMe: false, body: text, sentAt: new Date() })
       .catch((error: Error) => host.logger.debug({ err: { message: error.message } }, "demo echo dropped"));
-  });
+  }, 5);
 }
 
 export const demoDriver: ChannelDriver = {

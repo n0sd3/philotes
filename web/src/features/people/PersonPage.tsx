@@ -17,6 +17,7 @@ import { LoadingState } from "../../components/LoadingState";
 import { MainContainer } from "../../components/MainContainer";
 import { PageHeader } from "../../components/PageHeader";
 import { formatInstant } from "../dates/format";
+import ConversationsSection from "../conversations/PersonSection";
 import DatesSection from "../dates/PersonSection";
 import JournalSection from "../journal/PersonSection";
 import RelationshipsSection from "../relationships/PersonSection";
@@ -125,6 +126,7 @@ function PersonView({ person }: { person: Person }) {
         <RelationshipsSection personId={person.id} />
         <DatesSection personId={person.id} />
         <JournalSection personId={person.id} />
+        <ConversationsSection personId={person.id} />
       </Stack>
 
       {editing && <PersonFormDialog person={person} onClose={() => setEditing(false)} />}

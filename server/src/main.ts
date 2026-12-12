@@ -3,12 +3,15 @@ import { loadConnectors } from "./channels/registry.js";
 import { loadConfig } from "./config.js";
 import { createDb, runMigrations } from "./db/client.js";
 import { seed } from "./db/seed.js";
+import { markInterruptedSends } from "./modules/conversations/service.js";
 import { startScheduler } from "./scheduler/index.js";
 
 const config = loadConfig();
 const { pool, db } = createDb(config.databaseUrl);
 await runMigrations(db);
 await seed(db);
+// Before any request: only sends cut off by the previous run are still pending at this point.
+await markInterruptedSends(db);
 
 const app = await buildApp({
   db,
@@ -20,6 +23,7 @@ const app = await buildApp({
   mediaMaxBytes: config.mediaMaxBytes,
   enableDemoChannel: config.enableDemoChannel,
 });
+pool.on("error", (error) => app.log.warn({ err: { message: error.message } }, "database connection lost"));
 const stopScheduler = startScheduler({ pool, db, log: app.log });
 await app.listen({ host: config.host, port: config.port });
 await loadConnectors(app.log);

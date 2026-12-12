@@ -7,6 +7,7 @@ import PersonPage from "./PersonPage";
 vi.mock("../relationships/PersonSection", () => ({ default: ({ personId }: { personId: string }) => <p>relationships:{personId}</p> }));
 vi.mock("../dates/PersonSection", () => ({ default: ({ personId }: { personId: string }) => <p>dates:{personId}</p> }));
 vi.mock("../journal/PersonSection", () => ({ default: ({ personId }: { personId: string }) => <p>journal:{personId}</p> }));
+vi.mock("../conversations/PersonSection", () => ({ default: ({ personId }: { personId: string }) => <p>conversations:{personId}</p> }));
 
 const ID = "01900000-0000-7000-8000-0000000000aa";
 const ROUTE = "/people/:id";
@@ -46,8 +47,8 @@ describe("PersonPage", () => {
     expect(screen.getByText("Example Inc.")).toBeInTheDocument();
     expect(screen.getByText("At school")).toBeInTheDocument();
 
-    const sections = screen.getAllByText(/^(relationships|dates|journal):/).map((el) => el.textContent);
-    expect(sections).toEqual([`relationships:${ID}`, `dates:${ID}`, `journal:${ID}`]);
+    const sections = screen.getAllByText(/^(relationships|dates|journal|conversations):/).map((el) => el.textContent);
+    expect(sections).toEqual([`relationships:${ID}`, `dates:${ID}`, `journal:${ID}`, `conversations:${ID}`]);
   });
 
   it("marks as contacted and moves the person to the trash", async () => {

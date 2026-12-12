@@ -1,0 +1,70 @@
+{
+  "title": "Conexões",
+  "unavailable": "conector não instalado",
+  "channels": {
+    "whatsapp": "WhatsApp",
+    "telegram": "Telegram",
+    "discord": "Discord",
+    "instagram": "Instagram",
+    "messenger": "Messenger",
+    "demo": "Demonstração",
+    "other": "{{channel}}"
+  },
+  "status": {
+    "disconnected": "Desconectada",
+    "pairing": "Aguardando pareamento",
+    "connecting": "Conectando",
+    "connected": "Conectada",
+    "error": "Erro"
+  },
+  "add": {
+    "action": "Adicionar conexão",
+    "title": "Adicionar uma conexão",
+    "submit": "Adicionar",
+    "channel": "Canal",
+    "name": "Nome",
+    "nameHelp": "Por exemplo, o telefone ou a conta que ela usa.",
+    "nameRequired": "Informe um nome"
+  },
+  "actions": {
+    "pair": "Parear {{name}}",
+    "start": "Iniciar {{name}}",
+    "stop": "Parar {{name}}",
+    "logout": "Desconectar {{name}}",
+    "delete": "Excluir {{name}}"
+  },
+  "empty": {
+    "title": "Nenhuma conexão ainda",
+    "description": "Adicione uma conexão para receber e enviar mensagens por um canal.",
+    "noChannels": "Os canais aparecem aqui quando o conector deles está instalado no servidor."
+  },
+  "logout": {
+    "title": "Desconectar {{name}}?",
+    "message": "Isso desvincula o aparelho da conta. Para usá-la de novo será preciso parear outra vez. As conversas são mantidas.",
+    "confirm": "Desconectar"
+  },
+  "delete": {
+    "title": "Excluir {{name}}?",
+    "message": "As conversas, mensagens e arquivos dela são excluídos junto. Não é possível desfazer."
+  },
+  "pairing": {
+    "title": "Parear {{name}}",
+    "byQr": "Código QR",
+    "byCode": "Número de telefone",
+    "qrTitle": "Código QR de pareamento",
+    "qrHelp": "No celular, abra os aparelhos conectados do app e leia este código.",
+    "waitingQr": "Aguardando o código QR…",
+    "phone": "Número de telefone",
+    "phoneHelp": "O número da conta, com o código do país.",
+    "getCode": "Obter o código",
+    "code": "Código de pareamento",
+    "codeHelp": "No celular, escolha conectar com número de telefone e digite este código.",
+    "connected": "Conectada. Você pode fechar esta janela.",
+    "restart": "Iniciar de novo"
+  },
+  "errors": {
+    "CHANNEL_UNAVAILABLE": "Este canal não está disponível nesta instalação.",
+    "CHANNEL_UNSUPPORTED": "Este canal não permite esta ação.",
+    "CHANNEL_REFUSED": "O canal recusou a ação."
+  }
+}

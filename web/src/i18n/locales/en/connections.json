@@ -1,0 +1,70 @@
+{
+  "title": "Connections",
+  "unavailable": "connector not installed",
+  "channels": {
+    "whatsapp": "WhatsApp",
+    "telegram": "Telegram",
+    "discord": "Discord",
+    "instagram": "Instagram",
+    "messenger": "Messenger",
+    "demo": "Demo",
+    "other": "{{channel}}"
+  },
+  "status": {
+    "disconnected": "Disconnected",
+    "pairing": "Waiting for pairing",
+    "connecting": "Connecting",
+    "connected": "Connected",
+    "error": "Error"
+  },
+  "add": {
+    "action": "Add connection",
+    "title": "Add a connection",
+    "submit": "Add",
+    "channel": "Channel",
+    "name": "Name",
+    "nameHelp": "For example, the phone or account it uses.",
+    "nameRequired": "Enter a name"
+  },
+  "actions": {
+    "pair": "Pair {{name}}",
+    "start": "Start {{name}}",
+    "stop": "Stop {{name}}",
+    "logout": "Disconnect {{name}}",
+    "delete": "Delete {{name}}"
+  },
+  "empty": {
+    "title": "No connections yet",
+    "description": "Add a connection to receive and send messages through a channel.",
+    "noChannels": "Channels appear here when their connector is installed on the server."
+  },
+  "logout": {
+    "title": "Disconnect {{name}}?",
+    "message": "This unlinks the device from the account. To use it again you will have to pair it again. Conversations are kept.",
+    "confirm": "Disconnect"
+  },
+  "delete": {
+    "title": "Delete {{name}}?",
+    "message": "Its conversations, messages and files are deleted with it. This cannot be undone."
+  },
+  "pairing": {
+    "title": "Pair {{name}}",
+    "byQr": "QR code",
+    "byCode": "Phone number",
+    "qrTitle": "Pairing QR code",
+    "qrHelp": "On the phone, open the app's linked devices and scan this code.",
+    "waitingQr": "Waiting for the QR code…",
+    "phone": "Phone number",
+    "phoneHelp": "The number of the account, with the country code.",
+    "getCode": "Get the code",
+    "code": "Pairing code",
+    "codeHelp": "On the phone, choose to link with a phone number and type this code.",
+    "connected": "Connected. You can close this window.",
+    "restart": "Start again"
+  },
+  "errors": {
+    "CHANNEL_UNAVAILABLE": "This channel is not available in this installation.",
+    "CHANNEL_UNSUPPORTED": "This channel does not support this action.",
+    "CHANNEL_REFUSED": "The channel refused the action."
+  }
+}

@@ -2,15 +2,17 @@ import { and, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEMO_ECHO } from "../../channels/demo.js";
 import { registerDriver } from "../../channels/registry.js";
+import { CHANNEL_LIMITS } from "../../channels/runtime.js";
 import { type ChannelDriver, type ChannelHost, ChannelRejectedError, type SendTarget } from "../../channels/types.js";
 import { conversations, messages } from "../../db/schema.js";
 import { inboundText, insertConnection } from "../../test/conversations.js";
 import { type Inject, useTestApp } from "../../test/helpers.js";
 import { receiveMessage } from "./inbound.js";
+import { markInterruptedSends } from "./service.js";
 
 // A driver whose answers each test decides.
 const calls: string[] = [];
-let behaviour: { send?: (target: SendTarget, text: string) => Promise<{ id: string; ack?: number }>; refuse?: boolean } = {};
+let behaviour: { send?: (target: SendTarget, text: string) => Promise<{ id: string; ack?: number; raw?: unknown }>; refuse?: boolean } = {};
 let fakeHost: ChannelHost | undefined;
 const fake: ChannelDriver = {
   channel: "fake",
@@ -72,6 +74,13 @@ describe("sending", () => {
     expect(bad.statusCode).toBe(400);
   });
 
+  it("stores the channel's raw form of a sent message for later resends", async () => {
+    behaviour.send = async () => ({ id: "ch-raw", raw: { key: { id: "ch-raw" }, message: { text: "x" } } });
+    await send("raw", "client-raw");
+    const [row] = await ctx.db.select({ raw: messages.raw }).from(messages).where(eq(messages.id, "ch-raw"));
+    expect(row!.raw).toEqual({ key: { id: "ch-raw" }, message: { text: "x" } });
+  });
+
   it("stores a refusal as failed and an unknown outcome as uncertain", async () => {
     behaviour.send = async () => {
       throw new ChannelRejectedError("not connected");
@@ -87,6 +96,41 @@ describe("sending", () => {
     expect(calls).toEqual(["send:one", "send:two"]);
   });
 
+  it("stores a send the channel does not answer in time as uncertain", async () => {
+    const limit = CHANNEL_LIMITS.sendMs;
+    CHANNEL_LIMITS.sendMs = 50;
+    try {
+      behaviour.send = () => new Promise(() => {});
+      const res = await send("silence");
+      expect(res.statusCode).toBe(201);
+      expect(res.json()).toMatchObject({ ack: 0, error: { uncertain: true } });
+    } finally {
+      CHANNEL_LIMITS.sendMs = limit;
+    }
+  });
+
+  it("marks sends cut off by a stop as uncertain at boot, and nothing else", async () => {
+    const row = (id: string, ack: number, error: { message: string; uncertain?: boolean } | null = null) => ({
+      conversationId,
+      id,
+      clientId: id.replace("local:", ""),
+      fromMe: true,
+      body: id,
+      ack,
+      error,
+      sentAt: new Date(),
+    });
+    await ctx.db.insert(messages).values([row("local:cut", 0), row("local:failed", -1, { message: "refused" }), row("local:unsure", 0, { message: "x", uncertain: true })]);
+    await send("ok", "client-ok");
+    expect(await markInterruptedSends(ctx.db)).toBe(1);
+    const rows = await ctx.db.select({ id: messages.id, ack: messages.ack, error: messages.error }).from(messages).where(eq(messages.fromMe, true));
+    const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+    expect(byId["local:cut"]).toMatchObject({ ack: 0, error: { uncertain: true } });
+    expect(byId["local:failed"]).toMatchObject({ ack: -1, error: { message: "refused" } });
+    expect(byId["local:unsure"]!.error).toEqual({ message: "x", uncertain: true });
+    expect(byId["ch-1"]!.error).toBeNull();
+  });
+
   it("keeps one row when the channel's echo arrives before the send returns", async () => {
     behaviour.send = async (target) => {
       await fakeHost!.receiveMessage(inboundText({ id: "ch-echo", chat: { externalId: target.chatId }, fromMe: true, body: "eco", ack: 2 }));
@@ -95,6 +139,20 @@ describe("sending", () => {
     const res = await send("eco", "client-echo");
     expect(res.json()).toMatchObject({ id: "ch-echo", clientId: "client-echo", ack: 2 });
     expect(await ctx.db.$count(messages, eq(messages.body, "eco"))).toBe(1);
+  });
+
+  it("keeps our message's arrival place when a reply comes before the channel's echo", async () => {
+    await owner.inject({ method: "POST", url: `/api/v1/conversations/${conversationId}/read` });
+    behaviour.send = async (target) => {
+      await fakeHost!.receiveMessage(inboundText({ id: "reply", chat: { externalId: target.chatId }, body: "resposta" }));
+      await fakeHost!.receiveMessage(inboundText({ id: "ch-merge", chat: { externalId: target.chatId }, fromMe: true, body: "pergunta", ack: 2 }));
+      return { id: "ch-merge", ack: 1 };
+    };
+    await send("pergunta", "client-merge");
+    const conv = (await owner.inject({ url: `/api/v1/conversations/${conversationId}` })).json();
+    expect(conv.unreadCount).toBe(1);
+    const items = (await owner.inject({ url: `/api/v1/conversations/${conversationId}/messages` })).json().items;
+    expect(items.slice(0, 2).map((m: { id: string }) => m.id)).toEqual(["reply", "ch-merge"]);
   });
 
   it("refuses to send to a blocked conversation and a channel that is not loaded", async () => {
@@ -147,6 +205,31 @@ describe("editing, deleting, reacting", () => {
     expect(list.json().items[0]).toMatchObject({ id, body: null, isDeleted: true });
   });
 
+  it("refuses to delete a pending or uncertain send; removes a failed one locally only", async () => {
+    await ctx.db.insert(messages).values({ conversationId, id: "local:pending", clientId: "pending", fromMe: true, body: "p", ack: 0, sentAt: new Date() });
+    behaviour.send = async () => {
+      throw new Error("timeout after the upload");
+    };
+    const uncertain = (await send("unsure")).json();
+    behaviour.send = async () => {
+      throw new ChannelRejectedError("not connected");
+    };
+    const failed = (await send("failed")).json();
+    const del = (id: string) => owner.inject({ method: "DELETE", url: `/api/v1/conversations/${conversationId}/messages/${id}` });
+    for (const id of ["local:pending", uncertain.id]) {
+      const res = await del(id);
+      expect(res.statusCode, id).toBe(409);
+      expect(res.json().error.code).toBe("MESSAGE_ACTION_NOT_ALLOWED");
+    }
+    expect((await del(failed.id)).statusCode).toBe(204);
+    expect(calls.filter((c) => c.startsWith("delete"))).toEqual([]);
+    // The channel delivered it after all: its echo shows as its own message, not inside the deleted row.
+    await receiveMessage(ctx.db, connectionId, inboundText({ id: "ch-late", fromMe: true, clientId: "c-failed", body: "failed" }));
+    const items = (await owner.inject({ url: `/api/v1/conversations/${conversationId}/messages` })).json().items;
+    expect(items.find((m: { id: string }) => m.id === "ch-late")).toMatchObject({ body: "failed", isDeleted: false });
+    expect(items.find((m: { id: string }) => m.id === failed.id)).toMatchObject({ isDeleted: true });
+  });
+
   it("replaces and removes the owner's reaction and stars locally", async () => {
     const url = `/api/v1/conversations/${conversationId}/messages/hello`;
     await owner.inject({ method: "PUT", url: `${url}/reaction`, payload: { emoji: "👍" } });
@@ -174,6 +257,15 @@ describe("conversation state", () => {
     expect(res.json().archivedAt).not.toBeNull();
     expect((await owner.inject({ url: "/api/v1/conversations" })).json().items).toEqual([]);
     expect((await owner.inject({ url: "/api/v1/conversations?archived=true" })).json().items).toHaveLength(1);
+  });
+
+  it("does not block when the channel's driver is not loaded", async () => {
+    const gone = await insertConnection(ctx.db, "not-installed");
+    const { conversationId: other } = await receiveMessage(ctx.db, gone, inboundText());
+    const res = await owner.inject({ method: "PATCH", url: `/api/v1/conversations/${other}`, payload: { blocked: true } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe("CHANNEL_UNAVAILABLE");
+    expect((await owner.inject({ url: `/api/v1/conversations/${other}` })).json().blockedAt).toBeNull();
   });
 });
 

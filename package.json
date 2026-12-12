@@ -6,16 +6,17 @@
   "workspaces": [
     "shared",
     "server",
+    "connectors/*",
     "web"
   ],
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "typecheck": "tsc -p shared && tsc -p server && tsc -p web",
+    "typecheck": "tsc -p shared && tsc -p server && tsc -p connectors/whatsapp && tsc -p web",
     "lint": "eslint .",
-    "build": "npm run build -w shared && npm run build -w server && npm run build -w web",
-    "test": "npm run test -w server && npm run test -w web"
+    "build": "npm run build -w shared && npm run build -w server && npm run build -w @philotes/connector-whatsapp && npm run build -w web",
+    "test": "npm run test -w server && npm run test -w @philotes/connector-whatsapp && npm run test -w web"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -26,5 +27,8 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
     "vitest": "5.1.2"
+  },
+  "overrides": {
+    "libsignal": "https://codeload.github.com/renatoiub/libsignal-node/tar.gz/4d08331a833727c338c1a90041d17b870210dfae"
   }
 }

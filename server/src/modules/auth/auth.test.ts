@@ -127,6 +127,17 @@ describe("authentication guard", () => {
       if (res.statusCode !== 401) open.push(`${method} ${path} -> ${res.statusCode}`);
     }
     expect(open).toEqual([]);
+
+    // With a valid session, every write still needs the request header (uploads and pairing included).
+    const owner = await login();
+    const cookies = { philotes_session: sessionCookie(owner).split("=")[1]! };
+    const unguarded: string[] = [];
+    for (const { method, path } of routes) {
+      if (method === "GET") continue;
+      const res = await ctx.app.inject({ method: method as "POST", url: path, cookies });
+      if (res.statusCode !== 403 || res.json().error.code !== "CSRF_HEADER_MISSING") unguarded.push(`${method} ${path} -> ${res.statusCode}`);
+    }
+    expect(unguarded).toEqual([]);
   });
 
   it("guards the route that matched, however the path was written", async () => {

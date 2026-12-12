@@ -9,6 +9,11 @@ export type Db = NodePgDatabase<typeof schema>;
 /** Opens a pool. When the URL has no password, `pg` reads it from `PGPASSWORD`. */
 export function createDb(connectionString: string, max = 10): { pool: pg.Pool; db: Db } {
   const pool = new pg.Pool({ connectionString, max });
+  // A connection the server closes (restart, failover) emits "error"; with no listener that is an uncaught
+  // exception and the process stops. The pool discards the connection and a query in flight rejects to its caller.
+  const ignore = () => undefined;
+  pool.on("error", ignore);
+  pool.on("connect", (client) => client.on("error", ignore));
   return { pool, db: drizzle({ client: pool, schema }) };
 }
 

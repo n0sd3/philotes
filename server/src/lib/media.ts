@@ -29,8 +29,25 @@ export function sanitizeFileName(name: string | null | undefined): string {
     .replace(/[\p{Cc}\p{Cf}]/gu, "")
     .replace(/\.{2,}/g, ".")
     .replace(/^[.\s]+|[.\s]+$/g, "");
-  // Keeps the end of a long name, where the extension is.
-  return (clean.length > 120 ? clean.slice(-120) : clean) || "file";
+  return keepTailBytes(clean, NAME_MAX_BYTES) || "file";
+}
+
+/** File systems cap a name at 255 bytes (not characters); this leaves room and stays below it. */
+const NAME_MAX_BYTES = 200;
+
+/** The end of `text` (where the extension is) in at most `max` UTF-8 bytes, cut between characters. */
+function keepTailBytes(text: string, max: number): string {
+  if (Buffer.byteLength(text) <= max) return text;
+  const chars = [...text];
+  let bytes = 0;
+  let start = chars.length;
+  while (start > 0) {
+    const size = Buffer.byteLength(chars[start - 1]!);
+    if (bytes + size > max) break;
+    bytes += size;
+    start--;
+  }
+  return chars.slice(start).join("");
 }
 
 /** Counts bytes while they pass and fails as soon as the cap is crossed, before the rest is read. */
@@ -57,28 +74,29 @@ export async function storeMedia(
   const dir = posix.join(conversationId, randomBytes(8).toString("hex"));
   const name = sanitizeFileName(meta.name);
   const absoluteDir = join(mediaRoot(config), dir);
-  await mkdir(absoluteDir, { recursive: true });
   const cap = new ByteCap(config.maxBytes);
+  // A file whose row was never written could not be found or deleted later: any failure removes it.
   try {
+    await mkdir(absoluteDir, { recursive: true });
     await pipeline(stream, cap, createWriteStream(join(absoluteDir, name), { flags: "wx" }));
+    const [row] = await db
+      .insert(mediaFiles)
+      .values({
+        conversationId,
+        path: posix.join(dir, name),
+        mime: meta.mime || "application/octet-stream",
+        size: cap.size,
+        name: meta.name ? name : null,
+        width: meta.width ?? null,
+        height: meta.height ?? null,
+        durationMs: meta.durationMs ?? null,
+      })
+      .returning({ id: mediaFiles.id });
+    return { mediaId: row!.id, size: cap.size };
   } catch (error) {
     await rm(absoluteDir, { recursive: true, force: true });
     throw error;
   }
-  const [row] = await db
-    .insert(mediaFiles)
-    .values({
-      conversationId,
-      path: posix.join(dir, name),
-      mime: meta.mime || "application/octet-stream",
-      size: cap.size,
-      name: meta.name ? name : null,
-      width: meta.width ?? null,
-      height: meta.height ?? null,
-      durationMs: meta.durationMs ?? null,
-    })
-    .returning({ id: mediaFiles.id });
-  return { mediaId: row!.id, size: cap.size };
 }
 
 /** Absolute path of a stored file; refuses anything that would leave the media directory. */
@@ -96,14 +114,19 @@ export async function removeConversationMedia(config: MediaConfig, conversationI
 
 const INLINE_TYPES = /^(image\/(png|jpeg|gif|webp|avif|heic|heif)|audio\/[\w.+-]+|video\/[\w.+-]+|application\/pdf)$/;
 
+/** The type without its parameters: "audio/ogg; codecs=opus" → "audio/ogg". */
+export function mimeEssence(mime: string): string {
+  return mime.split(";")[0]!.trim().toLowerCase();
+}
+
 /** Types a browser may show inline; anything else (html, svg, scripts...) is served as a neutral download. */
 export function isInlineType(mime: string): boolean {
-  return INLINE_TYPES.test(mime.toLowerCase());
+  return INLINE_TYPES.test(mimeEssence(mime));
 }
 
 /** Kind of message for an uploaded file. */
 export function mediaKindOf(mime: string): "image" | "video" | "audio" | "document" {
-  const type = mime.toLowerCase();
+  const type = mimeEssence(mime);
   if (/^image\/(png|jpeg|gif|webp|avif|heic|heif)$/.test(type)) return "image";
   if (type.startsWith("video/")) return "video";
   if (type.startsWith("audio/")) return "audio";

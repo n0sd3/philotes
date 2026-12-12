@@ -1,6 +1,7 @@
 // The brand colour, adjusted per mode so that it always keeps its contrast:
 // text on a contained fill ≥ 4.5:1, brand as text/icon ≥ 4.5:1 on canvas, surface and subtle,
-// focus ring ≥ 3:1, and brand text on the selected tint ≥ 4.5:1. The hue is kept; only lightness moves.
+// focus ring ≥ 3:1, brand text on the selected tint ≥ 4.5:1, and the brand as a control shape (checked box, switch
+// track, icon-only primary button) ≥ 3:1 on every surface. The hue is kept; only lightness moves.
 import { contrast, desaturate, mix } from "./color";
 
 const WHITE = "#ffffff";
@@ -13,6 +14,7 @@ export type Brand = {
   contrastText: string;
   text: string;
   focus: string;
+  control: string;
   tint: string;
 };
 
@@ -30,7 +32,7 @@ const minContrast = (c: string, bgs: string[]) => Math.min(...bgs.map((b) => con
 export function deriveBrand(
   input: string,
   mode: "light" | "dark",
-  bg: { canvas: string; surface: string; subtle: string },
+  bg: { canvas: string; surface: string; subtle: string; raised: string },
 ): Brand {
   const base = mode === "dark" ? desaturate(input, 0.2) : input;
   const bgs = [bg.canvas, bg.surface, bg.subtle];
@@ -48,6 +50,8 @@ export function deriveBrand(
   const tintOf = (c: string) => mix(bg.surface, c, mode === "light" ? 0.1 : 0.18);
   const text = walk(base, textTarget, (c) => minContrast(c, bgs) >= 4.5 && contrast(c, tintOf(c)) >= 4.5);
   const focus = walk(text, textTarget, (c) => minContrast(c, bgs) >= 3);
+  // Dialogs and menus are raised: a checked box there must stand out as much as on the page.
+  const control = walk(base, textTarget, (c) => minContrast(c, [...bgs, bg.raised]) >= 3);
 
-  return { main, hover, active, contrastText, text, focus, tint: tintOf(text) };
+  return { main, hover, active, contrastText, text, focus, control, tint: tintOf(text) };
 }

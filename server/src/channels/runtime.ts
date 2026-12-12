@@ -1,6 +1,6 @@
 // Runs the connections of one app instance: starts and stops drivers, hands each connection its ChannelHost,
-// keeps the pairing QR in memory. Connections start one after another at boot, with backoff on failure, and
-// stop on shutdown without logging out.
+// keeps the pairing QR in memory. Connections start side by side at boot, with backoff on failure, and stop on
+// shutdown without logging out.
 import type { ConnectionChannel } from "@philotes/shared";
 import { asc, eq, getTableColumns } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
@@ -16,6 +16,18 @@ import type { ChannelDriver, ChannelHost, ConnectionRow } from "./types.js";
 
 const RETRY_BASE_MS = 15_000;
 const RETRY_MAX_MS = 5 * 60_000;
+
+/** How long the server waits for a driver: a send (then stored as uncertain) and a stop at shutdown. Tests lower them. */
+export const CHANNEL_LIMITS = { sendMs: 60_000, stopMs: 15_000 };
+
+/** Rejects with `message` when `promise` has not settled within `ms` (the promise itself keeps running). */
+export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 export type ChannelRuntimeOptions = {
   db: Db;
@@ -33,6 +45,11 @@ export class ChannelRuntime {
   private readonly qr = new Map<string, string>();
   private readonly running = new Map<string, ChannelDriver>();
   private readonly retries = new Map<string, NodeJS.Timeout>();
+  /** Bumped by every stop: a start that resolves after a stop sees it and undoes itself. */
+  private readonly generation = new Map<string, number>();
+  /** Shutdown began: nothing starts any more. */
+  private stopping = false;
+  /** Shutdown finished stopping the drivers: host calls are refused. */
   private closed = false;
 
   constructor(private readonly options: ChannelRuntimeOptions) {}
@@ -59,12 +76,19 @@ export class ChannelRuntime {
     const driver = this.driverFor(row.channel);
     if (!driver) throw new AppError(409, "CHANNEL_UNAVAILABLE", "This channel is not available in this installation");
     this.cancelRetry(connectionId);
+    const generation = this.generation.get(connectionId) ?? 0;
     await driver.start(row, this.host(row.id));
+    // Stopped while starting (POST /stop, shutdown): undo this start instead of registering it.
+    if (this.stopping || (this.generation.get(connectionId) ?? 0) !== generation) {
+      await driver.stop(connectionId, { logout: false });
+      return;
+    }
     this.running.set(row.id, driver);
   }
 
   /** Stops a connection; `logout` also forgets the pairing on the channel's side. */
   async stop(connectionId: string, channel: string, logout: boolean): Promise<void> {
+    this.generation.set(connectionId, (this.generation.get(connectionId) ?? 0) + 1);
     this.cancelRetry(connectionId);
     this.qr.delete(connectionId);
     const driver = this.running.get(connectionId) ?? this.driverFor(channel);
@@ -72,44 +96,60 @@ export class ChannelRuntime {
     await driver?.stop(connectionId, { logout });
   }
 
-  /** Boot: enabled connections start one after another; a failure is retried with backoff (15 s doubling to 5 min). */
+  /** Boot: enabled connections start side by side, so one that hangs delays no other; a failure is retried with backoff (15 s doubling to 5 min). */
   async startAll(): Promise<void> {
     const rows = await this.options.db
       .select({ id: connections.id })
       .from(connections)
       .where(eq(connections.enabled, true))
       .orderBy(asc(connections.createdAt));
-    for (const { id } of rows) await this.startWithRetry(id, 0);
+    await Promise.all(rows.map(({ id }) => this.startWithRetry(id, 0)));
   }
 
-  /** Shutdown: stops every running connection without logging out. */
+  /**
+   * Shutdown: stops every running connection without logging out, in parallel, each stop limited in time. Host
+   * calls keep working until the stops end, so a driver can drain its queue and save its credentials.
+   */
   async stopAll(): Promise<void> {
-    this.closed = true;
+    this.stopping = true;
     for (const timer of this.retries.values()) clearTimeout(timer);
     this.retries.clear();
-    for (const [id, driver] of this.running) {
-      await driver.stop(id, { logout: false }).catch((error: Error) => this.options.log.warn({ connectionId: id, err: { message: error.message } }, "connection did not stop cleanly"));
-    }
+    await Promise.all(
+      [...this.running].map(([id, driver]) =>
+        withTimeout(driver.stop(id, { logout: false }), CHANNEL_LIMITS.stopMs, "stop timed out").catch((error: Error) =>
+          this.options.log.warn({ connectionId: id, err: { message: error.message } }, "connection did not stop cleanly"),
+        ),
+      ),
+    );
+    this.closed = true;
     this.running.clear();
     this.qr.clear();
   }
 
+  /** Never rejects: it runs from timers and from startAll, where a rejection would end the process or the loop. */
   private async startWithRetry(connectionId: string, attempt: number): Promise<void> {
-    if (this.closed) return;
-    const row = await this.row(connectionId);
-    // It may have been stopped, disabled or deleted while waiting for the retry.
-    if (!row?.enabled || this.running.has(connectionId)) return;
+    if (this.stopping) return;
+    let channel: string | undefined;
     try {
+      const row = await this.row(connectionId);
+      // It may have been stopped, disabled or deleted while waiting for the retry.
+      if (!row?.enabled || this.running.has(connectionId)) return;
+      channel = row.channel;
       await this.start(connectionId);
     } catch (error) {
-      if (this.closed) return;
+      if (this.stopping) return;
       const retryInMs = Math.min(RETRY_BASE_MS * 2 ** attempt, RETRY_MAX_MS);
-      this.options.log.warn({ connectionId, channel: row.channel, err: { message: (error as Error).message }, retryInMs }, "connection failed to start");
-      await this.options.db.update(connections).set({ status: "error" }).where(eq(connections.id, connectionId));
+      this.options.log.warn({ connectionId, channel, err: { message: (error as Error).message }, retryInMs }, "connection failed to start");
+      // The database itself may be what failed.
+      await this.options.db
+        .update(connections)
+        .set({ status: "error" })
+        .where(eq(connections.id, connectionId))
+        .catch(() => undefined);
       publish({ type: "connection", id: connectionId });
       const timer = setTimeout(() => {
         this.retries.delete(connectionId);
-        void this.startWithRetry(connectionId, attempt + 1);
+        this.startWithRetry(connectionId, attempt + 1).catch((e: Error) => this.options.log.error({ connectionId, err: { message: e.message } }, "connection retry failed"));
       }, retryInMs);
       timer.unref();
       this.retries.set(connectionId, timer);
@@ -133,14 +173,21 @@ export class ChannelRuntime {
       if (this.closed) throw new Error("The server is shutting down");
     };
     const byId = eq(connections.id, connectionId);
+    const logger = this.options.log.child({ connectionId });
     return {
       connectionId,
       db,
-      logger: this.options.log.child({ connectionId }),
+      logger,
       receiveMessage: async (message) => (open(), inbound.receiveMessage(db, connectionId, message)),
       updateAck: async (ref, ack) => (open(), inbound.updateAck(db, connectionId, ref, ack)),
-      applyEdit: async (ref, body, editedAt) => (open(), inbound.applyEdit(db, connectionId, ref, body, editedAt)),
-      applyDelete: async (ref) => (open(), inbound.applyDelete(db, connectionId, ref)),
+      applyEdit: async (ref, body, editedAt) => {
+        open();
+        if ((await inbound.applyEdit(db, connectionId, ref, body, editedAt)) === "ignored") logger.debug({ chatId: ref.chatId, messageId: ref.id }, "edit by someone other than the author ignored");
+      },
+      applyDelete: async (ref) => {
+        open();
+        if ((await inbound.applyDelete(db, connectionId, ref)) === "ignored") logger.debug({ chatId: ref.chatId, messageId: ref.id }, "delete by someone other than the author ignored");
+      },
       upsertIdentity: async (party) => {
         open();
         const identity = await inbound.resolveIdentity(db, connectionId, party);
@@ -151,7 +198,12 @@ export class ChannelRuntime {
         if (status === "pairing" && opts?.qr) this.qr.set(connectionId, opts.qr);
         else if (status !== "pairing") this.qr.delete(connectionId);
         const selfExternalId = opts?.selfExternalId === undefined ? {} : { selfExternalId: opts.selfExternalId };
-        await db.update(connections).set({ status, statusDetail: detail ?? null, ...selfExternalId }).where(byId);
+        // Logged out or out of QR codes: the next boot must not start it again by itself.
+        if (opts?.disable) this.cancelRetry(connectionId);
+        await db
+          .update(connections)
+          .set({ status, statusDetail: detail ?? null, ...selfExternalId, ...(opts?.disable && { enabled: false }) })
+          .where(byId);
         publish({ type: "connection", id: connectionId });
       },
       saveSecret: async (value) => {

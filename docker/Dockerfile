@@ -5,14 +5,22 @@ COPY package.json package-lock.json tsconfig.base.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/
 COPY web/package.json web/
+# The optional WhatsApp connector patches its library after install, so its script is needed before npm ci.
+COPY connectors/whatsapp/package.json connectors/whatsapp/
+COPY connectors/whatsapp/scripts connectors/whatsapp/scripts
 RUN npm ci --no-audit --no-fund
+# Again by hand: should npm ever skip the postinstall, the build fails here instead of shipping an unpatched library.
+RUN node connectors/whatsapp/scripts/patch-lib.mjs
 COPY shared shared
 COPY server server
+COPY connectors connectors
 COPY web web
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
 FROM node:24.22.3-slim
 ENV NODE_ENV=production
+# ffmpeg/ffprobe (Debian package) let the WhatsApp connector send voice notes and video dimensions.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules
@@ -20,6 +28,9 @@ COPY --from=build /app/shared/package.json shared/
 COPY --from=build /app/shared/dist shared/dist
 COPY --from=build /app/server/package.json server/
 COPY --from=build /app/server/dist server/dist
+COPY --from=build /app/connectors/whatsapp/package.json connectors/whatsapp/
+COPY --from=build /app/connectors/whatsapp/dist connectors/whatsapp/dist
+COPY connectors/whatsapp/README.md connectors/whatsapp/LICENSE connectors/whatsapp/
 COPY --from=build /app/web/dist web/dist
 COPY LICENSE THIRD_PARTY_LICENSES.md ./
 # Files stay owned by root and read-only for the process; only /data (a volume) is writable.

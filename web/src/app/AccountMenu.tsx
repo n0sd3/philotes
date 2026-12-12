@@ -1,5 +1,5 @@
 import AccountCircleIcon from "@mui/icons-material/AccountCircle";
-import { IconButton, ListItemText, Menu, MenuItem } from "@mui/material";
+import { Box, IconButton, Menu, MenuItem, Typography } from "@mui/material";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -17,9 +17,13 @@ export function AccountMenu() {
         <AccountCircleIcon />
       </IconButton>
       <Menu anchorEl={anchor} open={anchor !== null} onClose={close}>
-        <MenuItem disabled>
-          <ListItemText primary={account?.displayName} secondary={account?.email} />
-        </MenuItem>
+        {/* Who is signed in: plain text, not a disabled item (MUI fades those to 38 %), wrapping long addresses. */}
+        <Box component="li" role="presentation" sx={{ px: 1.5, py: 1, maxWidth: "320px", overflowWrap: "anywhere" }}>
+          <Typography variant="body1">{account?.displayName}</Typography>
+          <Typography variant="body2" color="text.secondary">
+            {account?.email}
+          </Typography>
+        </Box>
         <MenuItem component={Link} to="/settings" onClick={close}>
           {t("settings.title")}
         </MenuItem>

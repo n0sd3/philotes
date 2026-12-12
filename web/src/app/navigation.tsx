@@ -1,3 +1,4 @@
+import CableOutlinedIcon from "@mui/icons-material/CableOutlined";
 import CalendarMonthOutlinedIcon from "@mui/icons-material/CalendarMonthOutlined";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import GroupsOutlinedIcon from "@mui/icons-material/GroupsOutlined";
@@ -10,6 +11,7 @@ import PeopleOutlinedIcon from "@mui/icons-material/PeopleOutlined";
 import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
 import { useMediaQuery, useTheme } from "@mui/material";
 import type { ReactNode } from "react";
+import { ConversationsNavIcon } from "../features/conversations/RealtimeLayout";
 
 export type NavItem = {
   to: string;
@@ -17,21 +19,35 @@ export type NavItem = {
   icon: ReactNode;
   /** Surfaces where the item is a direct link; everywhere else it sits behind "more". Four at most on "pill". */
   shows: ReadonlyArray<"topbar" | "pill">;
+  /** A "topbar" link only from TOPBAR_WIDE px; a narrower bar moves it into "more". */
+  wideOnly?: boolean;
 };
+
+/** From this width the top bar has room for every "topbar" link; between 900px and it, the search field would not. */
+export const TOPBAR_WIDE = 1100;
 
 /** Every page reachable from the navigation, in menu order. Features add their pages here. */
 export const NAV_ITEMS: readonly NavItem[] = [
   { to: "/", labelKey: "today.title", icon: <HomeOutlinedIcon />, shows: ["topbar", "pill"] },
+  { to: "/conversations", labelKey: "conversations.title", icon: <ConversationsNavIcon />, shows: ["topbar", "pill"] },
   { to: "/people", labelKey: "people.title", icon: <PeopleOutlinedIcon />, shows: ["topbar", "pill"] },
   { to: "/calendar", labelKey: "dates.calendar.title", icon: <CalendarMonthOutlinedIcon />, shows: ["topbar", "pill"] },
-  { to: "/reminders", labelKey: "dates.reminders.title", icon: <NotificationsActiveOutlinedIcon />, shows: ["topbar"] },
-  { to: "/journal", labelKey: "journal.title", icon: <MenuBookOutlinedIcon />, shows: ["topbar", "pill"] },
-  { to: "/groups", labelKey: "groups.title", icon: <GroupsOutlinedIcon />, shows: ["topbar"] },
+  { to: "/reminders", labelKey: "dates.reminders.title", icon: <NotificationsActiveOutlinedIcon />, shows: ["topbar"], wideOnly: true },
+  { to: "/journal", labelKey: "journal.title", icon: <MenuBookOutlinedIcon />, shows: ["topbar"], wideOnly: true },
+  // Behind "more" on the desktop bar too: six direct links is what the bar was laid out for at 900px.
+  { to: "/groups", labelKey: "groups.title", icon: <GroupsOutlinedIcon />, shows: [] },
+  { to: "/connections", labelKey: "connections.title", icon: <CableOutlinedIcon />, shows: [] },
   { to: "/duplicates", labelKey: "merge.title", icon: <MergeIcon />, shows: [] },
   { to: "/import-export", labelKey: "transfer.title", icon: <ImportExportIcon />, shows: [] },
   { to: "/trash", labelKey: "trash.title", icon: <DeleteOutlinedIcon />, shows: [] },
   { to: "/settings", labelKey: "settings.title", icon: <SettingsOutlinedIcon />, shows: [] },
 ];
+
+/** The top bar's direct links and its "more" menu at a width class (`wide`: TOPBAR_WIDE px and up). */
+export function topbarItems(wide: boolean): { links: NavItem[]; more: NavItem[] } {
+  const direct = (item: NavItem) => item.shows.includes("topbar") && (wide || !item.wideOnly);
+  return { links: NAV_ITEMS.filter(direct), more: NAV_ITEMS.filter((item) => !direct(item)) };
+}
 
 /** A link is active on its own page and on the pages below it ("/people" on "/people/123"). */
 export const isActivePath = (pathname: string, to: string) =>

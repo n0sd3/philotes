@@ -1,10 +1,10 @@
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import { Box, ButtonBase, ListItemIcon, ListItemText, Menu, MenuItem } from "@mui/material";
+import { Box, ButtonBase, ListItemIcon, ListItemText, Menu, MenuItem, useMediaQuery } from "@mui/material";
 import type { Theme } from "@mui/material/styles";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
-import { isActivePath, NAV_ITEMS } from "./navigation";
+import { isActivePath, TOPBAR_WIDE, topbarItems } from "./navigation";
 
 // Rendered inside the top bar's dark theme: palette values here are the dark ones in both modes.
 const linkSx = (theme: Theme) => ({
@@ -29,13 +29,12 @@ const linkSx = (theme: Theme) => ({
   [theme.breakpoints.down("lg")]: { "& svg:not(.ph-keep)": { display: "none" } },
 });
 
-/** Desktop links (pages marked "topbar") and a "more" menu with every other page. */
+/** Desktop links (pages marked "topbar", fewer below TOPBAR_WIDE) and a "more" menu with every other page. */
 export function TopbarNav() {
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const pinned = NAV_ITEMS.filter((item) => item.shows.includes("topbar"));
-  const rest = NAV_ITEMS.filter((item) => !item.shows.includes("topbar"));
+  const { links: pinned, more: rest } = topbarItems(useMediaQuery(`(min-width:${TOPBAR_WIDE}px)`, { noSsr: true }));
   const restActive = rest.some((item) => isActivePath(pathname, item.to));
 
   return (

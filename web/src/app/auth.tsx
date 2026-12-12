@@ -5,6 +5,8 @@ import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { api, ApiError } from "../api/client";
 import { ErrorState } from "../components/ErrorState";
 import { LoadingState } from "../components/LoadingState";
+import { clearDrafts } from "../features/conversations/drafts";
+import { resetOutbox } from "../features/conversations/outbox";
 
 export const authKeys = {
   status: ["auth", "status"] as const,
@@ -79,6 +81,9 @@ export function useSignOut() {
   return useMutation({
     mutationFn: () => api.post("/auth/logout"),
     onSettled: () => {
+      // Nothing of the owner stays behind on a shared computer: cached data, unsent texts and drafts.
+      resetOutbox();
+      clearDrafts();
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== "auth" });
       queryClient.setQueryData(authKeys.me, null);
       void navigate("/login", { replace: true });

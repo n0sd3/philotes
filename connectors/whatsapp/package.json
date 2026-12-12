@@ -1,0 +1,29 @@
+{
+  "name": "@philotes/connector-whatsapp",
+  "version": "0.2.0",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "description": "Optional WhatsApp channel for Philotes (see README.md for the licenses of its dependencies)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "postinstall": "node scripts/patch-lib.mjs"
+  },
+  "dependencies": {
+    "@philotes/server": "*",
+    "drizzle-orm": "0.45.4",
+    "jimp": "1.6.1",
+    "libzapitu-rf": "1.0.0-alpha.26"
+  },
+  "devDependencies": {
+    "pino": "10.4.0"
+  }
+}

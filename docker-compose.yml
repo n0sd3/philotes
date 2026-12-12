@@ -7,15 +7,18 @@ services:
     image: philotes:local
     restart: unless-stopped
     init: true
+    # Connections get up to 15 s each to save their state on shutdown.
+    stop_grace_period: 30s
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     # The filesystem is read-only: the only place the server writes is the app-data volume at /data
-    # (media files of conversations). /tmp is a small tmpfs for anything Node or a library may need.
+    # (media files of conversations). /tmp is a tmpfs (memory, used only while a file is in it): the WhatsApp
+    # connector encrypts every file it sends through temporary files, up to twice MEDIA_MAX_BYTES at once.
     read_only: true
     tmpfs:
-      - /tmp:size=16m
+      - /tmp:size=256m
     volumes:
       - app-data:/data
     depends_on:
@@ -29,6 +32,7 @@ services:
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
       DATA_DIR: /data
       MEDIA_MAX_BYTES: ${MEDIA_MAX_BYTES:-67108864}
+      ENABLE_DEMO_CHANNEL: ${ENABLE_DEMO_CHANNEL:-false}
       TRUST_PROXY: ${TRUST_PROXY:-false}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:

@@ -23,6 +23,7 @@ This list covers the **direct** dependencies declared in the `package.json` file
 | react | 19.3.1 | MIT | web bundle |
 | react-dom | 19.3.1 | MIT | web bundle |
 | react-i18next | 18.0.3 | MIT | web bundle |
+| qrcode.react | 4.2.0 | ISC | web bundle |
 | react-router | 8.5.4 | MIT | web bundle |
 
 ## Development only (build, lint, tests; not in the runtime image)
@@ -72,6 +73,22 @@ These packages come in through `package-lock.json` under a license other than MI
 | `node:24.22.3-slim` | builds and runs the application |
 | `postgres:18.7-alpine` | database (PostgreSQL License) |
 
-## Optional components under other licenses
+## Optional connectors
 
-None yet.
+### WhatsApp (`connectors/whatsapp`)
+
+An optional workspace package (see `connectors/whatsapp/README.md`). It is the only part of Philotes that installs the packages below; removing the directory removes them. **It brings GPL-3.0 and LGPL-3.0 code into the installation**, accepted by the owner for this optional connector only.
+
+| Package | Version | License | Note |
+|---|---|---|---|
+| libzapitu-rf | 1.0.0-alpha.26 | MIT | the WhatsApp library; patched after install by `connectors/whatsapp/scripts/patch-lib.mjs` |
+| libsignal (`@whiskeysockets/libsignal-node`) | 2.0.1 | **GPL-3.0** | dependency of libzapitu-rf, installed from `https://codeload.github.com/renatoiub/libsignal-node/tar.gz/4d08331a833727c338c1a90041d17b870210dfae` (root `package.json` `overrides`) |
+| codec-parser | 2.5.0 | **LGPL-3.0-or-later** | used by the audio decoders that libzapitu-rf pulls in through `audio-decode` |
+| jimp | 1.6.1 | MIT | image thumbnails and profile pictures (optional peer of libzapitu-rf) |
+| sax | 1.6.1 | BlueOak-1.0.0 | through jimp |
+| pako | 1.0.11 | MIT AND Zlib | through jimp |
+| drizzle-orm | 0.45.4 | Apache-2.0 | the same copy as the server |
+
+Everything else in the connector's dependency tree is MIT, BSD, Apache-2.0 or ISC.
+
+The runtime image also installs `ffmpeg` (Debian package, run as a separate program; LGPL-2.1-or-later/GPL-2.0-or-later as built by Debian), which the connector uses for voice notes and video dimensions when it is present.

@@ -23,6 +23,8 @@ export interface SendTarget {
 export interface SentMessage {
   id: string;
   ack?: number;
+  /** The channel's own form of the message, stored so the driver can answer a resend request later. */
+  raw?: unknown;
 }
 
 /** A file to send, already stored on disk by the server. */
@@ -47,11 +49,15 @@ export interface ChannelDriver {
   capabilities: ChannelCapabilities;
   /** Idempotent. */
   start(connection: ConnectionRow, host: ChannelHost): Promise<void>;
+  /** Limited to 15 seconds at shutdown; the host keeps working until it resolves (drain queues, save credentials). */
   stop(connectionId: string, opts: { logout: boolean }): Promise<void>;
   requestPairingCode?(connectionId: string, phone: string): Promise<string>;
   /** Validates and normalizes a typed address (or a person's phone); null = not reachable on this channel. */
   resolveAddress?(connectionId: string, address: string): Promise<ResolvedAddress | null>;
-  /** Throw ChannelRejectedError when the channel certainly did not take the message; any other error is stored as uncertain. */
+  /**
+   * Throw ChannelRejectedError when the channel certainly did not take the message; any other error, or no answer
+   * within 60 seconds, is stored as uncertain.
+   */
   sendText(target: SendTarget, text: string, opts: { quotedId?: string; clientId: string }): Promise<SentMessage>;
   sendMedia?(target: SendTarget, media: OutgoingMedia, opts: { caption?: string; quotedId?: string; clientId: string }): Promise<SentMessage>;
   /** An empty emoji removes the reaction. */
@@ -94,7 +100,10 @@ export interface InboundMessage {
   ack?: number;
   isForwarded?: boolean;
   raw?: unknown;
-  /** Delivered as history sync: when older than two minutes it does not count as unread. */
+  /**
+   * True only for messages of a history synchronisation: they never count as unread. Messages delivered late
+   * after the application was offline are not history: they count as unread.
+   */
   history?: boolean;
   /** Our own send echoed by the channel, when the driver knows its clientId. */
   clientId?: string | null;
@@ -104,6 +113,15 @@ export interface InboundMessage {
 export interface MessageRef {
   chatId: string;
   id: string;
+}
+
+/** A message ref plus who sent the edit or delete: applied only when that is the stored message's author. */
+export interface AuthoredMessageRef extends MessageRef {
+  by: {
+    fromMe: boolean;
+    /** In groups, the external id of the participant who sent the edit or delete (as the author was stored). */
+    authorExternalId?: string | null;
+  };
 }
 
 export interface StoreMediaMeta {
@@ -123,11 +141,15 @@ export interface ChannelHost {
   receiveMessage(message: InboundMessage): Promise<{ conversationId: string; stored: boolean }>;
   /** Moves forward only; a failure (-1) never demotes an accepted message. */
   updateAck(ref: MessageRef, ack: number): Promise<void>;
-  applyEdit(ref: MessageRef, body: string, editedAt?: Date): Promise<void>;
-  applyDelete(ref: MessageRef): Promise<void>;
+  /** Ignored (logged at debug) unless `ref.by` matches the stored message's from_me and, in groups, its author. */
+  applyEdit(ref: AuthoredMessageRef, body: string, editedAt?: Date): Promise<void>;
+  applyDelete(ref: AuthoredMessageRef): Promise<void>;
   upsertIdentity(party: InboundParty): Promise<{ identityId: string; personId: string | null }>;
-  /** The QR text is kept in memory only, until the status leaves "pairing". */
-  setStatus(status: ConnectionStatus, detail?: string | null, opts?: { qr?: string | null; selfExternalId?: string | null }): Promise<void>;
+  /**
+   * The QR text is kept in memory only, until the status leaves "pairing". `disable` also clears
+   * connections.enabled, so the connection does not start again by itself at the next boot (logged out, QR limit).
+   */
+  setStatus(status: ConnectionStatus, detail?: string | null, opts?: { qr?: string | null; selfExternalId?: string | null; disable?: boolean }): Promise<void>;
   saveSecret(value: string | null): Promise<void>;
   loadSecret(): Promise<string | null>;
   saveCursor(cursor: string | null): Promise<void>;

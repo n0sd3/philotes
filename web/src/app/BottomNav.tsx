@@ -115,6 +115,8 @@ const actionSx = {
   px: 0.5,
   color: "text.secondary",
   "&.Mui-selected": { color: "brand.text" },
+  // The pill clips what is outside it (overflow hidden): the ring goes inside the action.
+  "&.Mui-focusVisible": { outlineOffset: "-2px" },
   "& .MuiBottomNavigationAction-label, & .MuiBottomNavigationAction-label.Mui-selected": {
     typography: "caption",
     whiteSpace: "nowrap",

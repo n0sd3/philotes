@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs project commands inside a resource-capped container, one at a time.
-# Usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|run> [args...]
+# Usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|run> [args...]
 #   tools/check.sh test-server people        # only test files matching "people"
 #   tools/check.sh run npm view fastify version
 # Why a wrapper: the development machine also hosts unrelated production
@@ -25,8 +25,9 @@ case "$cmd" in
   build)       inner="npm run build" ;;
   test-server) inner="npm run test -w server -- ${*:-}" ;;
   test-web)    inner="npm run test -w web -- ${*:-}" ;;
+  test-connectors) inner="npm run test -w @philotes/connector-whatsapp -- ${*:-}" ;;
   run)         inner="$*" ;;
-  *) echo "usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|run> [args]" >&2; exit 2 ;;
+  *) echo "usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|run> [args]" >&2; exit 2 ;;
 esac
 
 exec 9>"$LOCK"
@@ -40,7 +41,7 @@ if [ "$avail_kb" -lt "$need_kb" ]; then
 fi
 
 docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null
-if [ "$cmd" = "test-server" ] || [ "$cmd" = "run" ]; then
+if [ "$cmd" = "test-server" ] || [ "$cmd" = "test-connectors" ] || [ "$cmd" = "run" ]; then
   if ! docker inspect -f '{{.State.Running}}' "$DB" 2>/dev/null | grep -q true; then
     docker rm -f "$DB" >/dev/null 2>&1 || true
     # Throwaway development database: data lives in memory, no published

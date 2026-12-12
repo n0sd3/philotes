@@ -1,9 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { isActivePath, NAV_ITEMS } from "./navigation";
+import { isActivePath, NAV_ITEMS, topbarItems } from "./navigation";
 
 describe("navigation", () => {
   it("fits the phone pill: four links plus More", () => {
-    expect(NAV_ITEMS.filter((item) => item.shows.includes("pill")).map((item) => item.to)).toEqual(["/", "/people", "/calendar", "/journal"]);
+    expect(NAV_ITEMS.filter((item) => item.shows.includes("pill")).map((item) => item.to)).toEqual(["/", "/conversations", "/people", "/calendar"]);
+  });
+
+  it("keeps the desktop bar to six direct links plus More", () => {
+    expect(NAV_ITEMS.filter((item) => item.shows.includes("topbar")).map((item) => item.to)).toEqual([
+      "/",
+      "/conversations",
+      "/people",
+      "/calendar",
+      "/reminders",
+      "/journal",
+    ]);
+  });
+
+  it("between 900 and 1099px keeps four links and moves Reminders and Journal into More", () => {
+    const narrow = topbarItems(false);
+    expect(narrow.links.map((item) => item.to)).toEqual(["/", "/conversations", "/people", "/calendar"]);
+    expect(narrow.more.map((item) => item.to).slice(0, 3)).toEqual(["/reminders", "/journal", "/groups"]);
+    const wide = topbarItems(true);
+    expect(wide.links.map((item) => item.to)).toEqual(NAV_ITEMS.filter((item) => item.shows.includes("topbar")).map((item) => item.to));
+    expect(wide.more.map((item) => item.to)).not.toContain("/journal");
   });
 
   it("marks a link active on its page and the pages below it", () => {

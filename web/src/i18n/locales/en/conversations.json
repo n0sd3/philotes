@@ -1,0 +1,191 @@
+{
+  "title": "Conversations",
+  "unreadTotal_one": "{{count}} unread message",
+  "unreadTotal_other": "{{count}} unread messages",
+  "unread_one": "{{count}} unread",
+  "unread_other": "{{count}} unread",
+  "you": "You",
+  "them": "Contact",
+  "noMessages": "No messages yet",
+  "pick": "Choose a conversation",
+  "back": "Back to conversations",
+  "menu": "Options for {{name}}",
+  "blocked": "Blocked",
+  "archived": "Archived",
+  "muted": "Muted",
+  "blockedNotice": "You blocked this contact. Unblock to send messages.",
+  "unavailable": "This channel is not available in this installation, so messages cannot be sent.",
+  "loadMore": "Load more",
+  "emoji": "Emoji",
+  "kind": {
+    "image": "Photo",
+    "video": "Video",
+    "audio": "Audio",
+    "document": "Document",
+    "sticker": "Sticker",
+    "location": "Location",
+    "contact": "Contact card",
+    "unsupported": "Unsupported message"
+  },
+  "message": {
+    "deleted": "This message was deleted",
+    "unsupported": "This kind of message cannot be shown here",
+    "goToQuoted": "Go to the quoted message",
+    "quoted": "Quoted message",
+    "reactions": "Reactions: {{list}}",
+    "starred": "Starred",
+    "edited": "edited",
+    "forwarded": "Forwarded",
+    "options": "Message options",
+    "react": "React",
+    "reply": "Reply",
+    "copy": "Copy",
+    "edit": "Edit",
+    "star": "Star",
+    "unstar": "Unstar",
+    "delete": "Delete for everyone"
+  },
+  "ack": {
+    "failed": "Not sent",
+    "0": "Pending",
+    "1": "Sent",
+    "2": "Sent",
+    "3": "Delivered",
+    "4": "Read",
+    "5": "Played"
+  },
+  "media": {
+    "pending": "The file is still downloading",
+    "unavailable": "The file is not available"
+  },
+  "send": {
+    "action": "Send",
+    "failed": "The channel refused this message",
+    "uncertain": "This message may not have been sent",
+    "retry": "Retry",
+    "sendAgain": "Send again",
+    "notSent": "Not sent",
+    "discard": "Discard"
+  },
+  "day": {
+    "today": "Today",
+    "yesterday": "Yesterday"
+  },
+  "messages": {
+    "label": "Messages",
+    "empty": "No messages yet. Say hello!",
+    "loadOlder": "Load older messages",
+    "toLatest": "Go to the latest messages",
+    "notAvailable": "That message is not stored here, so it cannot be shown."
+  },
+  "composer": {
+    "label": "Message",
+    "placeholder": "Write a message",
+    "tooLong": "This text is too long to send (65,536 characters at most)."
+  },
+  "attach": {
+    "action": "Attach files",
+    "title_one": "Send {{count}} file",
+    "title_other": "Send {{count}} files",
+    "caption": "Caption",
+    "drop": "Drop the files to send them"
+  },
+  "reply": {
+    "title": "Replying",
+    "toYou": "Replying to yourself",
+    "cancel": "Cancel reply"
+  },
+  "edit": {
+    "title": "Editing message",
+    "cancel": "Cancel editing",
+    "save": "Save the edit"
+  },
+  "voice": {
+    "start": "Record a voice message",
+    "starting": "Starting the microphone…",
+    "recording": "Recording…",
+    "send": "Send the voice message",
+    "cancel": "Discard the recording",
+    "denied": "The browser did not allow the microphone.",
+    "failed": "The microphone could not be started."
+  },
+  "find": {
+    "label": "Search in this conversation",
+    "placeholder": "Search messages",
+    "close": "Close the search",
+    "tooShort_one": "Type at least {{count}} character",
+    "tooShort_other": "Type at least {{count}} characters",
+    "empty": "No message found",
+    "results": "Messages found"
+  },
+  "person": {
+    "person": "Person",
+    "linkTitle": "Link to a person",
+    "link": "Link",
+    "createTitle": "Create a person from this contact",
+    "create": "Create and link",
+    "name": "Name",
+    "nameRequired": "Enter a name",
+    "withPhone": "The phone {{phone}} is added to the person.",
+    "open": "Open the person",
+    "unlink": "Unlink the person"
+  },
+  "actions": {
+    "archive": "Archive",
+    "unarchive": "Unarchive",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "block": "Block",
+    "unblock": "Unblock"
+  },
+  "block": {
+    "title": "Block {{name}}?",
+    "message": "The channel stops delivering this contact's messages and calls. You can unblock later."
+  },
+  "delete": {
+    "title": "Delete this message?",
+    "message": "It is deleted for everyone in the conversation."
+  },
+  "new": {
+    "action": "New",
+    "title": "New conversation",
+    "start": "Start",
+    "connection": "Connection",
+    "to": "Send to",
+    "byPerson": "A person",
+    "byAddress": "A number",
+    "address": "Phone number or address",
+    "addressHelp": "With the country code, for example +55 11 90000-0001.",
+    "noConnections": "Add a connection first, on the Connections page.",
+    "incomplete": "Choose a connection and a person or a number."
+  },
+  "search": {
+    "label": "Search conversations",
+    "placeholder": "Search",
+    "messages": "Messages",
+    "noMessages": "No message matches"
+  },
+  "filter": {
+    "archived": "Archived",
+    "active": "Back to the list",
+    "archivedTitle": "Archived conversations"
+  },
+  "empty": {
+    "title": "No conversations yet",
+    "description": "Messages from your connections appear here. Add a connection to start.",
+    "search": "Nothing matches the search",
+    "archived": "No archived conversations"
+  },
+  "personSection": {
+    "title": "Conversations",
+    "empty": "No conversation is linked to this person."
+  },
+  "errors": {
+    "CHANNEL_UNAVAILABLE": "This channel is not available in this installation.",
+    "CHANNEL_UNSUPPORTED": "This channel does not support this action.",
+    "CHANNEL_REFUSED": "The channel refused the action.",
+    "MESSAGE_ACTION_NOT_ALLOWED": "This message does not allow this action.",
+    "EDIT_WINDOW_EXPIRED": "Messages can be edited for 20 minutes only.",
+    "CONVERSATION_BLOCKED": "Unblock the conversation to send messages."
+  }
+}

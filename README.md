@@ -2,7 +2,7 @@
 
 Philotes é um CRM pessoal: um lugar para cuidar das pessoas da sua vida, das conversas com elas e das datas que importam. Cada pessoa instala e administra a própria instância.
 
-**Estado:** v0.1. Já cuida de pessoas, grupos, relacionamentos, datas e lembretes, diário, busca, lixeira, duplicatas e importação/exportação (vCard e JSON), mas ainda não foi posta à prova no uso diário.
+**Estado:** v0.2. Já cuida de pessoas, grupos, relacionamentos, datas e lembretes, diário, busca, lixeira, duplicatas e importação/exportação (vCard e JSON). A v0.2 trouxe o visual definitivo (claro e escuro, celular e computador) e as conversas: conexões com aplicativos de mensagem, conversas ligadas às pessoas, envio de texto, arquivos e áudio, reações, edição e exclusão de mensagens, arquivar, silenciar e bloquear. Ainda não foi posta à prova no uso diário, e a conexão com o WhatsApp ainda não foi testada com um celular de verdade.
 
 ## Princípios
 
@@ -43,6 +43,8 @@ As dependências do projeto continuam regidas pelas próprias licenças, e os av
 
 A licença acima cobre o código escrito para o Philotes. Alguns recursos, principalmente os opcionais (por exemplo, conexões com aplicativos de mensagem), podem depender de bibliotecas de terceiros distribuídas sob licenças próprias, inclusive licenças copyleft como a GPL. Essas bibliotecas não fazem parte do código do Philotes e continuam regidas pelas licenças delas, cujos termos valem para quem as instala e usa. Antes de ativar um recurso que dependa delas, confira a licença de cada uma. A relação das dependências e das respectivas licenças fica em `THIRD_PARTY_LICENSES.md`.
 
+Hoje isso vale para a conexão opcional com o WhatsApp (`connectors/whatsapp/`): ela instala a biblioteca `libsignal`, licenciada sob a **GPL-3.0**, e decodificadores de áudio que usam código sob a **LGPL-3.0**. Nada no núcleo do Philotes depende delas. Quem não quiser essas licenças pode remover o conector, como explica `connectors/whatsapp/README.md`.
+
 ### Metadados
 
 Onde um campo de licença for exigido (por exemplo, em `package.json`), o valor é `SEE LICENSE IN LICENSE`. O identificador usado em cabeçalhos e ferramentas é `LicenseRef-Personal-Use-Only-Source-Available-1.0`.
@@ -72,3 +74,9 @@ Você precisa de um computador ou servidor com Docker e Docker Compose. O Philot
 3. **Crie sua conta.** Abra `http://127.0.0.1:3000` no navegador da mesma máquina. Na primeira visita, o Philotes pede seu nome, e-mail e uma senha de pelo menos 10 caracteres, e essa passa a ser a única conta da instância. Não existe usuário nem senha padrão.
 
 Por padrão, o aplicativo só aceita conexões da própria máquina. Para acessá-lo de outros aparelhos, coloque na frente um proxy reverso com HTTPS e ajuste `BIND_ADDRESS` e `TRUST_PROXY` no `.env`. Se você colocar o Philotes atrás de um proxy reverso com HTTPS, defina `TRUST_PROXY=true`: sem isso, o cookie de sessão perde a marca `Secure` e o limite de tentativas de login passa a tratar todos os acessos como vindos do endereço do proxy. Os dados ficam nos volumes `db-data` (banco) e `app-data` (arquivos das conversas) do Docker; faça cópias de segurança dos dois.
+
+**WhatsApp (opcional).** A imagem já traz o conector do WhatsApp e o `ffmpeg` (para mensagens de voz). Em Conexões, crie uma conexão do WhatsApp, inicie-a e pareie pelo QR code ou pelo código de 8 dígitos, como no WhatsApp Web. O conector ainda não foi testado com um celular de verdade: antes de depender dele, siga os passos de `connectors/whatsapp/README.md`. Ele instala bibliotecas sob GPL-3.0 e LGPL-3.0 (veja "Aviso sobre dependências com outras licenças").
+
+**Remover o conector do WhatsApp.** Apague a pasta `connectors/whatsapp`; tire `connectors/whatsapp` e `@philotes/connector-whatsapp` dos scripts `typecheck`, `build` e `test` e a entrada `libsignal` de `overrides` no `package.json` da raiz; tire de `docker/Dockerfile` as linhas do conector e a do `ffmpeg`; rode `tools/check.sh install` para atualizar o `package-lock.json` e reconstrua a imagem. O Philotes continua funcionando, só sem esse canal.
+
+**Canal de demonstração.** Para conhecer as telas de conversa sem uma conta de verdade, defina `ENABLE_DEMO_CHANNEL=true` no `.env`: aparece o canal "demo", que responde cada texto com o mesmo texto. Comece uma conversa com o endereço `echo` para ver a resposta na mesma conversa. Deixe `false` no uso normal.

@@ -8,7 +8,7 @@ import { stat } from "node:fs/promises";
 import { mediaFiles } from "../../db/schema.js";
 import { notFound } from "../../lib/errors.js";
 import { readId } from "../../lib/ids.js";
-import { isInlineType, mediaPath } from "../../lib/media.js";
+import { isInlineType, mediaPath, mimeEssence } from "../../lib/media.js";
 
 /** `bytes=a-b`, `bytes=a-` or `bytes=-n`; null for anything else (the whole file is sent), "unsatisfiable" past the end. */
 function parseRange(header: string | undefined, size: number): { start: number; end: number } | "unsatisfiable" | null {
@@ -41,7 +41,7 @@ export default async function mediaRoutes(app: FastifyInstance): Promise<void> {
     const inline = isInlineType(file.mime);
     const name = encodeURIComponent(file.name ?? "file");
     reply
-      .header("content-type", inline ? file.mime : "application/octet-stream")
+      .header("content-type", inline ? mimeEssence(file.mime) : "application/octet-stream")
       .header("content-disposition", `${inline ? "inline" : "attachment"}; filename*=UTF-8''${name}`)
       .header("accept-ranges", "bytes");
     const range = parseRange(request.headers.range, size);

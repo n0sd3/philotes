@@ -8,9 +8,9 @@ import {
   type Message,
   type MessageKind,
 } from "@philotes/shared";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, like, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import type { ChannelRuntime } from "../../channels/runtime.js";
+import { CHANNEL_LIMITS, type ChannelRuntime, withTimeout } from "../../channels/runtime.js";
 import { ChannelRejectedError, type ChannelDriver, type OutgoingMedia, type SendTarget, type SentMessage } from "../../channels/types.js";
 import { connections, conversations, identities, messages, personContactPoints } from "../../db/schema.js";
 import { AppError, notFound, validationError } from "../../lib/errors.js";
@@ -83,7 +83,8 @@ export type OutgoingDraft = {
 /**
  * Sends a text or a stored file. The row is written with ack 0 before the driver is called; repeating a clientId
  * returns the stored message instead of sending again. A ChannelRejectedError stores ack -1; any other driver
- * error may have happened after the channel accepted the message and is stored as uncertain (never retried).
+ * error, or no answer within CHANNEL_LIMITS.sendMs, may have happened after the channel accepted the message and
+ * is stored as uncertain (never retried).
  */
 export async function sendMessage(
   db: PeopleDb,
@@ -128,10 +129,12 @@ export async function sendMessage(
   let id = localId;
   try {
     const opts = { quotedId: draft.quotedId, clientId: draft.clientId };
-    const sent: SentMessage = draft.media
-      ? await driver.sendMedia!(ctx.target, draft.media, { ...opts, caption: draft.body ?? undefined })
-      : await driver.sendText(ctx.target, draft.body ?? "", opts);
-    id = await adoptChannelId(db, ctx.conversationId, localId, sent.id, Math.max(sent.ack ?? MESSAGE_ACK.sent, MESSAGE_ACK.sent));
+    const sent: SentMessage = await withTimeout(
+      draft.media ? driver.sendMedia!(ctx.target, draft.media, { ...opts, caption: draft.body ?? undefined }) : driver.sendText(ctx.target, draft.body ?? "", opts),
+      CHANNEL_LIMITS.sendMs,
+      "The channel did not answer in time",
+    );
+    id = await adoptChannelId(db, ctx.conversationId, localId, sent.id, Math.max(sent.ack ?? MESSAGE_ACK.sent, MESSAGE_ACK.sent), sent.raw);
   } catch (error) {
     const message = (error as Error).message || "Send failed";
     const failed = error instanceof ChannelRejectedError;
@@ -144,6 +147,27 @@ export async function sendMessage(
   publish({ type: "message", conversationId: ctx.conversationId, id });
   // By clientId: the channel's echo may have given the row its channel id meanwhile.
   return { message: (await findByClientId(db, ctx.conversationId, draft.clientId))!, created: true };
+}
+
+/**
+ * Boot, before requests are accepted: a send whose answer was lost when the server stopped (ack 0, provisional
+ * id, no error) would show as pending forever; it is marked uncertain like any other unknown outcome.
+ */
+export async function markInterruptedSends(db: PeopleDb): Promise<number> {
+  const rows = await db
+    .update(messages)
+    .set({ error: { message: "The server stopped before the channel answered", uncertain: true } })
+    .where(
+      and(
+        eq(messages.fromMe, true),
+        eq(messages.ack, MESSAGE_ACK.pending),
+        like(messages.id, `${LOCAL_PREFIX}%`),
+        isNull(messages.error),
+        sql`${messages.kind} <> 'reaction'`,
+      ),
+    )
+    .returning({ conversationId: messages.conversationId, id: messages.id });
+  return rows.length;
 }
 
 /** The message already sent with this clientId, if any. */
@@ -177,13 +201,18 @@ export async function editMessage(db: PeopleDb, runtime: ChannelRuntime, ctx: Co
   return getMessage(db, ctx.conversationId, messageId);
 }
 
-/** Deletes for everyone; the text and file reference are dropped only after the channel accepted. */
+/**
+ * Deletes for everyone; the text and file reference are dropped only after the channel accepted. A provisional
+ * row is removed locally only when it certainly was not sent (ack -1): a pending or uncertain one may be on the
+ * channel already, and deleting it here would hide a delivered message, so it is refused.
+ */
 export async function deleteMessage(db: PeopleDb, runtime: ChannelRuntime, ctx: ConversationContext, messageId: string): Promise<void> {
   const row = await messageRow(db, ctx.conversationId, messageId);
   if (row.isDeleted) return;
   if (!row.fromMe) throw notAllowed();
-  // A message the channel never took (no channel id) exists only here.
-  if (!row.id.startsWith(LOCAL_PREFIX)) {
+  if (row.id.startsWith(LOCAL_PREFIX)) {
+    if (row.ack !== MESSAGE_ACK.failed) throw notAllowed();
+  } else {
     const driver = driverOf(runtime, ctx, "deleteMessage");
     await onChannel(() => driver.deleteMessage!(ctx.target, messageId));
   }
@@ -227,8 +256,9 @@ export async function updateConversation(db: PeopleDb, runtime: ChannelRuntime, 
   if (input.archived !== undefined) patch.archivedAt = input.archived ? new Date() : null;
   if (input.mutedUntil !== undefined) patch.mutedUntil = input.mutedUntil === null ? null : new Date(input.mutedUntil);
   if (input.blocked !== undefined && input.blocked !== ctx.blocked) {
-    const driver = runtime.driverFor(ctx.channel);
-    if (driver?.setBlocked) await onChannel(() => driver.setBlocked!(ctx.target, input.blocked!));
+    // Without its driver the channel cannot be asked; a channel that has no blocking at all blocks locally.
+    const driver = driverOf(runtime, ctx);
+    if (driver.setBlocked) await onChannel(() => driver.setBlocked!(ctx.target, input.blocked!));
     patch.blockedAt = input.blocked ? new Date() : null;
   }
   if (Object.keys(patch).length > 0) {
@@ -240,7 +270,8 @@ export async function updateConversation(db: PeopleDb, runtime: ChannelRuntime, 
 
 /** Opening a conversation: everything up to now is read. Nothing is sent to the channel. */
 export async function markConversationRead(db: PeopleDb, conversationId: string): Promise<Conversation> {
-  const now = new Date();
+  // The database clock, the same one that stamps messages.created_at (arrival), which unread compares with.
+  const now = sql`now()`;
   const rows = await db.update(conversations).set({ clearedAt: now, viewedAt: now }).where(eq(conversations.id, conversationId)).returning({ id: conversations.id });
   if (rows.length === 0) throw notFound("Conversation");
   publish({ type: "conversation", id: conversationId });

@@ -1,0 +1,195 @@
+{
+  "title": "Conversas",
+  "unreadTotal_one": "{{count}} mensagem não lida",
+  "unreadTotal_many": "{{count}} mensagens não lidas",
+  "unreadTotal_other": "{{count}} mensagens não lidas",
+  "unread_one": "{{count}} não lida",
+  "unread_many": "{{count}} não lidas",
+  "unread_other": "{{count}} não lidas",
+  "you": "Você",
+  "them": "Contato",
+  "noMessages": "Nenhuma mensagem ainda",
+  "pick": "Escolha uma conversa",
+  "back": "Voltar para as conversas",
+  "menu": "Opções de {{name}}",
+  "blocked": "Bloqueado",
+  "archived": "Arquivada",
+  "muted": "Silenciada",
+  "blockedNotice": "Você bloqueou este contato. Desbloqueie para enviar mensagens.",
+  "unavailable": "Este canal não está disponível nesta instalação, então não é possível enviar mensagens.",
+  "loadMore": "Carregar mais",
+  "emoji": "Emoji",
+  "kind": {
+    "image": "Foto",
+    "video": "Vídeo",
+    "audio": "Áudio",
+    "document": "Documento",
+    "sticker": "Figurinha",
+    "location": "Localização",
+    "contact": "Cartão de contato",
+    "unsupported": "Mensagem não suportada"
+  },
+  "message": {
+    "deleted": "Esta mensagem foi apagada",
+    "unsupported": "Este tipo de mensagem não pode ser exibido aqui",
+    "goToQuoted": "Ir para a mensagem citada",
+    "quoted": "Mensagem citada",
+    "reactions": "Reações: {{list}}",
+    "starred": "Favorita",
+    "edited": "editada",
+    "forwarded": "Encaminhada",
+    "options": "Opções da mensagem",
+    "react": "Reagir",
+    "reply": "Responder",
+    "copy": "Copiar",
+    "edit": "Editar",
+    "star": "Favoritar",
+    "unstar": "Desfavoritar",
+    "delete": "Apagar para todos"
+  },
+  "ack": {
+    "failed": "Não enviada",
+    "0": "Pendente",
+    "1": "Enviada",
+    "2": "Enviada",
+    "3": "Entregue",
+    "4": "Lida",
+    "5": "Reproduzida"
+  },
+  "media": {
+    "pending": "O arquivo ainda está sendo baixado",
+    "unavailable": "O arquivo não está disponível"
+  },
+  "send": {
+    "action": "Enviar",
+    "failed": "O canal recusou esta mensagem",
+    "uncertain": "Esta mensagem pode não ter sido enviada",
+    "retry": "Tentar de novo",
+    "sendAgain": "Enviar de novo",
+    "notSent": "Não enviada",
+    "discard": "Descartar"
+  },
+  "day": {
+    "today": "Hoje",
+    "yesterday": "Ontem"
+  },
+  "messages": {
+    "label": "Mensagens",
+    "empty": "Nenhuma mensagem ainda. Diga olá!",
+    "loadOlder": "Carregar mensagens anteriores",
+    "toLatest": "Ir para as mensagens mais recentes",
+    "notAvailable": "Essa mensagem não está guardada aqui e não pode ser mostrada."
+  },
+  "composer": {
+    "label": "Mensagem",
+    "placeholder": "Escreva uma mensagem",
+    "tooLong": "Este texto é longo demais para enviar (no máximo 65.536 caracteres)."
+  },
+  "attach": {
+    "action": "Anexar arquivos",
+    "title_one": "Enviar {{count}} arquivo",
+    "title_many": "Enviar {{count}} arquivos",
+    "title_other": "Enviar {{count}} arquivos",
+    "caption": "Legenda",
+    "drop": "Solte os arquivos para enviá-los"
+  },
+  "reply": {
+    "title": "Respondendo",
+    "toYou": "Respondendo a você mesmo",
+    "cancel": "Cancelar resposta"
+  },
+  "edit": {
+    "title": "Editando mensagem",
+    "cancel": "Cancelar edição",
+    "save": "Salvar a edição"
+  },
+  "voice": {
+    "start": "Gravar mensagem de voz",
+    "starting": "Ligando o microfone…",
+    "recording": "Gravando…",
+    "send": "Enviar a mensagem de voz",
+    "cancel": "Descartar a gravação",
+    "denied": "O navegador não permitiu o microfone.",
+    "failed": "Não foi possível ligar o microfone."
+  },
+  "find": {
+    "label": "Buscar nesta conversa",
+    "placeholder": "Buscar mensagens",
+    "close": "Fechar a busca",
+    "tooShort_one": "Digite pelo menos {{count}} caractere",
+    "tooShort_many": "Digite pelo menos {{count}} caracteres",
+    "tooShort_other": "Digite pelo menos {{count}} caracteres",
+    "empty": "Nenhuma mensagem encontrada",
+    "results": "Mensagens encontradas"
+  },
+  "person": {
+    "person": "Pessoa",
+    "linkTitle": "Vincular a uma pessoa",
+    "link": "Vincular",
+    "createTitle": "Criar pessoa a partir deste contato",
+    "create": "Criar e vincular",
+    "name": "Nome",
+    "nameRequired": "Informe um nome",
+    "withPhone": "O telefone {{phone}} é adicionado à pessoa.",
+    "open": "Abrir a pessoa",
+    "unlink": "Desvincular a pessoa"
+  },
+  "actions": {
+    "archive": "Arquivar",
+    "unarchive": "Desarquivar",
+    "mute": "Silenciar",
+    "unmute": "Reativar som",
+    "block": "Bloquear",
+    "unblock": "Desbloquear"
+  },
+  "block": {
+    "title": "Bloquear {{name}}?",
+    "message": "O canal deixa de entregar as mensagens e chamadas deste contato. Você pode desbloquear depois."
+  },
+  "delete": {
+    "title": "Apagar esta mensagem?",
+    "message": "Ela é apagada para todos na conversa."
+  },
+  "new": {
+    "action": "Nova",
+    "title": "Nova conversa",
+    "start": "Iniciar",
+    "connection": "Conexão",
+    "to": "Enviar para",
+    "byPerson": "Uma pessoa",
+    "byAddress": "Um número",
+    "address": "Telefone ou endereço",
+    "addressHelp": "Com o código do país, por exemplo +55 11 90000-0001.",
+    "noConnections": "Adicione uma conexão antes, na página Conexões.",
+    "incomplete": "Escolha uma conexão e uma pessoa ou um número."
+  },
+  "search": {
+    "label": "Buscar conversas",
+    "placeholder": "Buscar",
+    "messages": "Mensagens",
+    "noMessages": "Nenhuma mensagem corresponde"
+  },
+  "filter": {
+    "archived": "Arquivadas",
+    "active": "Voltar à lista",
+    "archivedTitle": "Conversas arquivadas"
+  },
+  "empty": {
+    "title": "Nenhuma conversa ainda",
+    "description": "As mensagens das suas conexões aparecem aqui. Adicione uma conexão para começar.",
+    "search": "Nada corresponde à busca",
+    "archived": "Nenhuma conversa arquivada"
+  },
+  "personSection": {
+    "title": "Conversas",
+    "empty": "Nenhuma conversa vinculada a esta pessoa."
+  },
+  "errors": {
+    "CHANNEL_UNAVAILABLE": "Este canal não está disponível nesta instalação.",
+    "CHANNEL_UNSUPPORTED": "Este canal não permite esta ação.",
+    "CHANNEL_REFUSED": "O canal recusou a ação.",
+    "MESSAGE_ACTION_NOT_ALLOWED": "Esta mensagem não permite esta ação.",
+    "EDIT_WINDOW_EXPIRED": "Mensagens só podem ser editadas por 20 minutos.",
+    "CONVERSATION_BLOCKED": "Desbloqueie a conversa para enviar mensagens."
+  }
+}

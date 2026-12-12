@@ -23,17 +23,17 @@ const utc = (column: SQL) => sql`to_char(${column} at time zone 'UTC', 'YYYY-MM-
 const ts = (column: string) => sql`${utc(sql.raw(column))} as ${sql.raw(column.split(".")[1]!)}`;
 
 /**
- * Inbound messages newer than the latest of our last message, the last read (cleared_at) and 7 days ago, capped
- * at 100. Reactions never count, on either side; an inbound message read elsewhere (ack 4+) does not count.
+ * Inbound messages that ARRIVED (seq, created_at) after our last message and after the last read (cleared_at),
+ * written in the last 7 days, capped at 100: a reply in the same second as our send, or one delivered late with
+ * an older channel time, still counts. History has seq 0 and ack 4, so it never counts nor moves "our last message".
+ * Reactions never count, on either side; an inbound message read elsewhere (ack 4+) does not count.
  */
 const unreadCount = sql`(select count(*)::int from (
     select 1 from messages u
      where u.conversation_id = c.id and not u.from_me and u.kind <> 'reaction' and not u.is_deleted and u.ack < 4
-       and u.sent_at > greatest(
-         (select o.sent_at from messages o
-           where o.conversation_id = c.id and o.from_me and o.kind <> 'reaction'
-           order by o.sent_at desc limit 1),
-         c.cleared_at, now() - interval '7 days')
+       and u.seq > coalesce((select max(o.seq) from messages o
+                              where o.conversation_id = c.id and o.from_me and o.kind <> 'reaction'), 0)
+       and u.created_at > coalesce(c.cleared_at, '-infinity') and u.sent_at > now() - interval '7 days'
      limit 100) capped)`;
 
 type ConversationRow = {
@@ -84,7 +84,7 @@ const conversationSelect = sql`
       select m.id, m.from_me, m.kind, m.body, m.ack, m.is_deleted, m.sent_at
         from messages m
        where m.conversation_id = c.id and m.kind <> 'reaction'
-       order by m.sent_at desc, m.id desc
+       order by m.sort_at desc, m.seq desc, m.id desc
        limit 1) lm on true`;
 
 function toConversation(r: ConversationRow): Conversation {
@@ -141,7 +141,9 @@ function decodeCursor(cursor: string): [string, string] {
 const contains = (term: string) => `%${escapeLike(normalizeForSearch(term))}%`;
 
 export async function listConversations(db: PeopleDb, params: ConversationListParams): Promise<ConversationPage> {
-  const filters: SQL[] = [params.archived ? sql`c.archived_at is not null` : sql`c.archived_at is null`];
+  const filters: SQL[] = [
+    params.personId ? sql`i.person_id = ${params.personId}` : params.archived ? sql`c.archived_at is not null` : sql`c.archived_at is null`,
+  ];
   if (params.q) {
     const digits = params.q.replace(/\D/g, "");
     const byText = sql`unaccent(lower(concat_ws(' ', i.display_name, p.display_name, i.external_id))) like ${contains(params.q)}`;
@@ -264,20 +266,23 @@ export async function getMessage(db: PeopleDb, conversationId: string, messageId
   return toMessage(rows[0]);
 }
 
-/** Newest first: the latest page, the page `before` a message, or a window `around` one; `q` filters by text. */
+/**
+ * Newest first: the latest page, the page `before` a message, or a window `around` one; `q` filters by text.
+ * Order: channel time to the second, then arrival (seq), then id, so a page never skips or repeats a message.
+ */
 export async function listMessages(db: PeopleDb, conversationId: string, params: MessageListParams): Promise<MessagePage> {
   const base = [sql`m.conversation_id = ${conversationId}`, sql`m.kind <> 'reaction'`];
   if (params.q) base.push(sql`m.search_text like ${contains(params.q)}`);
   const anchorOf = async (id: string) => {
     const { rows } = await db.execute<{ found: number }>(sql`select 1 as found from messages where conversation_id = ${conversationId} and id = ${id}`);
     if (!rows[0]) throw notFound("Message");
-    return sql`(select b.sent_at, b.id from messages b where b.conversation_id = ${conversationId} and b.id = ${id})`;
+    return sql`(select b.sort_at, b.seq, b.id from messages b where b.conversation_id = ${conversationId} and b.id = ${id})`;
   };
   const page = (filters: SQL[], order: "desc" | "asc", limit: number) =>
     db.execute<MessageRow>(sql`
       ${messageSelect}
        where ${sql.join(filters, sql` and `)}
-       order by m.sent_at ${sql.raw(order)}, m.id ${sql.raw(order)}
+       order by m.sort_at ${sql.raw(order)}, m.seq ${sql.raw(order)}, m.id ${sql.raw(order)}
        limit ${limit + 1}`);
 
   if (params.around) {
@@ -285,8 +290,8 @@ export async function listMessages(db: PeopleDb, conversationId: string, params:
     const olderCount = Math.ceil(params.limit / 2);
     const newerCount = params.limit - olderCount;
     const [older, newer] = await Promise.all([
-      page([...base, sql`(m.sent_at, m.id) <= ${anchor}`], "desc", olderCount),
-      page([...base, sql`(m.sent_at, m.id) > ${anchor}`], "asc", newerCount),
+      page([...base, sql`(m.sort_at, m.seq, m.id) <= ${anchor}`], "desc", olderCount),
+      page([...base, sql`(m.sort_at, m.seq, m.id) > ${anchor}`], "asc", newerCount),
     ]);
     return {
       items: [...newer.rows.slice(0, newerCount).reverse(), ...older.rows.slice(0, olderCount)].map(toMessage),
@@ -294,7 +299,7 @@ export async function listMessages(db: PeopleDb, conversationId: string, params:
       hasNewer: newer.rows.length > newerCount,
     };
   }
-  const filters = params.before ? [...base, sql`(m.sent_at, m.id) < ${await anchorOf(params.before)}`] : base;
+  const filters = params.before ? [...base, sql`(m.sort_at, m.seq, m.id) < ${await anchorOf(params.before)}`] : base;
   const { rows } = await page(filters, "desc", params.limit);
   return { items: rows.slice(0, params.limit).map(toMessage), hasOlder: rows.length > params.limit, hasNewer: !!params.before };
 }
@@ -304,7 +309,7 @@ export async function searchMessages(db: PeopleDb, params: ConversationSearchPar
   const { rows } = await db.execute<MessageRow>(sql`
     ${messageSelect}
      where m.search_text like ${contains(params.q)} and m.kind <> 'reaction'
-     order by m.sent_at desc, m.id desc
+     order by m.sort_at desc, m.seq desc, m.conversation_id desc, m.id desc
      limit ${params.limit + 1}`);
   const hits = rows.slice(0, params.limit);
   const ids = [...new Set(hits.map((r) => r.conversation_id))];

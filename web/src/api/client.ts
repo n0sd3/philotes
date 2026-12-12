@@ -16,15 +16,16 @@ export class ApiError extends Error {
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { accept: "application/json" };
   if (method !== "GET") headers["x-philotes-request"] = "1";
-  // Only with a body: Fastify rejects an empty body declared as JSON.
-  if (body !== undefined) headers["content-type"] = "application/json";
+  const form = body instanceof FormData;
+  // Only with a body: Fastify rejects an empty body declared as JSON. FormData sets its own multipart type.
+  if (body !== undefined && !form) headers["content-type"] = "application/json";
   let response: Response;
   try {
     response = await fetch(`/api/v1${path}`, {
       method,
       headers,
       credentials: "same-origin",
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || form ? (body as FormData | undefined) : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, "NETWORK_ERROR", "Network error");
