@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Runs project commands inside a resource-capped container, one at a time.
-# Usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|test-matrix|test-mail|run> [args...]
+# Usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|test-matrix|test-mail|test-dav|run> [args...]
 #   tools/check.sh test-server people        # only test files matching "people"
 #   tools/check.sh run npm view fastify version
 #   tools/check.sh test-matrix               # the tests that need a Matrix homeserver (a throwaway one is started)
 #   PHILOTES_WITH_MATRIX=1 tools/check.sh run node probe.mjs   # any command, with the throwaway homeserver up
 #   tools/check.sh test-mail                 # the tests that need an IMAP/SMTP server (a throwaway one is started)
 #   PHILOTES_WITH_MAIL=1 tools/check.sh run node probe.mjs     # any command, with the throwaway mail server up
+#   tools/check.sh test-dav                  # the tests that need a CalDAV/CardDAV server (a throwaway one is started)
+#   PHILOTES_WITH_DAV=1 tools/check.sh run node probe.mjs      # any command, with the throwaway DAV server up
 # Why a wrapper: the development machine also hosts unrelated production
 # services, so every build/test runs with a memory ceiling, on fixed CPU
 # cores, behind a lock (never two heavy runs at once).
@@ -25,6 +27,9 @@ MX_SECRET="philotes-dev-only-registration-secret"
 MAIL_IMG="${PHILOTES_GREENMAIL_IMAGE:-greenmail/standalone@sha256:5ea864820ea8f3ab478c816690ca5c7aded46f57d063100daf28a74ec785f103}"
 MAIL="philotes-dev-mail"
 MAIL_PASSWORD="philotes-dev-only"
+# Pinned by digest (Radicale 3.9.3): the tests talk to a real CalDAV and CardDAV server.
+DAV_IMG="${PHILOTES_RADICALE_IMAGE:-tomsquest/docker-radicale@sha256:8f25c3b88ec5993184590434d3c13f6c9f9717be96e386aa3b50b4feca8487d1}"
+DAV="philotes-dev-dav"
 MEM="${PHILOTES_CHECK_MEM:-4g}"
 CPUSET="${PHILOTES_CHECK_CPUSET:-4-7}"
 RUN_TIMEOUT="${PHILOTES_CHECK_TIMEOUT:-15m}"
@@ -41,8 +46,9 @@ case "$cmd" in
   test-connectors) inner="npm run test -w @philotes/connector-whatsapp -- ${*:-}" ;;
   test-matrix) inner="npm run test:matrix -w server -- ${*:-}" ;;
   test-mail)   inner="npm run test:mail -w server -- ${*:-}" ;;
+  test-dav)    inner="npm run test:dav -w server -- ${*:-}" ;;
   run)         inner="$*" ;;
-  *) echo "usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|test-matrix|test-mail|run> [args]" >&2; exit 2 ;;
+  *) echo "usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|test-matrix|test-mail|test-dav|run> [args]" >&2; exit 2 ;;
 esac
 
 exec 9>"$LOCK"
@@ -56,7 +62,7 @@ if [ "$avail_kb" -lt "$need_kb" ]; then
 fi
 
 docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null
-if [ "$cmd" = "test-server" ] || [ "$cmd" = "test-connectors" ] || [ "$cmd" = "test-matrix" ] || [ "$cmd" = "test-mail" ] || [ "$cmd" = "run" ]; then
+if [ "$cmd" = "test-server" ] || [ "$cmd" = "test-connectors" ] || [ "$cmd" = "test-matrix" ] || [ "$cmd" = "test-mail" ] || [ "$cmd" = "test-dav" ] || [ "$cmd" = "run" ]; then
   if ! docker inspect -f '{{.State.Running}}' "$DB" 2>/dev/null | grep -q true; then
     docker rm -f "$DB" >/dev/null 2>&1 || true
     # Throwaway development database: data lives in memory, no published
@@ -150,6 +156,31 @@ if [ "$cmd" = "test-mail" ] || [ "${PHILOTES_WITH_MAIL:-0}" = "1" ]; then
   fi
 fi
 
+with_dav=0
+if [ "$cmd" = "test-dav" ] || [ "${PHILOTES_WITH_DAV:-0}" = "1" ]; then
+  with_dav=1
+  docker rm -f "$DAV" >/dev/null 2>&1 || true
+  # Throwaway calendar and contacts server: everything in memory, no published port, removed when
+  # this run ends. Accounts ana@, bob@ and carol@example.com log in with their address; each one's
+  # home is /<address>/ and starts empty (tests create their calendars and address books).
+  dav_config=$(printf '[server]\nhosts = 0.0.0.0:5232\n[auth]\ntype = htpasswd\nhtpasswd_filename = /tmp/users\nhtpasswd_encryption = plain\n[storage]\nfilesystem_folder = /data/collections\n[logging]\nlevel = warning\n')
+  dav_users=$(printf 'ana@example.com:%s\nbob@example.com:%s\ncarol@example.com:%s\n' "$MAIL_PASSWORD" "$MAIL_PASSWORD" "$MAIL_PASSWORD")
+  docker run -d --name "$DAV" --network "$NET" \
+    --cpuset-cpus "$CPUSET" --cpus 1 --memory 256m --memory-swap 256m --oom-score-adj 1000 \
+    --user 2999:2999 --tmpfs /data:rw,size=64m,mode=1777 --tmpfs /tmp:rw,size=8m,mode=1777 \
+    -e DAV_CONFIG="$dav_config" -e DAV_USERS="$dav_users" \
+    --entrypoint sh "$DAV_IMG" -c 'printf "%s\n" "$DAV_CONFIG" > /tmp/config && printf "%s\n" "$DAV_USERS" > /tmp/users && exec /venv/bin/radicale --config /tmp/config' >/dev/null
+  dav_up=0
+  for _ in $(seq 1 30); do
+    if docker exec "$DAV" python3 -c 'import socket; socket.create_connection(("127.0.0.1", 5232), 1)' >/dev/null 2>&1; then dav_up=1; break; fi
+    sleep 1
+  done
+  if [ "$dav_up" != 1 ]; then
+    echo "check.sh: the throwaway DAV server did not start:" >&2; docker logs --tail 20 "$DAV" >&2 || true
+    docker rm -f "$DAV" >/dev/null 2>&1 || true; exit 1
+  fi
+fi
+
 mkdir -p "$ROOT/.cache/npm" "$ROOT/.cache/home"
 name="philotes-check-$$"
 set +e
@@ -162,11 +193,13 @@ timeout --kill-after=30s "$RUN_TIMEOUT" docker run --rm --init --name "$name" --
   -e SECRET_KEY="philotes-dev-only-secret-key-not-for-real-data" -e DATA_DIR=/tmp \
   -e TEST_MATRIX_URL="$([ "$with_matrix" = 1 ] && echo "http://${MX}:8008")" -e TEST_MATRIX_SERVER_NAME="$MX_NAME" -e TEST_MATRIX_REGISTRATION_SECRET="$MX_SECRET" \
   -e TEST_MAIL_HOST="$([ "$with_mail" = 1 ] && echo "$MAIL")" -e TEST_MAIL_PASSWORD="$MAIL_PASSWORD" \
+  -e TEST_DAV_URL="$([ "$with_dav" = 1 ] && echo "http://${DAV}:5232")" -e TEST_DAV_PASSWORD="$MAIL_PASSWORD" \
   -v "$ROOT":/app -w /app "$IMG" sh -c "$inner"
 rc=$?
 set -e
 if [ "$with_matrix" = 1 ]; then docker rm -f "$MX" >/dev/null 2>&1 || true; fi
 if [ "$with_mail" = 1 ]; then docker rm -f "$MAIL" >/dev/null 2>&1 || true; fi
+if [ "$with_dav" = 1 ]; then docker rm -f "$DAV" >/dev/null 2>&1 || true; fi
 if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then
   docker rm -f "$name" >/dev/null 2>&1 || true
   echo "check.sh: run killed (exit $rc): time limit $RUN_TIMEOUT or memory ceiling $MEM" >&2

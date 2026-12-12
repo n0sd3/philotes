@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:matrix": "vitest run --config vitest.matrix.config.ts",
     "test:mail": "vitest run --config vitest.mail.config.ts",
+    "test:dav": "vitest run --config vitest.dav.config.ts",
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
