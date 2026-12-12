@@ -125,6 +125,25 @@ describe("authentication guard", () => {
     expect(routes).toContainEqual({ method: "POST", path: `/api/v1/mail/accounts/${ID}/folders/${ID}/delete` });
     expect(routes).toContainEqual({ method: "GET", path: `/api/v1/people/${ID}/email` });
     expect(routes).toContainEqual({ method: "GET", path: "/api/v1/mail/unread" });
+    for (const route of [
+      "GET /icloud/accounts",
+      "POST /icloud/accounts",
+      `PATCH /icloud/accounts/${ID}`,
+      `POST /icloud/accounts/${ID}/test`,
+      `DELETE /icloud/accounts/${ID}`,
+      "GET /icloud/calendars",
+      `PATCH /icloud/calendars/${ID}`,
+      "GET /icloud/events",
+      `GET /icloud/calendars/${ID}/events/${ID}`,
+      `POST /icloud/calendars/${ID}/events`,
+      `PATCH /icloud/calendars/${ID}/events/${ID}`,
+      `DELETE /icloud/calendars/${ID}/events/${ID}`,
+      `POST /icloud/accounts/${ID}/contacts/preview`,
+      `POST /icloud/accounts/${ID}/contacts/import`,
+    ]) {
+      const [method, path] = route.split(" ") as [string, string];
+      expect(routes).toContainEqual({ method, path: `/api/v1${path}` });
+    }
     const open: string[] = [];
     for (const { method, path } of routes) {
       if (PUBLIC_ROUTES.includes(`${method} ${path}`)) continue;

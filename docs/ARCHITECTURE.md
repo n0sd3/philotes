@@ -42,6 +42,7 @@ server/src/
   channels/             channel contract (types.ts), registry, runtime (running connections), demo driver
   channels/matrix/      built-in Matrix client: Instagram, Messenger, Discord, Telegram through mautrix bridges (v0.3)
   mail/                 IMAP and SMTP for the owner's mailboxes: providers, sessions, reading, sanitiser, sending (v0.4)
+  dav/                  CalDAV and CardDAV for the owner's iCloud: host rule, discovery, iCalendar, recurrences, vCards (v0.5)
   lib/                  errors, auth guard, pagination, text normalization, phone matching, media files, events bus, secretBox
   modules/<name>/       routes.ts, service.ts, <name>.test.ts
   modules/index.ts      registers every module (one line per module)
@@ -121,6 +122,7 @@ Deleting a person is a soft delete (`deleted_at`). Every query that lists or sea
 | `conversations` (v0.2) | lists, search, start, state, read, person link, messages (send, media, edit, delete, react, star), inbound path | Conversations page, Person page section, realtime layout |
 | `media`, `events` (v0.2) | `GET /media/:id`; SSE stream | used by `conversations` |
 | `mail` (v0.4) | mail accounts, folders, messages, actions, send, the person's e-mail, unread count, new-mail job; protocol code in `server/src/mail/` | E-mail page (`/email`), accounts section of the Connections page, Person page section |
+| `icloud` (v0.5) | iCloud accounts, calendar choices, the events of a month, event create/edit/delete, contacts import; protocol code in `server/src/dav/` | accounts section of the Connections page, iCloud events and dialogs on the Calendar page, contacts section of the Import page |
 
 The Person page is composed of sections exported by features: `web/src/features/<name>/PersonSection.tsx` exports `default function PersonSection({ personId }: { personId: string })`. The `people` feature owns the page shell and renders the sections of `relationships`, `dates` and `journal`.
 
@@ -1289,8 +1291,774 @@ Server side (the server engineer):
 
 16. **After the first review.** A graceful LOGOUT is bounded by `MAIL_LIMITS.logoutMs` (3 s), then the socket is closed, so an idle or removed connection never outlives its slot. Removing an account marks it in `MailSessions` before the row is deleted: work that had already loaded the row fails with 404 instead of opening a connection (`allow()` lifts the mark when the delete fails). An attachment download sends nothing until the first byte (or the end) is in hand, so an early IMAP failure is the mapped 502/504 and not a cut connection. A passing `POST /test` clears the account's refusal streak. A partial read decodes the body part in the charset of its `BODYSTRUCTURE` through mailparser (token charsets only; anything else is read as UTF-8); a part is "cut" only when more bytes than the cap exist. The probe deadline is one budget for all user candidates; the purge of old send keys runs inside the job's budget (skipped for that tick when it is spent); a refused `\Answered`/`$Forwarded` STORE is logged. `isActiveType` (`lib/media.ts`) is the outgoing denylist: html, any xml (`+xml`), svg, css and every java/ecmascript type. Serving uses the stricter allow-list `isInlineType`, which no active type can pass, so the two cannot disagree.
 
+## v0.5 contract: iCloud calendar and contacts by CalDAV and CardDAV
+
+The owner's iCloud **calendar** (CalDAV) and **contacts** (CardDAV), reached with the Apple Account e-mail and an app-specific password. The design follows v0.4 wherever it can: a provider registry of constants, a runtime decorated on the app, endpoints injected for tests, a `dev` provider for development only, stable failure codes, sealed secrets and the same auth-failure gate.
+
+- **Calendar: live.** No event is stored in Philotes. Every read asks iCloud, behind a short memo in memory. The only calendar rows are the owner's choices: which calendars are shown, and which one receives new events.
+- **Contacts: import only.** On demand, the cards of his iCloud address books go through the import plan of `transfer` (preview, duplicates, apply). A link table remembers which card became which person. Nothing is ever written to, or deleted from, his iCloud contacts.
+
+It is a port of the owner's earlier private implementation, cut down to one owner. Dropped: companies, users, permissions, queues, the local mirror of events, Google, AI, availability, subscriptions and the two-way contact mirror. **(kept)** marks what it learned on real iCloud accounts.
+
+**Engineers own these paths.**
+
+- **Server:** `server/src/dav/**`, `server/src/modules/icloud/**`, `server/src/test/dav.ts`, `server/src/db/schema.ts` and migration `0007_icloud.sql`. Small edits to:
+  - `server/src/{app,main,config}.ts` and `server/src/modules/index.ts`;
+  - `server/src/modules/merge/service.ts` (one statement, see "Contacts");
+  - `server/src/modules/transfer/import.ts` (`applyPlan` also returns the created person ids by `ref`);
+  - `server/src/test/helpers.ts`, if `useTestApp` needs the new `buildApp` options.
+
+  The server engineer deletes `server/src/dav/probe.dav.test.ts` once real DAV tests exist.
+- **Screens:** `web/src/features/icloud/**` and `web/src/i18n/locales/*/icloud.json`. Small edits to:
+  - `web/src/features/dates/{CalendarPage,CalendarGrid,CalendarAgenda}.tsx` (the iCloud events in the month);
+  - `web/src/features/connections/ConnectionsPage.tsx` (the accounts section);
+  - `web/src/features/transfer/TransferPage.tsx` (the contacts import section);
+  - `docs/DESIGN.md` (the calendar marks, below).
+- The contract's types are already in `shared/src/icloud.ts`.
+- **Lead:** compose file, Dockerfile, README.
+
+### Dependencies
+
+**None.** DAV is plain `fetch` (Node's built-in), with XML read by our own bounded parser.
+
+- iCalendar is our own code on the content-line grammar that `transfer` already has (`modules/transfer/vcard-lines.ts`: `unfold`, `parseProperty`, `splitUnescaped`, `unescapeText`, `escapeText`, `foldLine`). Import those functions; do not copy them.
+- Time zones use `Intl` (IANA data of the Node runtime). Node 24.22.3 ships V8 13.6, which has no `Temporal`.
+- The owner's iCalendar and recurrence code is not portable as code: it stands on `ical.js` (MPL-2.0, not on our licence list) and `luxon`. Port its **rules**, which this section lists, not its calls.
+- His bounded XML reader, his path canonicaliser and his byte-budget batches are his own code: port them.
+
+### Environment and availability
+
+One new variable, parsed in `server/src/config.ts` into `config.davDev`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DAV_DEV_URL` | none | Development only. Offers the provider `dev`: a plain-HTTP CalDAV and CardDAV server at this base URL (e.g. `http://philotes-dev-dav:5232`, the throwaway Radicale of `tools/check.sh`). It must be an `http:` or `https:` URL without user, path or query. With `NODE_ENV=production` the server **refuses to start** when it is set (`loadConfig` throws), exactly like `MAIL_DEV_HOST` |
+
+- **Shape.** `config.davDev` is `DavEndpoints = { caldav: "<base>/.well-known/caldav", carddav: "<base>/.well-known/carddav" }`, or null.
+- **iCloud entry points.** These are constants in `server/src/dav/providers.ts`: `{ caldav: "https://caldav.icloud.com/", carddav: "https://contacts.icloud.com/" }` **(kept)**. iCloud answers the principal on the root of those hosts, so no well-known redirect is needed there.
+- **Test injection.** `buildApp` gains two options:
+  - `davDev?: DavEndpoints | null`. `main.ts` passes `config.davDev`. DAV tests pass their own endpoints, built from `TEST_DAV_URL`; they never set the variable.
+  - `davFetch?: typeof fetch` (default: the global `fetch`). Only unit tests set it: a stub answers the `https://*.icloud.com` requests, so the iCloud host rule and Apple's answers are tested without the network.
+- **Providers.** `GET /icloud/accounts` lists `providers: ["icloud"]`, plus `"dev"` only when `davDev` is set.
+  - Creating a `dev` account without it is 400 `VALIDATION_ERROR` (path `provider`).
+  - An existing `dev` account is listed, but every route that would contact it answers 409 `ICLOUD_PROVIDER_UNAVAILABLE`.
+- **Screen captures.** For captures against the throwaway server, the lead runs the server under `PHILOTES_WITH_DAV=1 tools/check.sh run …` with `DAV_DEV_URL` set to the `TEST_DAV_URL` that `check.sh` passes in.
+  - The account is `ana@example.com` with `TEST_DAV_PASSWORD`.
+  - Its home starts empty. Philotes never creates calendars or address books, so the lead makes them first (MKCALENDAR, extended MKCOL).
+
+### The host rule (I2)
+
+Credentials go only where the rule allows. `allowedUrl(provider, url, davDev)` in `server/src/dav/providers.ts`, a pure function:
+
+1. Parse with `new URL(url)`. A parse failure is refused.
+2. **`icloud`**: every condition below must hold.
+   - `protocol === "https:"`.
+   - `username === ""` and `password === ""`.
+   - `port === ""`. iCloud's hrefs carry an explicit `:443`, which the parser drops.
+   - The hostname (the parser lower-cases it) is not an IP literal and does not end with `.`.
+   - It is `icloud.com` or ends with `.icloud.com`.
+3. **`dev`**: `url.origin === new URL(davDev.caldav).origin`, the one origin of `DAV_DEV_URL`. `http:` is allowed only here. With `davDev` null, nothing is allowed.
+
+Where the rule applies:
+
+- **Before every request.** The rule runs before every request, every redirect hop and every href taken from an answer, and before the `Authorization` header is built. A refusal is the failure code `HOST_REFUSED`; nothing is sent.
+- **Redirects.** `fetch` runs with `redirect: "manual"`.
+  - A 301, 302, 307 or 308 with a `Location` is resolved against the URL that answered, checked, and sent again with the same method, headers and body.
+  - At most 3 hops per request. A 303, a missing `Location` or a fourth hop is `PROTOCOL`.
+  - Radicale's `/.well-known/caldav` uses one same-origin redirect.
+- **Hrefs.** Principal, home and collection hrefs are resolved against the URL that answered (after redirects). One that fails the rule is ignored (that home, calendar or book is not used), never followed.
+- **Resources.** An event or card href must also be a **direct child** of its collection (`insideCollection` on canonical paths, ported **(kept)**) on the collection's origin. Otherwise it is skipped when reading and refused for writing.
+- **Client addresses.** The client never sends an href. An event is addressed by the stored calendar's id plus the resource name (below).
+
+Mainland-China iCloud (`*.icloud.com.cn`), which the owner's work allowed, is outside this rule: see the gaps.
+
+### Files under `server/src/dav/`
+
+Pure protocol code, no Fastify. `*.test.ts` run with stubs (`tools/check.sh test-server`); `*.dav.test.ts` run against Radicale (`tools/check.sh test-dav`).
+
+| File | Holds |
+|---|---|
+| `providers.ts` | `DavProvider = "icloud" \| "dev"`, `DavEndpoints`, `ICLOUD_ENDPOINTS`, `endpointsFor(provider, davDev)`, `allowedUrl`, `ICLOUD_LIMITS` (the one mutable object of times and sizes that tests lower, like `MAIL_LIMITS`) |
+| `http.ts` | `davRequest(ctx, method, url, {depth?, body?, headers?, timeoutMs?})` → `{status, headers, body, url}` (`url` = the final URL after redirects): the host rule, redirects, Basic auth, the deadline, the body cap. `DavError {code: IcloudFailureCode, status: number \| null}`. Its message is only `"<METHOD> <status> <code>"`: never a URL (iCloud paths carry the account number), a body, the Apple ID or the password |
+| `xml.ts` | The ported bounded XML reader (namespaces, entity and depth limits, tolerant of a cut body) and the multistatus reader: responses with href, status, propstat statuses and the properties used here, plus `incomplete` when the body was cut **(kept)** |
+| `paths.ts` | `canonicalPath`, `insideCollection` (ported **(kept)**: `%40` and `@` are the same path, `%2F` never becomes `/`), `resourceIdOf(name)` / `resourceNameOf(id)` (base64url ⇄ name, validated) |
+| `discovery.ts` | `discover(ctx, service)` → `{principalUrl, homeUrl}` (below) |
+| `caldav.ts` | `listCalendars`, `queryEvents`, `getResource`, `getEtag`, `putResource`, `deleteResource` |
+| `carddav.ts` | `listBooks`, `listCards`, `multigetCards` (byte-budget batches and halving on an over-cap answer, ported **(kept)**) |
+| `zones.ts` | Time on `Intl`: `isZone`, `wallToInstant(date, minute, zone)`, `instantToWall(instant, zone)`, `offsetAt`, `buildVtimezone(zone, fromYear, toYear)`, and reading a `VTIMEZONE` of the resource |
+| `ical.ts` | iCalendar components on top of `vcard-lines.ts`: parse a resource into a tree of components whose untouched properties keep their **logical line text**; serialise with CRLF and 75-octet folding (never inside a UTF-8 character) |
+| `recurrence.ts` | The RRULE subset below: parse, expand in a window, `simpleRepeatOf(rule)` and `ruleOf(repeat, …)` |
+| `events.ts` | Resource → instances in a window; resource → series view; the create builder; the edit merge; the guards |
+| `vcards.ts` | One card's text → group card or person candidate (through `readVCards` of `transfer`), the projection hashes |
+| `runtime.ts` | `class DavRuntime({db, secrets, log, davDev, fetch?, now?})`: the gate, the memos, the pending contact previews, `openAccount`, `markAuthError`, `forgetAccount`, `closeAll()`. `buildApp` decorates it as `app.dav` and clears it `onClose` |
+
+`server/src/modules/icloud/` holds:
+
+- `routes.ts` (every route below) and `accounts.ts`;
+- `calendars.ts`, `events.ts` and `contacts.ts` (the services);
+- the tests.
+
+`modules/index.ts` registers it.
+
+### Requests
+
+- **Every request.**
+  - `Authorization: Basic base64(appleId:password)`, sent only after the host rule passed.
+  - No Digest: the hosts are Apple's and the throwaway server, both on Basic.
+  - `User-Agent: Philotes`. XML bodies are `application/xml; charset="utf-8"` **(kept)**.
+- **Deadline.** `AbortSignal.timeout`, which bounds the whole request: a server that trickles bytes cannot hold it open **(kept)**.
+- **Body cap.** The body is read through the stream and counted. Past `responseMaxBytes` the request is aborted with `TOO_LARGE`.
+- **Etags.** `W/` is stripped from every ETag, from headers and `getetag` alike **(kept)**. One server returns the same etag weak in a header and strong in PROPFIND, and `If-Match` with the weak form fails forever.
+- **Mapping to failure codes** (`IcloudFailureCode`):
+
+  | Outcome | Code |
+  |---|---|
+  | 401 | `AUTH_FAILED` |
+  | 429, or 503 with `Retry-After` | `RATE_LIMITED` |
+  | other 5xx | `SERVER_ERROR` |
+  | DNS or connect errors | `HOST_UNREACHABLE` |
+  | certificate errors | `TLS_FAILED` |
+  | deadline | `TIMEOUT` |
+  | over the cap | `TOO_LARGE` |
+  | host rule | `HOST_REFUSED` |
+  | malformed XML, a missing principal or home, a bad redirect | `PROTOCOL` |
+  | anything else | `UNKNOWN` |
+
+  404, 412 and 403 are returned as statuses to the caller, which decides.
+- **XML that cannot be read.** It is `PROTOCOL`, never "empty". What did not arrive is never taken as deleted **(kept)**.
+
+### Discovery
+
+`discover(ctx, "caldav" | "carddav")`:
+
+1. `PROPFIND` Depth 0 on the entry point, with `<d:current-user-principal/>`. Redirects are followed by the rule. No principal href: `PROTOCOL`.
+2. `PROPFIND` Depth 0 on the principal, with `<c:calendar-home-set/>` (namespace `urn:ietf:params:xml:ns:caldav`) or `<card:addressbook-home-set/>` (`urn:ietf:params:xml:ns:carddav`).
+   - The first home href that passes the rule is kept. iCloud answers `https://pNN-caldav.icloud.com:443/<account number>/calendars/` and `https://pNN-contacts.icloud.com:443/<account number>/carddavhome/`, the partition hosts.
+   - None: `PROTOCOL`.
+   - On Radicale the principal is also the home.
+
+Both homes are stored on the account (`calendar_home_url`, `contacts_home_url`), so later requests skip discovery. A home that answers 404, or a redirect, triggers **one** new discovery; the new home is saved, then the request is repeated once.
+
+### Data (migration `0007_icloud.sql`)
+
+| Table | Columns | Notes |
+|---|---|---|
+| `icloud_accounts` | common `id`, `created_at`, `updated_at`; `provider text not null` (check `icloud`/`dev`); `apple_id text not null` (lower case, unique `icloud_accounts_apple_id_key`); `secret text not null`; `status text not null default 'active'` (check `active`/`auth_error`); `last_error_code text`; `calendar_home_url text not null`; `contacts_home_url text not null` | `secret` = `secretBox.seal(password)`. One row per Apple Account; not the mail account of v0.4 |
+| `icloud_calendars` | common columns; `account_id uuid not null` (cascade); `url text not null` (canonical absolute URL of the collection, trailing slash); `name text not null`; `color text` (`#rrggbb` or null); `read_only boolean not null`; `shown boolean not null default true`; `is_default boolean not null default false`; `position integer not null` | Unique `icloud_calendars_account_url_key (account_id, url)`. Partial unique index `icloud_calendars_default_key` on `(is_default) where is_default`: one default calendar in the whole installation. Check `icloud_calendars_default_writable_check`: `not (is_default and read_only)` |
+| `icloud_contact_links` | `account_id uuid not null` (cascade); `card_path text not null` (canonical path of the card resource); `person_id uuid` (references `people`, **on delete set null**); `state text not null` (check `linked`/`ignored`); `etag text`; `fingerprints jsonb not null` (`IcloudContactField` → SHA-256 hex); `created_at`, `updated_at` | Primary key `(account_id, card_path)`, no `id`. Index on `person_id`. No contact data is stored here, only hashes |
+
+- **The secret** is never returned by a route and never logged.
+- **Logs** carry account ids, calendar ids, failure codes and HTTP statuses. They never carry the Apple ID, URLs or paths (iCloud's carry the account number), event titles, names or card contents.
+
+### Routes (v0.5)
+
+All below `/api/v1`, behind the session. Writes need `X-Philotes-Request: 1`. The route walk in `auth.test.ts` covers them.
+
+- **Malformed ids.** A malformed `:id`, `:calendarId` or `:resource` is 404 `NOT_FOUND`.
+- **Account errors.** Every route that contacts iCloud can also answer with these:
+  - 404 `NOT_FOUND` (account or calendar);
+  - 409 `ICLOUD_ACCOUNT_AUTH_ERROR` (`details.lastErrorCode`);
+  - 409 `ICLOUD_PROVIDER_UNAVAILABLE`;
+  - 409 `ICLOUD_AUTH_FAILED` (the gate confirmed a refusal in this request);
+  - 502 `ICLOUD_UNAVAILABLE` (`details.code`: an `IcloudFailureCode`; an unconfirmed `AUTH_FAILED` lands here);
+  - 504 `ICLOUD_TIMEOUT`;
+  - 413 `ICLOUD_TOO_LARGE`.
+
+| Method and path | Request | Response | Other errors |
+|---|---|---|---|
+| `GET /icloud/accounts` | | `IcloudAccountList` `{items, providers}` (oldest first) | |
+| `POST /icloud/accounts` | `icloudAccountCreateInputSchema` `{provider, appleId, password}` | 201 `IcloudAccount` | 400 `VALIDATION_ERROR`, 400 `ICLOUD_LOGIN_FAILED` (`details.test`: `IcloudLoginTest`), 409 `ICLOUD_ACCOUNT_EXISTS` |
+| `PATCH /icloud/accounts/:id` | `icloudAccountPasswordInputSchema` `{password}` | `IcloudAccount` | 404, 400 `ICLOUD_LOGIN_FAILED` |
+| `POST /icloud/accounts/:id/test` | | `IcloudLoginTest` (always 200) | 404, 409 `ICLOUD_PROVIDER_UNAVAILABLE`, 409 `ICLOUD_ACCOUNT_AUTH_ERROR` with `SECRET_UNREADABLE` |
+| `DELETE /icloud/accounts/:id` | | 204 | 404 |
+| `GET /icloud/calendars` | | `IcloudCalendarList` `{items, failures}` | |
+| `PATCH /icloud/calendars/:id` | `icloudCalendarUpdateInputSchema` `{shown?, isDefault?: true}` | `IcloudCalendar` | 404, 409 `ICLOUD_CALENDAR_READ_ONLY` (default on a read-only calendar) |
+| `GET /icloud/events` | `icloudEventsParamsSchema` `{month: YYYY-MM}` | `IcloudEventList` `{month, items, unplaced, failures}` | 400 |
+| `GET /icloud/calendars/:calendarId/events/:resource` | | `IcloudEventSeries` | 404 `ICLOUD_NOT_FOUND` (`details.what: "event"`), account errors |
+| `POST /icloud/calendars/:calendarId/events` | `icloudEventCreateInputSchema` | 201 `IcloudEventRef`; 200 when this `uid` already exists there (a retry) | 400, 409 `ICLOUD_CALENDAR_READ_ONLY`, 502 `ICLOUD_REFUSED` (`details.status`), account errors |
+| `PATCH /icloud/calendars/:calendarId/events/:resource` | `icloudEventUpdateInputSchema` | `IcloudEventRef` | 400, 404 `ICLOUD_NOT_FOUND`, 409 `ICLOUD_EVENT_CHANGED`, 409 `ICLOUD_EVENT_READ_ONLY` (`details.reason`), 409 `ICLOUD_SERIES_HAS_EXCEPTIONS`, 502 `ICLOUD_REFUSED`, account errors |
+| `DELETE /icloud/calendars/:calendarId/events/:resource` | `icloudEventDeleteParamsSchema` `?etag=` | 204 (also when already gone) | 409 `ICLOUD_EVENT_CHANGED`, 409 `ICLOUD_EVENT_READ_ONLY`, 502 `ICLOUD_REFUSED`, account errors |
+| `POST /icloud/accounts/:id/contacts/preview` | | `IcloudContactsPreview` | account errors |
+| `POST /icloud/accounts/:id/contacts/import` | `icloudContactsImportInputSchema` `{token, duplicates, ignore}` | `IcloudContactsResult` | 400, 409 `ICLOUD_IMPORT_EXPIRED` |
+
+- **Error codes.** Each new code needs a message in both locales under `icloud.errors.<CODE>`:
+  - 400 `ICLOUD_LOGIN_FAILED`;
+  - 409: `ICLOUD_ACCOUNT_EXISTS`, `ICLOUD_ACCOUNT_AUTH_ERROR`, `ICLOUD_PROVIDER_UNAVAILABLE`, `ICLOUD_AUTH_FAILED`, `ICLOUD_CALENDAR_READ_ONLY`, `ICLOUD_EVENT_READ_ONLY`, `ICLOUD_EVENT_CHANGED`, `ICLOUD_SERIES_HAS_EXCEPTIONS`, `ICLOUD_IMPORT_EXPIRED`;
+  - 502: `ICLOUD_UNAVAILABLE`, `ICLOUD_REFUSED`;
+  - 504 `ICLOUD_TIMEOUT`;
+  - 413 `ICLOUD_TOO_LARGE`;
+  - 404 `ICLOUD_NOT_FOUND`.
+
+  Failure codes are translated under `icloud.failure.<CODE>`, and read-only reasons under `icloud.readOnly.<reason>`.
+- **`ICLOUD_REFUSED`** = iCloud refused a write with a status that means "no": 403, 409, 415 or 507 (quota), carried in `details.status`. Nothing was written.
+- **No SSE event.** Nothing changes without the owner asking (no background job), so every answer is enough. The web invalidates its own `["icloud", …]` queries after each mutation, and refetches `["icloud", "accounts"]` after any `ICLOUD_ACCOUNT_AUTH_ERROR` or `ICLOUD_AUTH_FAILED`. `invalidationsFor` is unchanged.
+
+### Accounts
+
+- **Adding** (`POST /icloud/accounts`):
+  1. The Apple ID is lower-cased.
+  2. `dev` without `davDev` → 400.
+  3. An existing Apple ID → 409 `ICLOUD_ACCOUNT_EXISTS` (checked first, and again through the unique index).
+  4. The login test: CalDAV discovery plus the calendar listing, and CardDAV discovery, in parallel. Each must finish within 20 s.
+  5. Both must pass, otherwise 400 `ICLOUD_LOGIN_FAILED` with both results. Zero calendars or zero address books is a pass.
+  6. The row is saved (sealed password, both homes).
+  7. The calendars from the listing are stored (below). If no default exists yet, the first writable calendar in server order becomes it.
+- **Updating the password** (`PATCH`): the same test with the new password. On success, `secret`, both homes, `status = 'active'` and `last_error_code = null` change in one update, and the gate forgets the account.
+- **Testing** (`POST …/test`):
+  - Tests the stored password.
+  - When both services pass with the secret that is still stored, an `auth_error` account goes back to `active` with a guarded update (`where status = 'auth_error' and secret = $tested`). The gate forgets its refusals, and the calendars are refreshed.
+  - The test never counts toward the gate.
+- **Removing:** the memos, the pending contact preview and the gate state of the account are dropped, then the row is deleted. Calendars and contact links go by cascade. The people imported stay.
+- **Statuses:** the same as mail.
+  - `active` → `auth_error` when the gate confirms a refusal while `secret` is still the one that failed (`last_error_code = 'AUTH_FAILED'`), or when the sealed secret cannot be opened (`SECRET_UNREADABLE`).
+  - `auth_error` → `active` after a new password, or after a passing test with the stored secret.
+  - An `auth_error` account answers 409 `ICLOUD_ACCOUNT_AUTH_ERROR` without contacting Apple.
+  - **No self-heal.** There is no job, so an `auth_error` account stays until the owner presses Test or gives a new password.
+
+### Auth-failure gate (reused, not rewritten)
+
+`DavRuntime` holds its own instance of `createAuthGate()` from `server/src/mail/authGate.ts`, with the same limits (3 refusals with the same sealed secret, at least 10 minutes from first to last, forgotten after 60 minutes). Apple also answers 401 during temporary blocks.
+
+- Every 401 of a routine request records a failure against `(account id, sealed secret)`.
+- **Unconfirmed:** 502 `ICLOUD_UNAVAILABLE` with `details.code` `AUTH_FAILED`.
+- **Confirmed:** the guarded mark is `update icloud_accounts set status = 'auth_error', last_error_code = 'AUTH_FAILED' where id = $id and status = 'active' and secret = $failedSecret`, and the answer is 409 `ICLOUD_AUTH_FAILED`.
+- Any accepted request clears the streak.
+- The login tests of add, PATCH and test never feed it.
+
+### Calendars
+
+**Listing** (`listCalendars(home)`): `PROPFIND` Depth 1 on the calendar home, asking for:
+
+- `d:resourcetype`, `d:displayname`, `d:current-user-privilege-set`;
+- `c:supported-calendar-component-set`;
+- `cs:getctag` (`http://calendarserver.org/ns/`);
+- `ical:calendar-color` (`http://apple.com/ns/ical/`).
+
+A server that refuses the whole PROPFIND because of one property (400, 403, 405, 415, 422 or 501) is asked again without `current-user-privilege-set` **(kept)**.
+
+**Which collections are calendars:**
+
+- **Kept:** collections whose `resourcetype` contains `c:calendar` (the namespace may be declared on the element itself, as iCloud does **(kept)**) and whose component set contains `VEVENT`. An empty or missing set counts as yes **(kept)**.
+- **Left out:**
+  - task-only lists (VTODO);
+  - iCloud's inbox, outbox and notification collections;
+  - `cs:subscribed` collections. Their events live at an outside URL that the host rule forbids.
+- At most `calendarsMax` (50) per account.
+
+**Properties:**
+
+- **`name`:** `displayname`, else the last path segment.
+- **`color`:** the first 7 characters of `calendar-color` when it matches `^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$`, lower-cased; else null. Apple sends `#RRGGBBAA`.
+- **`readOnly`:**
+  - true unless `current-user-privilege-set` lists `write`, `write-content` or `all` **(kept)**;
+  - unknown privileges (property missing, or the second PROPFIND) count as read-only;
+  - this covers calendars shared with him without write.
+
+**Stored choices** (`GET /icloud/calendars`): for each account, live, with a 5-minute memo per account.
+
+- Rows are upserted by `(account_id, url)`: `name`, `color`, `read_only` and `position` are updated.
+- New calendars arrive with `shown = true`. A calendar no longer listed is deleted **only after a complete listing**: the body was not cut, the first PROPFIND (with privileges) answered, and there were no more than `calendarsMax`. Otherwise stored rows are kept as they are. What did not arrive never erases the owner's choices.
+- A default that became read-only loses the mark. If no default remains, the first writable calendar becomes it.
+- An account that cannot be reached keeps its stored rows. It is listed in `failures` (`{accountId, calendarId: null, code, failure}`); an `auth_error` account is listed there without contacting Apple.
+- Account add, PATCH and a passing test refresh the rows too.
+- **Order:** account by creation, then `position`.
+
+**`PATCH /icloud/calendars/:id`:**
+- `shown` hides the calendar or shows it again.
+- `isDefault: true` moves the default there, in one transaction.
+- A read-only calendar cannot be the default.
+
+### Reading the events of a month
+
+`GET /icloud/events?month=YYYY-MM`:
+
+- **No account:** with no iCloud account (or no shown calendar) the answer is empty, without network.
+- **Window:** from the first day of the month at 00:00 to the first day of the next month at 00:00, in the **account time zone** (`accountTimeZone`).
+- **For each shown calendar of each active account** (at most 4 requests at a time), a `REPORT` Depth 1 `c:calendar-query`:
+  - **Properties:** `d:getetag` and `c:calendar-data`, **without `c:expand`**.
+  - **Filter:** `VCALENDAR` › `VEVENT` with `c:time-range` start and end in UTC (`YYYYMMDDTHHMMSSZ`).
+  - **Margin:** the range is widened by 2 days on each side, so floating and all-day events are never missed. The exact cut is done in Philotes.
+- **Recurrences are expanded in Philotes**, never by the server:
+  1. Nothing in the owner's work shows that iCloud honours `c:expand`. His own code always expanded locally.
+  2. Editing acts on the whole series, so the master is needed anyway.
+  3. One path is tested the same way against Radicale and against stubs.
+
+  Philotes never sends `c:expand`, so "an expanded answer still carrying RRULE" cannot happen. A VEVENT with RRULE is always a master to expand.
+- **Memo:** calendar URL + month → the parsed resources, 60 s, at most 24 entries.
+  - Any write through Philotes to a calendar drops that calendar's entries.
+  - Removing an account drops its entries.
+- **Limits:**
+  - A response over `responseMaxBytes` (32 MiB), or a calendar yielding more than `instancesMax` (2,000) instances in the month, is a failure of that calendar (`ICLOUD_TOO_LARGE`). Its instances are left out.
+  - A calendar that answers 404 is a failure `ICLOUD_NOT_FOUND`, and the calendar memo of its account is dropped.
+- **Failures** go to `failures` (`{accountId, calendarId, code, failure}`); the other calendars still answer. The route itself fails only on a bad `month`.
+
+**From a resource to instances** (`events.ts`):
+
+1. A resource is one VCALENDAR. Its VEVENTs are grouped by UID: the **master** (no RECURRENCE-ID) and its **overrides** (with RECURRENCE-ID). VTODO, VJOURNAL and VFREEBUSY are ignored.
+2. **Times.**
+   - **All-day:** a `DATE` value. The end is exclusive: DTEND, else DTSTART + DURATION in whole days, else one day.
+   - **Fixed instant:** `DATE-TIME` with `Z`.
+   - **With `TZID`:**
+     - an IANA name that `Intl` accepts;
+     - else the resource's own VTIMEZONE of that TZID (offsets from its STANDARD and DAYLIGHT observances, whose yearly rules the recurrence engine evaluates);
+     - else the account zone.
+   - **Floating** (no `Z`, no `TZID`): the account zone.
+   - **DST, decided once** **(kept)**:
+     - a wall time that does not exist (the spring gap) moves forward by the gap (02:30 → 03:30);
+     - a wall time that happens twice takes the **first**.
+   - **Missing end:** a timed event without DTEND and DURATION ends at its start. A zero-length event has `end` equal to `start` and is shown as a point in time; the edit form accepts that.
+3. **Expansion.** Done in the wall time of DTSTART's zone, so "every Monday at 09:00" stays at 09:00 across DST.
+   - **Duration:** timed events keep DTEND − DTSTART (absolute time); all-day events keep their number of days.
+   - **Instance identity** = its original start (the RECURRENCE-ID value): an instant for timed events, a date for all-day ones.
+   - **EXDATE** removes the instances with that identity. **RDATE** (DATE or DATE-TIME values; PERIOD values are ignored) adds instances.
+   - **Overrides:** an override replaces the generated instance with its RECURRENCE-ID. It is shown when it overlaps the window, even when its original start lies outside it. An override with `STATUS:CANCELLED` hides its instance. COUNT counts every generated instance, EXDATEs included (RFC 5545).
+4. **The RRULE subset Philotes expands:**
+   - FREQ `DAILY`, `WEEKLY`, `MONTHLY`, `YEARLY`;
+   - `INTERVAL`, `COUNT`, `UNTIL` (DATE, or UTC DATE-TIME compared in wall time of the zone **(kept)**);
+   - `BYDAY` (with ordinals ±1..±5 under MONTHLY and YEARLY);
+   - `BYMONTHDAY` (±1..±31), `BYMONTH`, `BYSETPOS` (±1..±366), `WKST`.
+
+   This covers every rule Apple's own editor makes ("every 2 weeks on Mon and Wed", "the last weekday of the month", "every year on the first Sunday of May").
+5. **Rules outside the subset** (FREQ below DAILY, `BYWEEKNO`, `BYYEARDAY`, `BYHOUR`, `BYMINUTE`, `BYSECOND`, `EXRULE`): their series is not expanded. If the server returned it for this window, it goes to `unplaced` once (master values, `recurrenceId: null`) so the owner can still open it.
+6. **Limits:** at most `seriesIterationsMax` (50,000) iterator steps and `seriesInstancesMax` (500) instances per series per month. Past either, that series is cut and goes to `unplaced`.
+7. **What is left out:** a VEVENT without DTSTART, or with times that do not parse, is skipped (counted in the log, nothing else). `STATUS:CANCELLED` masters are skipped.
+8. **Each instance** becomes an `IcloudEvent`:
+   - `start` and `end` are ISO UTC for timed events (null when all-day).
+   - `startDate` and `endDate` are the exclusive all-day dates (null when timed).
+   - `firstDate` and `lastDate` are the **inclusive** days it touches in the **account** zone. A timed event ending exactly at 00:00 does not touch that day.
+   - **The web does no time-zone arithmetic.**
+9. **Order:** `items` sorted by `firstDate`, then all-day first, then `start`, then title.
+
+**Read-only reasons** (`readOnlyReason`, null when editable):
+
+- **`calendar_read_only`:** the calendar is read-only.
+- **`invitation`:** any VEVENT of the resource has `ORGANIZER` or `ATTENDEE`. iCloud runs scheduling on the server: a PUT or DELETE of such an event would send updates or cancellations to other people from the owner's account. Invitations are shown, never written, in v0.5.
+- **`unsupported`:** Philotes cannot edit the event without risk. Any of:
+  - the resource holds more than one UID;
+  - it has overrides without a master;
+  - it is over `eventMaxBytes` (2 MiB) **(kept)**;
+  - it has no etag;
+  - a VEVENT of it could not be read.
+
+### The event as the screens see it
+
+- **List item.** `IcloudEvent` (the list) carries only what the month view needs:
+  - `key`: unique in the answer, `<calendarId>/<resource>/<recurrenceId or "">`;
+  - `calendarId` and `resource`;
+  - `title` (`SUMMARY`, empty when absent; the web shows "(No title)");
+  - `location`, `allDay`, the times above;
+  - `recurring` and `recurrenceId`;
+  - `editable`.
+- **The series.** Opening an event fetches `GET /icloud/calendars/:calendarId/events/:resource` → `IcloudEventSeries`, the series as a whole:
+  - `etag` and `uid`;
+  - `title`, `location`, `notes` (`DESCRIPTION`);
+  - the **master's** times as **wall times in the account zone**: `start`/`end` as `YYYY-MM-DDTHH:mm`, or `startDate`/`endDate` (exclusive) when all-day;
+  - `repeat` (the simple form, or null), `repeatCustom` (a rule exists that does not fit the simple form), `hasExceptions` (overrides, EXDATE or RDATE exist);
+  - `editable` and `readOnlyReason`.
+- **The resource name** (`:resource`) is the last path segment of the event's href, decoded, as base64url (`icloudResourceIdSchema`), like mail's folder ids.
+  - A decoded name that is not valid UTF-8, is empty, `.` or `..`, holds `/` or a control character, or is over 255 bytes is 404 `NOT_FOUND`. Base64url of 255 bytes is at most 340 characters, the schema's cap.
+  - The server joins it to the stored calendar URL; the result must be a direct child of the calendar.
+- **The simple repetition** (`icloudRepeatSchema`), the owner's earlier form:
+
+  | Field | Values |
+  |---|---|
+  | `frequency` | `daily`, `weekly`, `monthly`, `yearly` |
+  | `weekdays` | weekly only; default: the start's weekday |
+  | `ends` | `never`; `{count: 1..999}`; or `{until: YYYY-MM-DD}` (inclusive, in the account zone) |
+
+  - **Rule → form.** An RRULE maps to it only when:
+    - FREQ is one of the four;
+    - INTERVAL is absent or 1;
+    - BYDAY is plain weekdays under WEEKLY;
+    - there is no other `BY*` part (WKST is ignored);
+    - at most one of COUNT and UNTIL is present.
+
+    Otherwise `repeat` is null and `repeatCustom` is true.
+  - **Form → rule.** `FREQ=<F>`, plus `BYDAY=<days in MO..SU order>` for weekly, plus `COUNT=n`, or `UNTIL`:
+    - for all-day events, `UNTIL=YYYYMMDD`;
+    - for timed events, `UNTIL=YYYYMMDDTHHMMSSZ` at 23:59:59 of that day in the account zone.
+
+    It is cheap because the expansion engine exists anyway.
+
+### Writing events
+
+The calendar must be writable and its account active; otherwise 409 `ICLOUD_CALENDAR_READ_ONLY` or the account errors.
+
+**Create** (`POST`):
+
+1. **Address.** The client sends `uid`, a `crypto.randomUUID()` made when the dialog opens and reused for a retry. The resource name is `<uid>.ics`.
+2. **The resource is built** with:
+   - `VERSION:2.0`, `PRODID:-//Philotes//Philotes//EN`, `CALSCALE:GREGORIAN`;
+   - one VEVENT with `UID`, `DTSTAMP`, `CREATED`, `LAST-MODIFIED`, `SEQUENCE:0`, `SUMMARY`, `LOCATION` and `DESCRIPTION` (when not empty), `DTSTART`, `DTEND`, and `RRULE` when `repeat` is given.
+3. **Writing times:**
+   - **All-day:** `VALUE=DATE` values.
+   - **Timed, account zone `UTC`:** the `Z` form.
+   - **Timed, any other zone:** `TZID=<account zone>` with a VTIMEZONE built by `zones.ts` (a port of the owner's rule, on `Intl`). Without it, other clients do not know the TZID's offsets and a series slides (RFC 5545 §3.6.5).
+     - Its range runs from the year before the start to the later of this year and the end's year.
+     - The year's two transitions become yearly `RRULE`s when the following 3 years show a stable pattern. Otherwise they are listed through that window.
+     - It sits before the VEVENT.
+4. **PUT** with `If-None-Match: *`.
+   - **201/204:** the etag comes from the response, or else from `PROPFIND` Depth 0 `getetag` **(kept: never `If-Match: *`)**. Answer 201 `IcloudEventRef`.
+   - **412:** something already sits at this name. GET it.
+     - If it carries this `uid`, it is our own earlier create whose answer was lost **(kept)**: 200 with its ref.
+     - Otherwise 502 `ICLOUD_REFUSED` (`details.status: 412`). It is never overwritten.
+
+**Edit** (`PATCH`, the whole series):
+
+1. **GET** the resource (cap `eventMaxBytes`). 404 → `ICLOUD_NOT_FOUND`.
+2. **Read-only checks**, the same rules as reading: `ICLOUD_EVENT_READ_ONLY` with the reason. The resource's master UID must be the series' UID.
+3. **Precondition.** The GET's etag must equal the `etag` the client sent; otherwise 409 `ICLOUD_EVENT_CHANGED` and **nothing is written**.
+4. **Changed values.** Times count as changed when the given wall times (or dates) differ from the master's, read the same way as `IcloudEventSeries` does. `repeat` counts as changed when it is present in the input (absent = keep the rule exactly as it is; null = no repetition).
+5. **Series with exceptions.** When the series `hasExceptions` and times, all-day or the rule change: 409 `ICLOUD_SERIES_HAS_EXCEPTIONS`. Moving or reshaping a series would orphan the occurrences changed or removed on another device. The owner changes those on his Apple device; title, place and notes stay editable.
+6. **Merge onto the copy just read**, line by line **(kept)**:
+   - **Changed on the master:**
+     - `SUMMARY`, `LOCATION`, `DESCRIPTION` (removed when empty).
+     - When `LOCATION` changed, `X-APPLE-STRUCTURED-LOCATION` is removed. When `DESCRIPTION` changed, `X-ALT-DESC` is removed. They would contradict the new text.
+     - `DTSTART`/`DTEND`, only if they changed. They are written like a create, `DURATION` is removed, and a VTIMEZONE is added when its TZID is not already in the resource.
+     - `RRULE`, only if `repeat` was given.
+     - `SEQUENCE` = old + 1 (never lower) **(kept)**; `DTSTAMP` and `LAST-MODIFIED` = now.
+   - **Byte for byte untouched:** every other line, as its own logical line text, re-folded. That covers:
+     - VALARMs, `X-*` properties, `CATEGORIES`, `URL` and `ATTACH`;
+     - EXDATE and RDATE;
+     - override VEVENTs;
+     - existing VTIMEZONEs;
+     - unknown components.
+   - Unchanged times keep their original property, TZID and value type, so a floating or foreign-zone event stays as it was.
+7. **PUT** with `If-Match: <that etag>`.
+   - **412** → 409 `ICLOUD_EVENT_CHANGED`. The server never retries a write by itself.
+   - 403, 409, 415 or 507 → 502 `ICLOUD_REFUSED`.
+   - **Success** → the new etag (response, else PROPFIND), the calendar's memo dropped, and 200 `IcloudEventRef`.
+
+**Delete** (`DELETE …?etag=`), the whole resource:
+
+1. **GET.** 404 → 204, already gone **(kept)**.
+2. **Guards.**
+   - The resource must hold **exactly one UID** **(kept: DELETE takes the whole file)**, otherwise `ICLOUD_EVENT_READ_ONLY` `unsupported`.
+   - It must not be an invitation.
+   - The etag must match: otherwise `ICLOUD_EVENT_CHANGED`.
+3. **DELETE** with `If-Match`.
+   - **412** → `ICLOUD_EVENT_CHANGED`.
+   - **404** → 204.
+   - **Success** → the memo dropped, 204.
+
+**Not possible in v0.5:**
+- **Moving an event to another calendar.** The calendar is chosen only when creating. Copy-then-delete is not atomic, and iCloud's support for WebDAV MOVE is unverified.
+- **Editing or deleting a single occurrence.** The screen says so.
+
+### Contacts (import only)
+
+**Reading** (`POST /icloud/accounts/:id/contacts/preview`):
+
+1. **Books:** `PROPFIND` Depth 1 on the contacts home, asking for resourcetype, displayname and getctag. Collections with `card:addressbook` count, at most `booksMax` (25); iCloud has one.
+2. **Listing:** for each book, `PROPFIND` Depth 1 with getetag, getcontentlength and resourcetype.
+   - Direct children only.
+   - A listing cut short (`incomplete`, or a 507 on the collection) makes the preview `complete: false` **(kept)**.
+   - More than `cardsMax` (5,000) cards in all: the first 5,000 in server order are used, and `complete` is false.
+3. **What is fetched.** Each listed card is matched with `icloud_contact_links` by canonical path. Only these are fetched:
+   - cards **without a link** (new);
+   - cards whose link is `linked` to a person outside the trash and whose etag differs.
+4. **Fetching.** `REPORT` `card:addressbook-multiget` in batches of at most 50 cards and `multigetBatchBytes` (8 MiB, from `getcontentlength`; unknown = 64 KiB). A batch over the cap is halved down to one card, which is then skipped **(kept)**.
+   - A card over `cardMaxBytes` (1 MiB) **(kept)** is not fetched. It is rejected as `too_large`.
+5. **Each card is read alone** (`vcards.ts`):
+   - **Group cards** (`KIND:group` or `X-ADDRESSBOOKSERVER-KIND:group`) **(kept)** are not people.
+     - Their name and their `X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:<uid>` members turn into `groups` names on the new people whose `UID` is a member.
+     - A member card that is not fetched is not touched.
+   - **Other cards** go through `readVCards(text, options)` of `transfer`, with the same options. That gives the same mapping as a `.vcf` file: names, phones, e-mails, addresses, URLs, social profiles, birthday and anniversary, notes, ORG and TITLE as fields, PHOTO counted and skipped.
+   - **Rejected** cards (malformed, an unsupported version, no name, invalid) are reported with their position.
+6. **The projection hashes.** For each read card, SHA-256 hex of the canonical JSON of each `IcloudContactField`:
+
+   | Field | From |
+   |---|---|
+   | `name` | `firstName`, `lastName`, `nickname`, `displayName` |
+   | `phone`, `email`, `address`, `url`, `social` | the contact points of that kind: `value`, `label`, `isPrimary` |
+   | `dates` | the dates |
+   | `notes` | the notes |
+   | `work` | the fields |
+
+   `groups` are not hashed.
+7. **Classification:**
+
+   | Class | Meaning |
+   |---|---|
+   | **new** | no link |
+   | **duplicates** | new cards that `findDuplicate` (the `transfer` index) matches with a person |
+   | **unchanged** | linked, and the etag is the same (or it differs but every hash is equal) |
+   | **changed** | linked to a live person, the etag differs **and** at least one hash differs. `fields` lists the hashes that differ. This is "changed on Apple's side"; nothing in Philotes is touched |
+   | **removed** | linked to a live person, and the card is absent from a `complete` listing. With `complete: false` nothing is called removed |
+   | **ignored** | link state `ignored` |
+
+   - Links whose person is in the trash or gone (`person_id` null) are silent: never offered, never reported.
+   - A person's id follows the link. A merge moves it (below).
+8. **The preview is kept in memory.**
+   - Token: `crypto.randomUUID()`, valid for `previewTtlMs` (15 minutes). It holds the plan, the hashes, the etags and the classification.
+   - One per account: a new preview replaces the old one.
+   - A restart forgets it.
+
+**Apply** (`POST …/contacts/import {token, duplicates, ignore}`):
+
+1. **Token.** Missing, expired, or of another account: 409 `ICLOUD_IMPORT_EXPIRED`. The token is consumed at once, so a second apply also gets that answer.
+2. **Exactly what was previewed is applied.** Apple is not read again, so nothing is created that he did not see.
+   - **New cards:**
+     - positions in `ignore` → a link in state `ignored`, nobody created;
+     - duplicates with `duplicates: "link"` → a link to the matched person, nobody created, nothing merged or overwritten;
+     - everything else → created through `applyPlan`, then linked to the new person.
+   - **Changed cards:** the link's etag and hashes become the new ones. This is the acknowledgement: they are not reported again.
+   - **Removed cards:** the link is deleted.
+   - **Unchanged cards whose etag moved:** the etag is refreshed.
+3. **One transaction** with `applyPlan` (which also creates the missing groups). `applyPlan` returns the created person ids by `ref`; the plan gives each new person `ref = "card:<position>"`.
+4. **The answer** is `IcloudContactsResult`. The web then invalidates every query, as any import does.
+
+**Merging and deleting people:**
+
+- **Merge.** `mergePeople` gains one statement in its transaction: `update icloud_contact_links set person_id = $winner where person_id = $loser`. Reports then follow the survivor.
+- **Purged person.** A person deleted for good sets `person_id` null: that card is never offered again, because the owner deleted it on purpose.
+- **Removed account.** Removing the account deletes its links; a later account would offer every card again.
+
+### `ICLOUD_LIMITS` (`dav/providers.ts`)
+
+| Key | Value | Key | Value |
+|---|---|---|---|
+| `requestMs` | 30000 | `reportMs` | 60000 (calendar-query, listing, multiget) |
+| `probeMs` | 20000 | `redirectsMax` | 3 |
+| `responseMaxBytes` | 32 MiB | `eventMaxBytes` | 2 MiB |
+| `calendarsMax` | 50 | `parallelCalendars` | 4 |
+| `instancesMax` | 2000 | `seriesIterationsMax` / `seriesInstancesMax` | 50000 / 500 |
+| `calendarsMemoMs` | 300000 | `eventsMemoMs` / `eventsMemoEntries` | 60000 / 24 |
+| `booksMax` | 25 | `cardsMax` | 5000 |
+| `cardMaxBytes` | 1 MiB | `multigetBatchItems` / `multigetBatchBytes` | 50 / 8 MiB |
+| `previewTtlMs` | 900000 | XML depth / elements | as ported from the owner's reader |
+
+The limits the web also checks (title, place and notes lengths, the repeat count) are `ICLOUD_EVENT_LIMITS` in `shared/src/icloud.ts`.
+
+### Screens
+
+**Query keys.** All start with `"icloud"`:
+
+- `["icloud", "accounts"]`, `["icloud", "calendars"]`;
+- `["icloud", "events", month]`;
+- `["icloud", "series", calendarId, resource]`.
+
+Rules:
+
+- iCloud queries do not retry by themselves (`retry: false`): every error state has its own Retry.
+- Event mutations invalidate `["icloud", "events"]` and the series.
+- Calendar choices invalidate `["icloud", "calendars"]` and `["icloud", "events"]`.
+- The contacts import invalidates every query.
+
+**Connections page.** `ConnectionsPage` renders `features/icloud/AccountsSection` after the e-mail accounts section. It is built and styled like the mail one:
+
+- **Section:** "iCloud calendar and contacts" (`h2`).
+- **Rows:** Apple ID, a status chip ("Password refused" in the warning colour for `auth_error`), and row actions:
+  - Test;
+  - Update password;
+  - Import contacts (a link to `/import-export#icloud`);
+  - Remove (with a confirmation that says imported people stay).
+- **Empty:** "Connect iCloud" with the add button.
+
+**Account dialog** (`FormDialog`, like mail's):
+
+1. **Provider:** option buttons only when `dev` is offered.
+2. **Apple Account e-mail** (`type="email"`).
+3. **App-specific password**: masked, with show/hide, never prefilled.
+4. **Help text**, from the locale files:
+   - Two-factor authentication must be on.
+   - Open account.apple.com → Sign-In and Security → App-Specific Passwords, generate one, copy it and paste it here.
+   - Use the e-mail of the Apple Account itself. It may be an address of another provider.
+   - Changing the Apple Account password revokes every app-specific password.
+   - Philotes reads and writes the calendar, and only reads the contacts.
+   - Link: `https://support.apple.com/en-us/102654`.
+5. **Save** tests and saves (`loading`, up to about 20 s). `ICLOUD_LOGIN_FAILED` shows one line per service, "Calendar (CalDAV)" and "Contacts (CardDAV)", each with ✓ or the translated failure code.
+6. **Password mode** shows only the password field and the help.
+
+**Calendar page** (`/calendar`, existing month view):
+
+- **Data.**
+  - `CalendarPage` keeps `useCalendar(month)` as it is.
+  - Once the month is known (`data.month`), it adds `useIcloudEvents(data.month)` and `useIcloudCalendars()`.
+  - It passes both lists to the grid and the agenda. Philotes' own items never wait for iCloud.
+- **Header**, in DESIGN order after the month navigation:
+  - **Calendars** (outlined): shown when any iCloud account exists. It opens the chooser.
+  - **New event** (contained, last): shown when any writable calendar exists.
+- **Grid (desktop).** In each day cell, the iCloud events come after the Philotes items.
+  - Order: all-day first, then by start.
+  - An event shows on every day from `max(firstDate, month start)` to `min(lastDate, month end)`.
+  - **Each line:**
+    - a **6 px dot** in the calendar's colour (`action.disabled` when it has none), the group-colour pattern of the Groups page;
+    - for a timed event on its first day, the start time (`formatInstant`, short time);
+    - the title (`caption`, `text.primary`, `overflowWrap: "anywhere"`).
+
+    It is a button that opens the event dialog. Its `aria-label` names the title, the time and the calendar. Colour is never the only signal: the dialog and the accessible name carry the calendar name.
+- **Agenda (phone).**
+  - The days that have anything, Philotes items and iCloud events merged per day.
+  - An iCloud row: the colour dot in the icon slot; the title; and as secondary text the time range (or "All day") and the calendar name.
+  - **Empty:** `EmptyState` only when both lists are empty.
+- **States:**
+
+  | State | What shows |
+  |---|---|
+  | iCloud loading | a `caption` line "Loading iCloud events…" (`aria-live="polite"`) above the grid or list; the Philotes items show already |
+  | the whole iCloud query failed | a warning `Alert` with Retry and `apiErrorMessage(t, error, "icloud")` above the grid; the Philotes items still show |
+  | `failures` | one warning `Alert` listing each failure: "Could not read <calendar name or Apple ID>: <reason>", with Retry. For `ICLOUD_ACCOUNT_AUTH_ERROR`/`ICLOUD_AUTH_FAILED`: "iCloud refused the password of <Apple ID>", with a link to `/connections` |
+  | `unplaced` | an info `Alert`, "These repeating events could not be placed on the calendar", with one text button per event that opens its dialog |
+
+- **Calendar chooser** (`BaseModal`, `xs`; full screen below 600 px). Per account (heading: Apple ID), one row per calendar:
+  - the colour dot and the name;
+  - a "Read-only" chip when read-only;
+  - a **Show** switch;
+  - a **New events go here** radio (disabled on read-only calendars; the radio group spans all accounts).
+
+  Each change saves at once (`PATCH`). There is a Refresh action (refetch `["icloud", "calendars"]`). The account `failures` show as an `Alert` in the dialog.
+- **Event dialog** (`features/icloud/EventDialog`, `FormDialog`). Opening fetches the series (`LoadingState` in the body meanwhile; `ErrorState` with Retry on failure).
+  - **Read-only** (`editable` false): a view.
+    - Title (`h3`); this occurrence's day and time; Place; Notes (pre-wrapped text); the calendar's name with its dot;
+    - an info `Alert` with `icloud.readOnly.<reason>` (e.g. "Invitation: change it on your Apple device");
+    - only Close.
+  - **Editable:** a form, validated with `icloudEventUpdateInputSchema` / `icloudEventCreateInputSchema`. Fields:
+    - Title (required);
+    - All day (switch);
+    - Start date and time, End date and time (dates only when all-day). The form shows the **last** day; the API end date is exclusive, so the web adds one day;
+    - Place;
+    - Notes (multiline);
+    - Calendar: a select of writable calendars (default first) on create; plain text on edit;
+    - Repeat: Does not repeat / Every day / Every week / Every month / Every year. Weekly adds weekday toggles. Ends: never / on a date / after N times.
+  - **Repetition already on the event:**
+    - With `repeatCustom`, the Repeat field reads "Repeats in a way set on another device (kept)", with a "Change repetition" button that turns it into the select. Only then is `repeat` sent.
+    - `repeat` is sent on edit only when the owner touched it.
+  - **Recurring series:**
+    - an info `Alert`: "Changes apply to every occurrence. Changing a single occurrence is not possible in Philotes yet."
+    - The date fields show the series' first occurrence.
+    - With `hasExceptions`, the time, all-day and repeat fields are disabled, with: "Some occurrences were changed on another device: change the time or repetition there."
+  - **Actions:**
+    - Cancel; Save (`loading`); and, for editable events, Delete (outlined, destructive colour) at the start of the action bar.
+    - **Delete** asks first (`ConfirmDialog`, destructive). Non-recurring: "Delete this event from iCloud?". Recurring: "Delete every occurrence of this repeating event from iCloud?".
+    - Closing a changed form asks "Discard changes?" (`dirty`).
+  - **Errors:**
+
+    | Error | Behaviour |
+    |---|---|
+    | `ICLOUD_EVENT_CHANGED` | the series is refetched, the form takes the new values, and a warning `Alert` says "This event changed in iCloud meanwhile. Check it and save again." |
+    | `ICLOUD_NOT_FOUND` | the dialog closes with a toast-like `Alert` on the page ("The event no longer exists in iCloud"), and the month refetches |
+    | `ICLOUD_SERIES_HAS_EXCEPTIONS` | the same message as the disabled fields |
+    | timeout (`ICLOUD_TIMEOUT`) on create | "It may have been created: check the calendar before trying again"; Save again reuses the same `uid`, so it cannot duplicate |
+    | anything else | `apiErrorMessage` in an error `Alert` inside the dialog |
+
+**Import page** (`/import-export`). `TransferPage` renders `features/icloud/ContactsImportSection` (anchor `id="icloud"`) after the file import, only when an iCloud account exists.
+
+- **Section:** "Contacts from iCloud". Per account, a "Read contacts" button. Calling the preview can take a while: `loading` on the button.
+- **The preview** reuses the look of `ImportPreview`:
+  - the counts line (new, duplicates, changed, removed, ignored);
+  - a warning when `complete` is false: "Not every card could be read; nothing is reported as removed";
+  - the groups to create, the warnings and the rejected cards (same texts as the file import, plus `too_large`);
+  - **New people:** a list with a checkbox per row (checked = import; unchecked rows go to `ignore`, "Don't offer again"), and the duplicate chip;
+  - **Duplicates:** one choice, a radio, "Link to the existing person (nothing is changed)" (default, `link`) or "Create anyway" (`create`);
+  - **"Changed in iCloud":** person links with the translated field names ("phone, e-mail"), and the note "Philotes does not change these people; update them yourself if you want";
+  - **"No longer in iCloud":** person links, with "Nothing is deleted in Philotes".
+- **Import** confirms. The result summary is like the file import's, plus linked, ignored and acknowledged counts.
+- **`ICLOUD_IMPORT_EXPIRED`:** "The preview expired; read the contacts again", with the button.
+
+**Navigation:** no new page or nav item.
+
+**DESIGN.md.** The screens engineer adds, under a "Calendar" heading:
+
+- the colour dot of iCloud calendars (owner-chosen colours are a 6 px mark, never text or fill, like group colours);
+- the event line.
+
+### Traps and the tests that prove them
+
+`S` = `tools/check.sh test-server`: a stub `davFetch` playing iCloud's answers, an injected clock, the real database. `D` = `tools/check.sh test-dav` (Radicale 3.9.3).
+
+- **DAV tests fail when `TEST_DAV_URL` is missing:** a helper in `server/src/test/dav.ts` throws.
+- **Isolation.** Each test makes its own collections with unique names (MKCALENDAR, extended MKCOL). The server's store lasts the whole run, so listings are checked with "contains", never "equals".
+
+| # | Trap | Required behaviour | Test |
+|---|---|---|---|
+| 1 | Credentials leaving Apple | A principal, home, redirect or href pointing to `http://`, another domain, `icloud.com.evil.example`, a trailing dot, an IP, a non-default port or userinfo → no request at all to it, `HOST_REFUSED`. The stub records that no `Authorization` header ever went elsewhere | S |
+| 2 | Partition hosts | Discovery from `caldav.icloud.com` to the `pNN-caldav.icloud.com:443` home works; the `:443` is accepted; the home is stored and reused | S |
+| 3 | Well-known redirect | Discovery on Radicale follows the same-origin redirect and finds the principal and the home; more than 3 hops → `PROTOCOL` | D + S |
+| 4 | Wrong password | Add → 400 `ICLOUD_LOGIN_FAILED`, both services `AUTH_FAILED`, nothing saved | D |
+| 5 | One refusal is not a wrong password | Mark only after the gate confirms; a password changed meanwhile is never marked; the test route heals | S (clock) |
+| 6 | Calendar listing | VTODO-only lists, the inbox and outbox are left out; a calendar without write privilege is read-only; the colour `#RRGGBBAA` → `#rrggbb`; a PROPFIND refused for the privilege property is retried without it | S + D (a read-only grant cannot be made on Radicale: S only for that) |
+| 7 | Time zones | TZID IANA, TZID with only a VTIMEZONE (an Outlook-style name), `Z`, floating, all-day; the DST gap and the repeated hour; "every Monday 09:00" across a DST change stays 09:00 | S (table) |
+| 8 | Recurrences | Weekly by day, monthly by ordinal weekday, "last weekday" (BYSETPOS), yearly; COUNT, UNTIL; EXDATE; RDATE; a moved override shown at its new time and not at the old one; a cancelled override hidden; a rule outside the subset → `unplaced`; the iteration cap | S (table) + D (a series written to Radicale reads back instance by instance) |
+| 9 | Etag and 412 | Edit with a stale etag → 409 and no PUT sent; a PUT answering 412 → 409; delete the same; `W/` stripped; a PUT without an ETag → PROPFIND | D (the two 412s) + S |
+| 10 | Preserving what Philotes does not edit | Editing the title of an event with a VALARM, `X-*` lines, an EXDATE and an override changes only SUMMARY, SEQUENCE, DTSTAMP and LAST-MODIFIED. Every other line is byte-equal after unfolding. Changing LOCATION removes `X-APPLE-STRUCTURED-LOCATION` | S + D |
+| 11 | Series with exceptions | Changing the time of a series with an override or EXDATE → 409 `ICLOUD_SERIES_HAS_EXCEPTIONS`, nothing written; the title still changes | S |
+| 12 | Invitations | A resource with ORGANIZER/ATTENDEE is read-only; PATCH and DELETE → 409, no request but the GET | S |
+| 13 | Delete guard | A resource with two UIDs is never deleted; 404 → 204 | S + D |
+| 14 | Idempotent create | The same `uid` twice → one resource, second answer 200; 412 on a resource with another UID → 502, nothing overwritten | D |
+| 15 | Writing iCalendar | Folding at 75 octets never splits a UTF-8 character; TEXT escaping of `,;\` and newlines; VTIMEZONE written for a non-UTC zone; Radicale accepts what Philotes writes and reads it back equal | S + D |
+| 16 | Hostile server | A body over the cap is cut and fails; a server that trickles is cut by the deadline; malformed XML → `PROTOCOL`, never "no events" | S |
+| 17 | Contacts | Cards from Radicale preview as new; apply creates the people and links; a second preview offers nothing new; a card changed on the server is reported with its fields and never written to the person; a card deleted on the server is reported as removed only after a complete listing; group cards create no person and become groups; `ignore` is remembered; a duplicate is linked, not created | D + S |
+| 18 | Nothing written to contacts | No PUT, DELETE, MKCOL or PROPPATCH ever goes to a CardDAV URL (the stub fails the test on any method other than PROPFIND and REPORT) | S |
+| 19 | Secrets | No answer contains the password or the sealed secret; the captured logs of a failed login, a read and a write carry neither the password, the Apple ID nor any URL path | S |
+| 20 | Dev provider | `DAV_DEV_URL` with `NODE_ENV=production` → `loadConfig` throws; `dev` not offered without it | S |
+| 21 | Merge | After merging two people, the link points to the survivor | S |
+
+### Decisions made for v0.5
+
+- iCloud is its own feature (`icloud`): one account kind for calendar and contacts, separate from the mail accounts.
+- **Events are never stored.** Calendars are stored only as the owner's choices, refreshed from iCloud.
+- **Recurrences are expanded in Philotes, with our own RRULE subset on `Intl`.** No `c:expand`, no `ical.js` (licence), no `luxon` (not needed).
+- **Edits are line merges onto the copy just read, guarded by the etag the owner saw.** A 412 is reported, never retried or overwritten.
+- **Invitations (ORGANIZER/ATTENDEE) are read-only**, because a write would make iCloud notify other people.
+- **A series with exceptions cannot change shape** in Philotes. The calendar of an event is chosen only at creation.
+- **Basic auth only.** The hosts are Apple's (and the dev server).
+- **Contacts:**
+  - The preview is a token in memory, and the apply applies exactly what was previewed.
+  - Duplicates can be linked instead of created.
+  - "Changed" = a new etag and different projection hashes.
+  - Applying acknowledges changes and removals.
+  - Purged people are never offered again.
+- **No SSE event and no job:** no self-heal of `auth_error`.
+
+### Decisions made while building v0.5 (screens)
+
+- **Gating on the account list.** `CalendarPage` and the contacts section ask `GET /icloud/accounts` first and call `/icloud/calendars` and `/icloud/events` only when an account exists. With none, the page asks nothing else and renders exactly as before (the contract had the page call both lists directly).
+- **Delete sits at the start of the action bar** through a new optional `startAction` on `BaseModal` and `FormDialog`; Cancel keeps its place.
+- **Event writes are transient mutations** (`useTransientMutation`): a cancelled dialog leaves no title or notes in the mutation cache. The series query has `gcTime: 0`.
+- **A conflict (`ICLOUD_EVENT_CHANGED`)** refetches the series and remounts the form on the new etag, with the warning; saving again uses the new etag.
+- **The contacts preview has its own component** (`features/icloud/ContactsImportSection`), not `ImportPreview`: that one is shaped by file counts. It reuses the `transfer.warnings.*`, `transfer.rejected.reasons.*` and `transfer.preview.duplicateOf` texts and `countsSummary`. `ignore` is the positions of unchecked rows; checked duplicates are linked (or created, by the radio).
+- **The accounts list shows the status as coloured text**, like the mail section, not as a chip.
+
+### Decisions made while building v0.5 (server)
+
+- **Absent `location` or `notes` in an edit keeps them**; `null` or an empty text removes them. `title` is always required, so it is always written.
+- **Discovery that finds only hrefs the host rule refuses** answers `HOST_REFUSED` (no href at all: `PROTOCOL`). The account is not added.
+- **A calendar query the server cut** (507, or a body that ends inside a response) is a failure of that calendar with `ICLOUD_TOO_LARGE`, never a shorter month.
+- **`DURATION` days are exact 24-hour spans** for timed events (not nominal days across a DST change); for all-day events they are whole days.
+- **Colliding event keys** (one resource holding two events of the same moment) get a `#<n>` suffix so `key` stays unique.
+- **`PATCH /icloud/calendars/:calendarId`**: the route parameter is named `calendarId` (Fastify needs one name beside `/icloud/calendars/:calendarId/events`). The path the web calls is unchanged.
+- **`applyPlan(tx, plan, skipDuplicates, createdIds?)`** gained an optional out-parameter that receives the created person ids by `ref`; the transfer answer is unchanged. `vcardLabels` in `transfer/service.ts` is now exported so the iCloud import reads cards with the same labels.
+- **Parallel 401s count once.** The calendars of one account are read in parallel in the month view; their refusals count as one toward the gate in that request.
+- **A home that answers 404 (or moved)** triggers one new discovery, the new home is stored, and the request is tried once more.
+- **Create retry:** after a 412 on `If-None-Match`, the resource is ours when any of its VEVENTs carries this `uid`.
+- **Login test deadline:** each service's 20 s covers every request of that service (discovery and listing) through one deadline.
+- **Calendar listing "complete"** also requires the first PROPFIND (with privileges) to have answered; after the fallback without privileges nothing stored is deleted.
+- **Contacts:** `position` counts the cards fetched by this preview (new cards, and linked cards whose etag moved), 1-based. A card the server lists but does not return in the multiget (deleted meanwhile) is left out silently. Group membership is applied only to new people; linked people are never touched.
+- **`/test` on an active account** also forgets any refusals the gate counted, as a passing login proves the password.
+- **`DAV_DEV_URL`** must be an origin only (`http:` or `https:`, no user, path or query); the entry points are its `/.well-known/caldav` and `/.well-known/carddav`.
+- **`ICLOUD_LIMITS` gained** `multigetUnknownBytes` (64 KiB, the size assumed for a card without `getcontentlength`), `xmlMaxDepth` (64) and `xmlMaxNodes` (500,000) for the XML reader.
+
+### Gaps of v0.5
+
+- Google, and any other CalDAV/CardDAV server (Digest auth, other hosts); mainland-China iCloud (`*.icloud.com.cn`).
+- Calendar subscriptions (`cs:subscribed`, webcal URLs). Creating, renaming or deleting calendars.
+- **Invitations:** accepting, declining, editing or deleting events with attendees. They are shown read-only.
+- **Occurrences:** editing or deleting a single occurrence ("this occurrence only", "this and following"). Changing the time or repetition of a series that has exceptions.
+- **Event details:** moving an event to another calendar; alarms of iCloud events as Philotes notifications; showing or editing alarms, URL, availability (busy/free) or privacy.
+- Repetition with an interval ("every 2 weeks") in the form. Such rules are read and kept, but only set on another device.
+- Tasks and reminders through CalDAV (VTODO does not reach Apple's Reminders app).
+- **Contacts:**
+  - writing contacts to iCloud;
+  - updating a person from a changed card (only reported);
+  - photos from cards;
+  - group membership changes after the first import;
+  - more than 5,000 cards in one import.
+- Any background mirroring or job; no self-heal of an `auth_error` account.
+- iCloud events in the global search, on the Today page and on the Person page.
+
 ## Not built yet
 
-Calendar events and tasks, cloud notes/files/photos, assistant, automation, Pix, voice calls, external integrations, CardDAV sync, network graph, map, gifts and loans, API tokens, two-factor authentication, PWA offline mode. The data model leaves room for them; do not build stubs for them.
+Tasks, cloud notes/files/photos, assistant, automation, Pix, voice calls, external integrations, two-way CardDAV sync, network graph, map, gifts and loans, API tokens, two-factor authentication, PWA offline mode. The data model leaves room for them; do not build stubs for them.
 
 Gaps of v0.2 conversations: typing indicators and read receipts sent to the channel (no routes; the drivers have `sendTyping`/`markRead`), thumbnails, archive/mute/block state coming from the device (no host method), paging newer messages after an `around` jump (`after`), mute durations, retrying a failed media send, downloading media of the initial history sync, a check for the same account linked on two connections, a watchdog for a silent socket, poll votes. A file of a deleted message stays on disk until its connection is deleted. Deletes by group admins of other participants' messages are ignored (only the author's edit or delete applies). A send that answers after its 60 s limit stays uncertain unless the channel's echo brings its id. Order inside a second assumes our clock and the channel's agree within that second. A start that never resolves is not timed out (it only no longer delays the other connections). Logging out a WhatsApp connection that is not running clears its credentials but cannot unlink the device on the phone (remove it there under linked devices); its stored keys are cleared at the next start.

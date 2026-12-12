@@ -16,7 +16,7 @@ import { buildPlan, planWarnings, type TransferPlan } from "./plan.js";
 import { writeVCards } from "./vcard-write.js";
 
 /** ORG and TITLE become custom fields; their labels follow the owner's language. */
-async function vcardLabels(db: PeopleDb) {
+export async function vcardLabels(db: PeopleDb) {
   const [row] = await db.select({ locale: account.locale }).from(account);
   return row?.locale === "pt-BR" ? { orgLabel: "Organização", titleLabel: "Cargo" } : { orgLabel: "Organization", titleLabel: "Job title" };
 }

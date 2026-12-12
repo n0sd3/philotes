@@ -38,3 +38,21 @@ describe("mail development server", () => {
     expect(loadConfig({ ...base, NODE_ENV: "production" }).mailDev).toBeNull();
   });
 });
+
+describe("DAV development server", () => {
+  it("is offered only when DAV_DEV_URL is set, with its well-known entry points", () => {
+    expect(loadConfig(base).davDev).toBeNull();
+    expect(loadConfig({ ...base, DAV_DEV_URL: "http://dav.test:5232" }).davDev).toEqual({
+      caldav: "http://dav.test:5232/.well-known/caldav",
+      carddav: "http://dav.test:5232/.well-known/carddav",
+    });
+  });
+
+  it("refuses to start in production with DAV_DEV_URL set, and refuses a URL with a user, path or query", () => {
+    expect(() => loadConfig({ ...base, NODE_ENV: "production", DAV_DEV_URL: "http://dav.test:5232" })).toThrow(/DAV_DEV_URL/);
+    expect(loadConfig({ ...base, NODE_ENV: "production" }).davDev).toBeNull();
+    for (const url of ["http://ana:x@dav.test", "http://dav.test/ana/", "http://dav.test/?x=1", "ftp://dav.test", "not a url"]) {
+      expect(() => loadConfig({ ...base, DAV_DEV_URL: url }), url).toThrow(/DAV_DEV_URL/);
+    }
+  });
+});

@@ -5,6 +5,7 @@ import conversations from "./conversations/routes.js";
 import dates from "./dates/routes.js";
 import events from "./events/routes.js";
 import groups from "./groups/routes.js";
+import icloud from "./icloud/routes.js";
 import journal from "./journal/routes.js";
 import mail from "./mail/routes.js";
 import media from "./media/routes.js";
@@ -35,5 +36,6 @@ export async function registerModules(app: FastifyInstance): Promise<void> {
   await app.register(conversations);
   await app.register(media);
   await app.register(mail);
+  await app.register(icloud);
   await app.register(events);
 }

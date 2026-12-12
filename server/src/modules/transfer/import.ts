@@ -68,7 +68,8 @@ async function ensureTypes(tx: PeopleDb, plan: TransferPlan): Promise<{ ids: Map
   return { ids, created: added.length };
 }
 
-export async function applyPlan(tx: PeopleDb, original: TransferPlan, skipDuplicates: boolean): Promise<TransferResult> {
+/** `createdIds`, when given, receives the id of every created person by its `ref` (the iCloud import links cards with it). */
+export async function applyPlan(tx: PeopleDb, original: TransferPlan, skipDuplicates: boolean, createdIds?: Map<string, string>): Promise<TransferResult> {
   let plan = original;
   let skippedDuplicates = 0;
   if (skipDuplicates) {
@@ -85,7 +86,10 @@ export async function applyPlan(tx: PeopleDb, original: TransferPlan, skipDuplic
     const { ref, lastContactAt, groups: groupNames, dates, ...fields } = person;
     const groupIdList = [...new Set((groupNames ?? []).map((name) => groupIds.ids.get(name.toLowerCase())!))];
     const created = await createPerson(tx, personCreateInputSchema.parse({ ...fields, groupIds: groupIdList }));
-    if (ref) personIds.set(ref, created.id);
+    if (ref) {
+      personIds.set(ref, created.id);
+      createdIds?.set(ref, created.id);
+    }
     if (lastContactAt) await tx.update(people).set({ lastContactAt: new Date(lastContactAt) }).where(eq(people.id, created.id));
     for (const date of dates ?? []) {
       dateRows.push({

@@ -2,7 +2,7 @@
 import { type MergeInput, type MergeScalarField, type MergeSide, type Person, PERSON_LIMITS } from "@philotes/shared";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db } from "../../db/client.js";
-import { identities, people, personContactPoints, personFields, personGroups } from "../../db/schema.js";
+import { icloudContactLinks, identities, people, personContactPoints, personFields, personGroups } from "../../db/schema.js";
 import { notFound, validationError } from "../../lib/errors.js";
 import { getPerson, refreshPersonSearchText, type PeopleDb } from "../people/service.js";
 import { moveContactPoints, moveDates, moveFields, moveLinks, moveReminders, moveRelationships } from "./children.js";
@@ -85,6 +85,8 @@ export async function mergePeople(db: Db, winnerId: string, input: MergeInput): 
     await moveReminders(tx, winnerId, otherId);
     // Conversations follow their identities: the survivor gets them.
     await tx.update(identities).set({ personId: winnerId }).where(eq(identities.personId, otherId));
+    // iCloud cards follow the survivor, so later imports report on it.
+    await tx.update(icloudContactLinks).set({ personId: winnerId }).where(eq(icloudContactLinks.personId, otherId));
     await assertWithinLimits(tx, winnerId);
     await tx.update(people).set({ mergedIntoId: winnerId, deletedAt: new Date() }).where(eq(people.id, otherId));
     await refreshPersonSearchText(tx, winnerId);

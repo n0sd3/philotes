@@ -12,6 +12,8 @@ import { errorBody } from "./lib/errors.js";
 import { SECURITY_HEADERS } from "./lib/headers.js";
 import type { MediaConfig } from "./lib/media.js";
 import { createSecretBox } from "./lib/secretBox.js";
+import type { DavEndpoints } from "./dav/providers.js";
+import { DavRuntime } from "./dav/runtime.js";
 import type { MailConnectors, MailDevEndpoints } from "./mail/providers.js";
 import { MailRuntime } from "./mail/runtime.js";
 import { serveWebApp } from "./lib/static.js";
@@ -25,6 +27,8 @@ declare module "fastify" {
     media: MediaConfig;
     /** The owner's mailboxes: sessions, gate and the small in-memory state of the mail code. */
     mail: MailRuntime;
+    /** The owner's iCloud calendar and contacts: the gate, the memos and the pending contact previews. */
+    dav: DavRuntime;
   }
   interface FastifyRequest {
     /** Id of the owner's current session; set by `requireOwner`. */
@@ -56,6 +60,10 @@ export type AppOptions = {
   mailDev?: MailDevEndpoints | null;
   /** Tests only: stub IMAP clients and SMTP transports. */
   mailConnectors?: MailConnectors;
+  /** The development DAV server (DAV_DEV_URL, or a test's own endpoints); null = the `dev` provider is not offered. */
+  davDev?: DavEndpoints | null;
+  /** Unit tests only: a stub that plays iCloud's answers. */
+  davFetch?: typeof fetch;
 };
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -89,6 +97,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const mail = new MailRuntime({ db: options.db, secrets, log: app.log, mailDev: options.mailDev ?? null, connectors: options.mailConnectors });
   app.decorate("mail", mail);
   app.addHook("onClose", () => mail.closeAll());
+  const dav = new DavRuntime({ db: options.db, secrets, log: app.log, davDev: options.davDev ?? null, fetch: options.davFetch });
+  app.decorate("dav", dav);
+  app.addHook("onClose", async () => dav.closeAll());
   app.decorateRequest("sessionId", "");
   await app.register(cookie);
   app.setErrorHandler(errorHandler);

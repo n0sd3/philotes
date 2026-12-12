@@ -26,6 +26,7 @@ const app = await buildApp({
   enableDemoChannel: config.enableDemoChannel,
   matrix: config.matrix,
   mailDev: config.mailDev,
+  davDev: config.davDev,
 });
 pool.on("error", (error) => app.log.warn({ err: { message: error.message } }, "database connection lost"));
 const stopScheduler = startScheduler({ pool, db, log: app.log, mail: app.mail });

@@ -568,3 +568,78 @@ export const mailSends = pgTable(
     check("mail_sends_state_check", sql`${t.state} in ('pending', 'sent', 'uncertain')`),
   ],
 );
+
+// ---- v0.5: iCloud calendar and contacts (CalDAV, CardDAV) ----
+
+/** One Apple Account for calendar and contacts. Not a mail account: an Apple Account may have no iCloud mailbox. */
+export const icloudAccounts = pgTable(
+  "icloud_accounts",
+  {
+    id: id(),
+    provider: text("provider").notNull(),
+    // Lower case.
+    appleId: text("apple_id").notNull(),
+    // secretBox of the app-specific password.
+    secret: text("secret").notNull(),
+    status: text("status").notNull().default("active"),
+    lastErrorCode: text("last_error_code"),
+    // Discovered once (iCloud's partition hosts), so later requests skip discovery.
+    calendarHomeUrl: text("calendar_home_url").notNull(),
+    contactsHomeUrl: text("contacts_home_url").notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("icloud_accounts_apple_id_key").on(t.appleId),
+    check("icloud_accounts_provider_check", sql`${t.provider} in ('icloud', 'dev')`),
+    check("icloud_accounts_status_check", sql`${t.status} in ('active', 'auth_error')`),
+  ],
+);
+
+/** The owner's choices about his calendars (shown, default); the events themselves are never stored. */
+export const icloudCalendars = pgTable(
+  "icloud_calendars",
+  {
+    id: id(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => icloudAccounts.id, { onDelete: "cascade" }),
+    // Canonical absolute URL of the collection, with a trailing slash.
+    url: text("url").notNull(),
+    name: text("name").notNull(),
+    color: text("color"),
+    readOnly: boolean("read_only").notNull(),
+    shown: boolean("shown").notNull().default(true),
+    isDefault: boolean("is_default").notNull().default(false),
+    position: integer("position").notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique("icloud_calendars_account_url_key").on(t.accountId, t.url),
+    // One calendar receives new events, in the whole installation.
+    uniqueIndex("icloud_calendars_default_key").on(t.isDefault).where(sql`${t.isDefault}`),
+    check("icloud_calendars_default_writable_check", sql`not (${t.isDefault} and ${t.readOnly})`),
+  ],
+);
+
+/** Which iCloud card became which person. Only hashes of the card's fields, never its contents. */
+export const icloudContactLinks = pgTable(
+  "icloud_contact_links",
+  {
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => icloudAccounts.id, { onDelete: "cascade" }),
+    // Canonical path of the card resource.
+    cardPath: text("card_path").notNull(),
+    // Null once the person is deleted for good: the card is then never offered again.
+    personId: uuid("person_id").references(() => people.id, { onDelete: "set null" }),
+    state: text("state").notNull(),
+    etag: text("etag"),
+    fingerprints: jsonb("fingerprints").$type<Record<string, string>>().notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.accountId, t.cardPath] }),
+    index("icloud_contact_links_person_id_idx").on(t.personId),
+    check("icloud_contact_links_state_check", sql`${t.state} in ('linked', 'ignored')`),
+  ],
+);

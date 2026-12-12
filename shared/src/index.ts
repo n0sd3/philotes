@@ -15,4 +15,5 @@ export * from "./merge.js";
 export * from "./connections.js";
 export * from "./conversations.js";
 export * from "./mail.js";
+export * from "./icloud.js";
 export * from "./events.js";

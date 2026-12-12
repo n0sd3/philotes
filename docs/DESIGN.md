@@ -183,6 +183,24 @@ header with a toolbar of `RowActionIconButton`s.
 - Account dialog: providers as option buttons on the hover fill (as the login flows), the app password in a masked
   field that is never prefilled, and the provider's help under it.
 
+## Calendar
+
+`features/dates` (`/calendar`) shows the owner's dates and reminders together with his iCloud events, from `features/icloud`.
+
+- **Calendar colour.** An iCloud calendar's colour is the owner's own data, like a group's colour: it is only ever a
+  6 px dot (`CalendarDot`), never text, a fill or an outline. A calendar without a colour gets `action.disabled`.
+  Colour is never the only signal: an event's accessible name carries the title, the time and the calendar's name,
+  and the agenda row prints the name.
+- **Event line (month grid).** A button in the day cell, after the owner's own items: the dot, the start time of a
+  timed event on its first day, and the title (`caption`, `text.primary`, `overflowWrap: "anywhere"`). A multi-day
+  event repeats on each day without the time. Dates and reminders stay links; events are buttons that open the event
+  dialog.
+- **Agenda row (phone).** The dot in the icon slot, the title, and the time range (or "All day") with the calendar's name as
+  the secondary line.
+- **Event dialog.** `FormDialog` for an editable event, with Delete at the start of the action bar (`startAction`, outlined,
+  destructive colour; it asks first). A read-only event is a view with a single Close. A repeating event always says that
+  changes apply to every occurrence.
+
 ## Responsive targets
 
 - Phone 393x852 and desktop 1200x720 are the targets; check 768 for two-column layouts and 1440 as wide.

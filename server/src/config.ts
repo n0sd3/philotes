@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import type { DavEndpoints } from "./dav/providers.js";
 import type { MailDevEndpoints } from "./mail/providers.js";
 
 /** The bridged networks this build knows (docs/ARCHITECTURE.md, "v0.3 contract"). */
@@ -36,6 +37,7 @@ const envSchema = z.object({
   MATRIX_PROVISIONING_URL_DISCORD: z.url().default("http://mautrix-discord:29334"),
   MATRIX_PROVISIONING_URL_TELEGRAM: z.url().default("http://mautrix-telegram:29337"),
   MAIL_DEV_HOST: z.string().trim().default(""),
+  DAV_DEV_URL: z.string().trim().default(""),
 });
 
 export type Config = ReturnType<typeof loadConfig>;
@@ -80,6 +82,22 @@ function mailDevConfig(parsed: z.infer<typeof envSchema>): MailDevEndpoints | nu
   };
 }
 
+/** The throwaway CalDAV/CardDAV server of tools/check.sh: plain HTTP, Basic auth. Development only. */
+function davDevConfig(parsed: z.infer<typeof envSchema>): DavEndpoints | null {
+  if (!parsed.DAV_DEV_URL) return null;
+  if (parsed.NODE_ENV === "production") throw new Error("DAV_DEV_URL is for development only and must not be set with NODE_ENV=production");
+  let url: URL;
+  try {
+    url = new URL(parsed.DAV_DEV_URL);
+  } catch {
+    throw new Error("DAV_DEV_URL must be an http: or https: URL");
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("DAV_DEV_URL must be an http: or https: URL without user, path or query");
+  }
+  return { caldav: `${url.origin}/.well-known/caldav`, carddav: `${url.origin}/.well-known/carddav` };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
   const parsed = envSchema.parse(env);
   return {
@@ -96,5 +114,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     enableDemoChannel: parsed.NODE_ENV !== "production" || parsed.ENABLE_DEMO_CHANNEL === "true",
     matrix: matrixConfig(parsed),
     mailDev: mailDevConfig(parsed),
+    davDev: davDevConfig(parsed),
   };
 }

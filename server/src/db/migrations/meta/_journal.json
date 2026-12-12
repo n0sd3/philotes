@@ -50,6 +50,13 @@
       "when": 1797054677686,
       "tag": "0006_mail",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797059749788,
+      "tag": "0007_icloud",
+      "breakpoints": true
     }
   ]
 }

@@ -3,13 +3,15 @@ import { Box, Link as MuiLink, Paper, Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { px } from "../../theme/px";
+import { EventLine, type IcloudView } from "../icloud/EventLine";
+import { eventsOnDay } from "../icloud/events";
 import tokens from "../../theme/tokens.json";
 import { calendarItemHref, calendarItemText, calendarWeeks, formatDay, weekdayNames } from "./format";
 
 const columns = { display: "grid", gridTemplateColumns: "repeat(7, minmax(0, 1fr))" } as const;
 
 /** Desktop view of a month: seven equal columns that shrink with the page (no horizontal scrolling). */
-export function CalendarGrid({ month, items, today }: { month: string; items: CalendarItem[]; today: string }) {
+export function CalendarGrid({ month, items, today, icloud }: { month: string; items: CalendarItem[]; today: string; icloud?: IcloudView }) {
   const { t, i18n } = useTranslation();
   return (
     <Paper sx={{ overflow: "hidden" }}>
@@ -69,6 +71,7 @@ export function CalendarGrid({ month, items, today }: { month: string; items: Ca
                         {calendarItemText(t, item)}
                       </MuiLink>
                     ))}
+                  {icloud && eventsOnDay(icloud.events, day).map((event) => <EventLine key={event.key} event={event} day={day} view={icloud} />)}
                 </>
               )}
             </Box>

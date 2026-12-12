@@ -2,7 +2,7 @@
 
 Philotes é um CRM pessoal: um lugar para cuidar das pessoas da sua vida, das conversas com elas e das datas que importam. Cada pessoa instala e administra a própria instância.
 
-**Estado:** v0.4. Já cuida de pessoas, grupos, relacionamentos, datas e lembretes, diário, busca, lixeira, duplicatas e importação/exportação (vCard e JSON). A v0.2 trouxe o visual definitivo (claro e escuro, celular e computador) e as conversas: conexões com aplicativos de mensagem, conversas ligadas às pessoas, envio de texto, arquivos e áudio, reações, edição e exclusão de mensagens, arquivar, silenciar e bloquear. A v0.3 acrescenta Instagram, Messenger, Discord e Telegram, por pontes opcionais que rodam à parte (seção "Instagram, Messenger, Discord e Telegram"). A v0.4 acrescenta o e-mail do iCloud e do Gmail (seção "E-mail"). Ainda não foi posta à prova no uso diário, e nenhuma conexão (WhatsApp, as das pontes ou as contas de e-mail) foi testada com uma conta de verdade.
+**Estado:** v0.5. Já cuida de pessoas, grupos, relacionamentos, datas e lembretes, diário, busca, lixeira, duplicatas e importação/exportação (vCard e JSON). A v0.2 trouxe o visual definitivo (claro e escuro, celular e computador) e as conversas: conexões com aplicativos de mensagem, conversas ligadas às pessoas, envio de texto, arquivos e áudio, reações, edição e exclusão de mensagens, arquivar, silenciar e bloquear. A v0.3 acrescenta Instagram, Messenger, Discord e Telegram, por pontes opcionais que rodam à parte (seção "Instagram, Messenger, Discord e Telegram"). A v0.4 acrescenta o e-mail do iCloud e do Gmail (seção "E-mail"). A v0.5 acrescenta a agenda e a importação de contatos do iCloud (seção "Calendário e contatos do iCloud"). Ainda não foi posta à prova no uso diário, e nenhuma conexão (WhatsApp, as das pontes, as contas de e-mail ou a conta do iCloud) foi testada com uma conta de verdade.
 
 ## Princípios
 
@@ -94,6 +94,18 @@ O Philotes lê e envia o e-mail do **iCloud** e do **Gmail** por IMAP e SMTP, co
 - **Imagens.** As imagens remotas de um e-mail ficam bloqueadas até você pedir para carregá-las; quem enviou o e-mail fica sabendo que você abriu quando elas carregam.
 
 O que esta versão não faz: rascunhos guardados no servidor, editor com formatação (o texto que você escreve vai como texto puro), encaminhar levando os anexos do original, uma lista única com todas as contas, e-mail dentro da busca geral, outros provedores e login pelo Google sem senha de app.
+
+## Calendário e contatos do iCloud
+
+O Philotes fala com o iCloud pelos protocolos oficiais (CalDAV e CardDAV), com uma **senha específica de app**. Adicione a conta em Conexões, na parte "iCloud": o e-mail da Conta Apple e a senha de app, criada em [account.apple.com](https://account.apple.com) (Início de sessão e segurança); a conta precisa da autenticação de dois fatores. É uma conta separada da de e-mail, porque uma Conta Apple pode não ter caixa do iCloud. Trocar a senha da Conta Apple revoga todas as senhas de app, e uma `SECRET_KEY` nova obriga a digitar a senha de app de novo.
+
+- **Agenda.** Os eventos dos seus calendários do iCloud aparecem na página Calendário, junto com as datas e os lembretes do Philotes. Os eventos não são copiados para o banco: são lidos do iCloud a cada vez; o Philotes guarda só quais calendários mostrar e qual recebe os eventos novos. Você pode criar, editar e excluir eventos; **excluir é definitivo** (o iCloud não tem lixeira para eventos) e pede confirmação.
+- **O que o Philotes nunca altera na agenda:** convites (eventos com organizador ou participantes), calendários somente leitura e tudo o que ele não entende de um evento criado em outro aparelho (alarmes, anexos, campos da Apple), que é preservado como está.
+- **Eventos que se repetem.** Editar ou excluir vale para a **série inteira**, e a tela avisa. Mudar só uma ocorrência, mover um evento de calendário e criar repetições com intervalo ("a cada 2 semanas") ficam para o app da Apple.
+- **Contatos: só importação.** Em Importar e exportar, "Contatos do iCloud" lê seus cartões e mostra uma prévia (o que é novo, o que parece duplicado, o que mudou no iCloud desde a última importação); nada é criado antes de você confirmar. **Nada é gravado nem apagado nos seus contatos do iCloud.**
+- **Rede.** O servidor precisa alcançar `caldav.icloud.com`, `contacts.icloud.com` e os servidores `*.icloud.com` para onde eles encaminham. A senha só é enviada por HTTPS a endereços `icloud.com`.
+
+O que esta versão não faz: Google Agenda e outros servidores, calendários assinados, convites, alarmes dos eventos como notificações do Philotes, Lembretes da Apple, gravar contatos de volta no iCloud e iCloud da China continental. Notas, Lembretes, Arquivos e Fotos do iCloud não têm protocolo oficial e ainda não entraram.
 
 ## Instagram, Messenger, Discord e Telegram
 

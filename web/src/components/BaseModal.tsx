@@ -25,6 +25,8 @@ type Props = {
   /** Form dialogs are full width (full screen below 600px); confirmations stay small and centred. */
   fullWidth?: boolean;
   maxWidth?: "xs" | "sm" | "md";
+  /** A secondary action at the start of the action bar, away from Cancel and the confirming button (a destructive Delete). */
+  startAction?: ReactNode;
 };
 
 /** Every dialog: neutral header (icon tile, title, close), a scrolling body and the action bar. */
@@ -42,6 +44,7 @@ export function BaseModal({
   destructive = false,
   fullWidth = true,
   maxWidth = "sm",
+  startAction,
 }: Props) {
   const { t } = useTranslation();
   const titleId = useId();
@@ -98,7 +101,9 @@ export function BaseModal({
       <DialogActions>
         {confirming ? (
           <>
-            <Button variant="outlined" onClick={requestClose} disabled={loading}>
+            {startAction && <Box sx={{ mr: "auto" }}>{startAction}</Box>}
+            {/* The theme pushes the first button of its type to the left; with a start action that is the action's job (inline style beats the theme's selector). */}
+            <Button variant="outlined" onClick={requestClose} disabled={loading} style={startAction ? { marginRight: 0 } : undefined}>
               {t("common.cancel")}
             </Button>
             <Button
