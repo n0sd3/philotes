@@ -26,6 +26,8 @@ export type NavItem = {
 
 /** From this width the top bar has room for every "topbar" link; between 900px and it, the search field would not. */
 export const TOPBAR_WIDE = 1100;
+/** From this width the links also show their icons (measured: seven links with icons need about 1340px). */
+export const TOPBAR_ICONS = 1360;
 
 /** Every page reachable from the navigation, in menu order. Features add their pages here. */
 export const NAV_ITEMS: readonly NavItem[] = [

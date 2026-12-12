@@ -157,7 +157,7 @@ and `shows` (the surfaces where it is a direct link). A feature adds its page th
 - **900 to 1099 px:** the items marked `wideOnly` (E-mail, Reminders, Journal) move into "More", so the bar shows
   Home, Conversations, People and Calendar. The unread badge of E-mail shows only on the link, so there it is
   visible only inside "More". The global search keeps at least 160 px whenever the links are shown;
-  the links give way first (fewer below 1100 px, labels without icons below 1200 px).
+  the links give way first (fewer below 1100 px, labels without icons below 1360 px, `TOPBAR_ICONS`).
 - **Below 900 px:** the links leave the top bar. A floating pill at the bottom shows the four items marked
   `pill` (Home, Conversations, People, Calendar) and "More", which opens a full-screen list of every page. The
   pill hides inside an open conversation (`/conversations/:id`), where it would cover the composer.

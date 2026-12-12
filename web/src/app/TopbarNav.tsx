@@ -4,7 +4,7 @@ import type { Theme } from "@mui/material/styles";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
-import { isActivePath, TOPBAR_WIDE, topbarItems } from "./navigation";
+import { isActivePath, TOPBAR_ICONS, TOPBAR_WIDE, topbarItems } from "./navigation";
 
 // Rendered inside the top bar's dark theme: palette values here are the dark ones in both modes.
 const linkSx = (theme: Theme) => ({
@@ -24,9 +24,9 @@ const linkSx = (theme: Theme) => ({
   "&.Mui-focusVisible": { outlineOffset: "-2px" },
   // MUI's "small" icon size: the nav icons are shared ReactNodes, so the size is set here.
   "& svg": { fontSize: "1.25rem" },
-  [theme.breakpoints.up("lg")]: { px: 1.5 },
-  // Between 900 and 1200px the labels fit only without their icons.
-  [theme.breakpoints.down("lg")]: { "& svg:not(.ph-keep)": { display: "none" } },
+  [`@media (min-width:${TOPBAR_ICONS}px)`]: { px: 1.5 },
+  // Narrower than that, the seven labels fit only without their icons (a badge on an icon stays, beside the label).
+  [`@media (max-width:${TOPBAR_ICONS - 0.05}px)`]: { "& svg:not(.ph-keep)": { display: "none" } },
 });
 
 /** Desktop links (pages marked "topbar", fewer below TOPBAR_WIDE) and a "more" menu with every other page. */

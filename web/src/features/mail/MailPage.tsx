@@ -172,21 +172,26 @@ function MailView({ account, accounts }: { account: MailAccount; accounts: MailA
     </MainContainer>
   );
 
+  // Shown wherever the folder pane (which holds the "Write" button) is behind the drawer.
+  const composeFab = (bottom: string) => (
+    <Fab
+      color="primary"
+      aria-label={t("mail.compose.write")}
+      onClick={() => setCompose({ mode: "new", account })}
+      // 44px touch target below 600px.
+      sx={{ position: "fixed", right: "16px", bottom, width: "44px", height: "44px", minHeight: "44px" }}
+    >
+      <EditOutlinedIcon />
+    </Fab>
+  );
+
   return (
     <>
       {narrow ? (
         reader || (
           <>
             {list}
-            <Fab
-              color="primary"
-              aria-label={t("mail.compose.write")}
-              onClick={() => setCompose({ mode: "new", account })}
-              // 44px touch target below 600px.
-              sx={{ position: "fixed", right: "16px", bottom: ABOVE_PILL, width: "44px", height: "44px", minHeight: "44px" }}
-            >
-              <EditOutlinedIcon />
-            </Fab>
+            {composeFab(ABOVE_PILL)}
           </>
         )
       ) : (
@@ -198,6 +203,7 @@ function MailView({ account, accounts }: { account: MailAccount; accounts: MailA
           )}
           <Box sx={{ ...column, width: LIST_PANE, maxWidth: "45%", flexShrink: 0 }}>{list}</Box>
           <Box sx={{ ...column, flex: 1, minWidth: 0, bgcolor: "background.default" }}>{reader || <EmptyState title={t("mail.reader.pick")} />}</Box>
+          {!wideFolders && composeFab("16px")}
         </Box>
       )}
       <Drawer anchor="left" open={drawer && !wideFolders} onClose={() => setDrawer(false)} slotProps={{ paper: { "aria-label": t("mail.folders.label"), sx: { width: "280px", maxWidth: "85vw", p: 2 } } }}>

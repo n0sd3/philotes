@@ -9,7 +9,8 @@ export function MailNavIcon() {
   const total = useMailUnread().data?.total ?? 0;
   return (
     <Badge badgeContent={total} max={99} color="primary" invisible={total === 0} slotProps={{ badge: { "aria-label": t("mail.unreadTotal", { count: total }) } }}>
-      <MailOutlinedIcon />
+      {/* Kept where the top bar hides link icons: the badge needs something to sit on. */}
+      <MailOutlinedIcon className="ph-keep" />
     </Badge>
   );
 }
