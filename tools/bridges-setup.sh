@@ -91,6 +91,7 @@ env_default() {
 env_list_add() {
   local key="$1" item="$2" sep="$3" current
   current="$(env_get "$key")"
+  [[ "$current" =~ ^[A-Za-z0-9._:,/-]*$ ]] || die "$key in .env must be a plain list (no quotes, spaces or comments on the line)"
   case "$sep$current$sep" in *"$sep$item$sep"*) return 0 ;; esac
   env_put "$key" "${current:+$current$sep}$item"
   say ".env: $item added to $key"
@@ -110,6 +111,11 @@ command -v "$DOCKER" >/dev/null 2>&1 || die "Docker is not installed"
 [ -f "$ENV_FILE" ] || die "$ENV_FILE does not exist: finish the base installation first (README, Instalação)"
 [ -n "$(env_get DB_PASSWORD)" ] && [ -n "$(env_get SECRET_KEY)" ] ||
   die "set DB_PASSWORD and SECRET_KEY in $ENV_FILE first (README, Instalação)"
+
+# One run at a time: two runs would both read .env, and the last one to write would drop the other's network or secret.
+LOCK_DIR="$ENV_FILE.bridges-setup.lock"
+mkdir "$LOCK_DIR" 2>/dev/null || die "another bridges-setup is running (if none is, remove the folder $LOCK_DIR)"
+trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
 
 # ---------------------------------------------------------------- Telegram keys
 TG_API_ID=""
@@ -141,16 +147,21 @@ env_default MATRIX_SERVER_NAME "philotes.local"
 env_default MATRIX_REGISTRATION_SECRET "$(rand_hex)"
 env_default MATRIX_PROVISIONING_SECRET "$(rand_hex)"
 env_default MATRIX_DB_PASSWORD "$(rand_hex)"
-env_list_add COMPOSE_FILE docker-compose.yml :
-env_list_add COMPOSE_FILE docker-compose.bridges.yml :
 
 SERVER_NAME="$(env_get MATRIX_SERVER_NAME)"
 [[ "$SERVER_NAME" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] ||
   die "MATRIX_SERVER_NAME must be lower-case letters, digits, dots and dashes"
-REGISTRATION_SECRET="$(env_get MATRIX_REGISTRATION_SECRET)"
+# The bridges' sample configs use example.com; a config still on it is taken for one that was never adjusted.
+[ "$SERVER_NAME" != "example.com" ] || die "MATRIX_SERVER_NAME cannot be example.com"
+MATRIX_REGISTRATION_SECRET="$(env_get MATRIX_REGISTRATION_SECRET)"
 MATRIX_PROVISIONING_SECRET="$(env_get MATRIX_PROVISIONING_SECRET)"
 MATRIX_DB_PASSWORD="$(env_get MATRIX_DB_PASSWORD)"
-[ "${#MATRIX_PROVISIONING_SECRET}" -ge 16 ] || die "MATRIX_PROVISIONING_SECRET must have at least 16 characters"
+# This script reads .env more simply than Compose does (no inline comments, escapes or interpolation), and the values
+# go into YAML unescaped: anything but plain characters would give Synapse and the app two different secrets.
+for name in MATRIX_REGISTRATION_SECRET MATRIX_PROVISIONING_SECRET; do
+  [[ "${!name}" =~ ^[A-Za-z0-9._-]{16,}$ ]] ||
+    die "$name in .env must be 16 or more letters, digits, dots, dashes or underscores (no quotes, spaces or comments on the line)"
+done
 # Goes into postgres:// URIs and SQL literals unescaped.
 [[ "$MATRIX_DB_PASSWORD" =~ ^[A-Za-z0-9]+$ ]] || die "MATRIX_DB_PASSWORD must be letters and digits only"
 # Secrets reach containers only through the environment (docker compose run -e NAME), never through arguments.
@@ -229,7 +240,7 @@ database:
     cp_max: 5
 media_store_path: /data/media_store
 signing_key_path: /data/signing.key
-registration_shared_secret: "$REGISTRATION_SECRET"
+registration_shared_secret: "$MATRIX_REGISTRATION_SECRET"
 macaroon_secret_key: "$(rand_hex)"
 form_secret: "$(rand_hex)"
 enable_registration: false
@@ -287,7 +298,7 @@ set -eu
 f="/data/appservices/$1.yaml"
 cat > "$f.new"
 if [ ! -s "$f.new" ]; then rm -f "$f.new"; echo "bridges-setup: empty registration for $1" >&2; exit 1; fi
-if cmp -s "$f.new" "$f"; then rm -f "$f.new"; else mv "$f.new" "$f"; echo REGISTRATION_CHANGED; fi
+if cmp -s "$f.new" "$f"; then rm -f "$f.new"; else mv "$f.new" "$f"; : > /data/appservices/.reload; echo REGISTRATION_CHANGED; fi
 chown 991:991 "$f"
 chmod 600 "$f"
 '
@@ -298,7 +309,6 @@ COMMON_EDIT='
   .logging.min_level = "info" |
   .logging.writers |= map(select(.type != "file"))'
 
-registrations_changed=0
 for n in $NETWORKS; do
   network_info "$n"
   DB_URI='"postgres://philotes_matrix:" + strenv(MATRIX_DB_PASSWORD) + "@db/mautrix_'"$n"'?sslmode=disable"'
@@ -351,20 +361,28 @@ for n in $NETWORKS; do
   fi
   export EDIT
   say "$SERVICE: preparing (the first run downloads the image)"
-  compose "${ROOT_RUN[@]}" -e EDIT -e MATRIX_PROVISIONING_SECRET -e MATRIX_DB_PASSWORD -e TG_API_HASH \
+  extra_env=()
+  if [ "$n" = telegram ]; then extra_env=(-e TG_API_HASH); fi
+  compose "${ROOT_RUN[@]}" -e EDIT -e MATRIX_PROVISIONING_SECRET -e MATRIX_DB_PASSWORD "${extra_env[@]}" \
     -e "API=$API" -e "BIN=$BIN" -e "SERVICE=$SERVICE" --entrypoint sh "$SERVICE" -c "$BRIDGE_INIT" < /dev/null
 
   out="$(compose run --rm --no-deps -T --user 0 --cap-add DAC_OVERRIDE --entrypoint cat "$SERVICE" /data/registration.yaml < /dev/null |
     compose "${ROOT_RUN[@]}" --entrypoint sh synapse -c "$COPY_REGISTRATION" sh "$n")"
-  case "$out" in *REGISTRATION_CHANGED*) registrations_changed=1; say "synapse: registration of $SERVICE installed" ;; esac
+  case "$out" in *REGISTRATION_CHANGED*) say "synapse: registration of $SERVICE installed" ;; esac
 
+  # The overlay refuses to load without MATRIX_CHANNELS, so it enters COMPOSE_FILE only once a bridge is ready:
+  # a run that failed earlier leaves plain "docker compose" commands working.
   env_list_add MATRIX_CHANNELS "$n" ,
   env_list_add COMPOSE_PROFILES "$n" ,
+  env_list_add COMPOSE_FILE docker-compose.yml :
+  env_list_add COMPOSE_FILE docker-compose.bridges.yml :
 done
 
-# Synapse reads its appservice list only at start. All profiles on, so a running synapse is seen whatever .env lists.
-if [ "$registrations_changed" = 1 ] &&
-  COMPOSE_PROFILES="${ALL_NETWORKS// /,}" compose ps --services --status running 2>/dev/null | grep -qx synapse; then
+# Synapse reads its appservice list only at start. A changed registration leaves a marker in Synapse's volume, which
+# Synapse removes when it starts: so a run that was interrupted before this point still gets its restart on the next
+# run. All profiles on, so a running synapse is seen whatever .env lists.
+if COMPOSE_PROFILES="${ALL_NETWORKS// /,}" compose ps --services --status running 2>/dev/null | grep -qx synapse &&
+  COMPOSE_PROFILES="${ALL_NETWORKS// /,}" compose exec -T synapse test -e /data/appservices/.reload < /dev/null; then
   say "restarting synapse to load the new registrations"
   COMPOSE_PROFILES="${ALL_NETWORKS// /,}" compose restart synapse >/dev/null
 fi

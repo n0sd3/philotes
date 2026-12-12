@@ -2,7 +2,7 @@
 
 Philotes é um CRM pessoal: um lugar para cuidar das pessoas da sua vida, das conversas com elas e das datas que importam. Cada pessoa instala e administra a própria instância.
 
-**Estado:** v0.2. Já cuida de pessoas, grupos, relacionamentos, datas e lembretes, diário, busca, lixeira, duplicatas e importação/exportação (vCard e JSON). A v0.2 trouxe o visual definitivo (claro e escuro, celular e computador) e as conversas: conexões com aplicativos de mensagem, conversas ligadas às pessoas, envio de texto, arquivos e áudio, reações, edição e exclusão de mensagens, arquivar, silenciar e bloquear. Ainda não foi posta à prova no uso diário, e a conexão com o WhatsApp ainda não foi testada com um celular de verdade.
+**Estado:** v0.3. Já cuida de pessoas, grupos, relacionamentos, datas e lembretes, diário, busca, lixeira, duplicatas e importação/exportação (vCard e JSON). A v0.2 trouxe o visual definitivo (claro e escuro, celular e computador) e as conversas: conexões com aplicativos de mensagem, conversas ligadas às pessoas, envio de texto, arquivos e áudio, reações, edição e exclusão de mensagens, arquivar, silenciar e bloquear. A v0.3 acrescenta Instagram, Messenger, Discord e Telegram, por pontes opcionais que rodam à parte (seção "Instagram, Messenger, Discord e Telegram"). Ainda não foi posta à prova no uso diário, e nenhuma conexão (WhatsApp ou as das pontes) foi testada com uma conta de verdade.
 
 ## Princípios
 
@@ -135,7 +135,7 @@ Antes, faça a instalação básica (seção "Instalação"): o `.env` precisa t
 
 4. **No Philotes**, em Conexões, crie uma conexão da rede, inicie-a e entre na sua conta pela janela que se abre: QR code (Discord e Telegram), telefone e código (Telegram) ou cookies do navegador (Instagram e Messenger), conforme a rede oferecer. Cada conexão é uma conta da rede.
 
-O `.env` passa a guardar mais segredos: deixe-o legível só por você (o script já grava com permissão `600`). Inclua os volumes `synapse-data` e `mautrix-<rede>-data` nas cópias de segurança, junto com `db-data`. Se a `SECRET_KEY` mudar, as conexões dessas redes param com erro de autenticação: apague-as e crie de novo.
+O `.env` passa a guardar mais segredos: deixe-o legível só por você (o script já grava com permissão `600`). Inclua os volumes `synapse-data` e `mautrix-<rede>-data` e o próprio `.env` nas cópias de segurança, junto com `db-data`: sem os segredos do `.env`, os dados guardados não abrem. Se a `SECRET_KEY` mudar, as conexões dessas redes param com erro de autenticação: apague-as e crie de novo.
 
 ### Remover
 
@@ -172,7 +172,9 @@ COMPOSE_PROFILES=$P docker compose exec db psql -U philotes -d postgres -c 'DROP
 docker volume rm philotes_synapse-data philotes_mautrix-instagram-data philotes_mautrix-messenger-data philotes_mautrix-discord-data philotes_mautrix-telegram-data
 ```
 
-`docker volume rm` reclama dos volumes que nunca existiram; pode ignorar. Depois tire do `.env` as linhas `MATRIX_*`, `COMPOSE_FILE` e `COMPOSE_PROFILES` e rode `docker compose up -d`: o Philotes volta a funcionar sem essas redes.
+`docker volume rm` reclama dos volumes que nunca existiram; pode ignorar. Depois tire do `.env` as linhas `COMPOSE_FILE`, `COMPOSE_PROFILES` e `MATRIX_CHANNELS` e rode `docker compose up -d`: o Philotes volta a funcionar sem essas redes.
+
+Se você apagou os dados (o passo opcional), tire também as outras linhas `MATRIX_*`. Se guardou os dados para voltar depois, **mantenha essas linhas**: os bancos e volumes guardados só abrem com os mesmos segredos, e o script de instalação geraria outros.
 
 ### O que não é suportado
 

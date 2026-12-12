@@ -54,6 +54,8 @@ services:
           if [ -f "$$f" ]; then list="$$list$${list:+, }\"$$f\""; fi
         done
         printf 'app_service_config_files: [%s]\n' "$$list" > /tmp/appservices.yaml
+        # The list is loaded now: drop the "restart needed" marker tools/bridges-setup.sh leaves.
+        rm -f /data/appservices/.reload
         exec python -m synapse.app.homeserver -c /data/homeserver.yaml -c /tmp/appservices.yaml
     security_opt:
       - no-new-privileges:true
