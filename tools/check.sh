@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Runs project commands inside a resource-capped container, one at a time.
-# Usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|test-matrix|run> [args...]
+# Usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|test-matrix|test-mail|run> [args...]
 #   tools/check.sh test-server people        # only test files matching "people"
 #   tools/check.sh run npm view fastify version
 #   tools/check.sh test-matrix               # the tests that need a Matrix homeserver (a throwaway one is started)
 #   PHILOTES_WITH_MATRIX=1 tools/check.sh run node probe.mjs   # any command, with the throwaway homeserver up
+#   tools/check.sh test-mail                 # the tests that need an IMAP/SMTP server (a throwaway one is started)
+#   PHILOTES_WITH_MAIL=1 tools/check.sh run node probe.mjs     # any command, with the throwaway mail server up
 # Why a wrapper: the development machine also hosts unrelated production
 # services, so every build/test runs with a memory ceiling, on fixed CPU
 # cores, behind a lock (never two heavy runs at once).
@@ -19,6 +21,10 @@ MX_IMG="${PHILOTES_SYNAPSE_IMAGE:-ghcr.io/element-hq/synapse@sha256:e2fe2a5087ac
 MX="philotes-dev-matrix"
 MX_NAME="philotes.test"
 MX_SECRET="philotes-dev-only-registration-secret"
+# Pinned by digest (GreenMail standalone 2.1.17): the tests talk to a real IMAP and SMTP server.
+MAIL_IMG="${PHILOTES_GREENMAIL_IMAGE:-greenmail/standalone@sha256:5ea864820ea8f3ab478c816690ca5c7aded46f57d063100daf28a74ec785f103}"
+MAIL="philotes-dev-mail"
+MAIL_PASSWORD="philotes-dev-only"
 MEM="${PHILOTES_CHECK_MEM:-4g}"
 CPUSET="${PHILOTES_CHECK_CPUSET:-4-7}"
 RUN_TIMEOUT="${PHILOTES_CHECK_TIMEOUT:-15m}"
@@ -34,8 +40,9 @@ case "$cmd" in
   test-web)    inner="npm run test -w web -- ${*:-}" ;;
   test-connectors) inner="npm run test -w @philotes/connector-whatsapp -- ${*:-}" ;;
   test-matrix) inner="npm run test:matrix -w server -- ${*:-}" ;;
+  test-mail)   inner="npm run test:mail -w server -- ${*:-}" ;;
   run)         inner="$*" ;;
-  *) echo "usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|test-matrix|run> [args]" >&2; exit 2 ;;
+  *) echo "usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|test-matrix|test-mail|run> [args]" >&2; exit 2 ;;
 esac
 
 exec 9>"$LOCK"
@@ -49,7 +56,7 @@ if [ "$avail_kb" -lt "$need_kb" ]; then
 fi
 
 docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null
-if [ "$cmd" = "test-server" ] || [ "$cmd" = "test-connectors" ] || [ "$cmd" = "test-matrix" ] || [ "$cmd" = "run" ]; then
+if [ "$cmd" = "test-server" ] || [ "$cmd" = "test-connectors" ] || [ "$cmd" = "test-matrix" ] || [ "$cmd" = "test-mail" ] || [ "$cmd" = "run" ]; then
   if ! docker inspect -f '{{.State.Running}}' "$DB" 2>/dev/null | grep -q true; then
     docker rm -f "$DB" >/dev/null 2>&1 || true
     # Throwaway development database: data lives in memory, no published
@@ -119,6 +126,30 @@ YAML
   fi
 fi
 
+with_mail=0
+if [ "$cmd" = "test-mail" ] || [ "${PHILOTES_WITH_MAIL:-0}" = "1" ]; then
+  with_mail=1
+  docker rm -f "$MAIL" >/dev/null 2>&1 || true
+  # Throwaway mail server: everything in memory, no published port, removed when this run ends.
+  # Accounts ana@, bob@ and carol@example.com log in with their address; more can be made through
+  # its HTTP API on port 8080. It accepts connections a moment before its accounts exist, so the
+  # tests retry their first login. Not for real data.
+  docker run -d --name "$MAIL" --network "$NET" \
+    --cpuset-cpus "$CPUSET" --cpus 1 --memory 512m --memory-swap 512m --oom-score-adj 1000 \
+    -e JAVA_OPTS="-Xmx256m -Djava.net.preferIPv4Stack=true" \
+    -e GREENMAIL_OPTS="-Dgreenmail.setup.test.all -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=ana:${MAIL_PASSWORD}@example.com,bob:${MAIL_PASSWORD}@example.com,carol:${MAIL_PASSWORD}@example.com -Dgreenmail.users.login=email" \
+    "$MAIL_IMG" >/dev/null
+  mail_up=0
+  for _ in $(seq 1 60); do
+    if docker logs "$MAIL" 2>&1 | grep -q "Starting GreenMail API server"; then mail_up=1; break; fi
+    sleep 1
+  done
+  if [ "$mail_up" != 1 ]; then
+    echo "check.sh: the throwaway mail server did not start:" >&2; docker logs --tail 20 "$MAIL" >&2 || true
+    docker rm -f "$MAIL" >/dev/null 2>&1 || true; exit 1
+  fi
+fi
+
 mkdir -p "$ROOT/.cache/npm" "$ROOT/.cache/home"
 name="philotes-check-$$"
 set +e
@@ -130,10 +161,12 @@ timeout --kill-after=30s "$RUN_TIMEOUT" docker run --rm --init --name "$name" --
   -e TEST_DATABASE_URL="postgres://philotes:philotes-dev-only@${DB}:5432/philotes_test" \
   -e SECRET_KEY="philotes-dev-only-secret-key-not-for-real-data" -e DATA_DIR=/tmp \
   -e TEST_MATRIX_URL="$([ "$with_matrix" = 1 ] && echo "http://${MX}:8008")" -e TEST_MATRIX_SERVER_NAME="$MX_NAME" -e TEST_MATRIX_REGISTRATION_SECRET="$MX_SECRET" \
+  -e TEST_MAIL_HOST="$([ "$with_mail" = 1 ] && echo "$MAIL")" -e TEST_MAIL_PASSWORD="$MAIL_PASSWORD" \
   -v "$ROOT":/app -w /app "$IMG" sh -c "$inner"
 rc=$?
 set -e
 if [ "$with_matrix" = 1 ]; then docker rm -f "$MX" >/dev/null 2>&1 || true; fi
+if [ "$with_mail" = 1 ]; then docker rm -f "$MAIL" >/dev/null 2>&1 || true; fi
 if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then
   docker rm -f "$name" >/dev/null 2>&1 || true
   echo "check.sh: run killed (exit $rc): time limit $RUN_TIMEOUT or memory ceiling $MEM" >&2

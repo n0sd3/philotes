@@ -10,7 +10,8 @@ export default defineConfig({
     environment: "node",
     include: ["src/**/*.test.ts"],
     // Tests against a real homeserver run with `tools/check.sh test-matrix` (vitest.matrix.config.ts).
-    exclude: ["src/**/*.matrix.test.ts", "**/node_modules/**"],
+    // Tests against a real IMAP/SMTP server run with `tools/check.sh test-mail` (vitest.mail.config.ts).
+    exclude: ["src/**/*.matrix.test.ts", "src/**/*.mail.test.ts", "**/node_modules/**"],
     testTimeout: 20_000,
     hookTimeout: 60_000,
   },
