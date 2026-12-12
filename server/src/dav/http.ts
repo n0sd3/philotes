@@ -113,6 +113,8 @@ export async function davRequest(ctx: DavContext, method: string, url: string, o
         continue;
       }
       const status = response.status;
+      // The body of a refused answer is never read: closing it frees the connection now, not at the deadline.
+      if (status === 401 || status === 429 || (status >= 500 && status !== 507)) await response.body?.cancel().catch(() => undefined);
       if (status === 401) throw new DavError("AUTH_FAILED", status, method);
       if (status === 429 || (status === 503 && response.headers.has("retry-after"))) throw new DavError("RATE_LIMITED", status, method);
       if (status >= 500 && status !== 507) throw new DavError("SERVER_ERROR", status, method);

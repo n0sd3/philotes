@@ -30,10 +30,15 @@ function pick(ctx: DavContext, base: string, hrefs: string[]): string {
 
 export async function discover(ctx: DavContext, service: DavService, entry: string): Promise<{ principalUrl: string; homeUrl: string }> {
   const first = await davRequest(ctx, "PROPFIND", entry, { depth: "0", body: PRINCIPAL_BODY });
-  const principals = parseMultistatus(expectMultistatus(first, "PROPFIND")).responses.flatMap((r) => propHrefs(r, DAV, "current-user-principal"));
+  const principalAnswer = parseMultistatus(expectMultistatus(first, "PROPFIND"));
+  // A cut body is malformed XML, however good its first response looks.
+  if (principalAnswer.incomplete) throw new DavError("PROTOCOL", null, "PROPFIND");
+  const principals = principalAnswer.responses.flatMap((r) => propHrefs(r, DAV, "current-user-principal"));
   const principalUrl = pick(ctx, first.url, principals);
   const second = await davRequest(ctx, "PROPFIND", principalUrl, { depth: "0", body: HOME_BODY[service] });
-  const homes = parseMultistatus(expectMultistatus(second, "PROPFIND")).responses.flatMap((r) =>
+  const homeAnswer = parseMultistatus(expectMultistatus(second, "PROPFIND"));
+  if (homeAnswer.incomplete) throw new DavError("PROTOCOL", null, "PROPFIND");
+  const homes = homeAnswer.responses.flatMap((r) =>
     service === "caldav" ? propHrefs(r, CALDAV, "calendar-home-set") : propHrefs(r, CARDDAV, "addressbook-home-set"),
   );
   const home = new URL(pick(ctx, second.url, homes));

@@ -196,7 +196,7 @@
     "incomplete": "Not every card could be read; nothing is reported as removed.",
     "groupsToCreate": "New groups: {{names}}",
     "newPeople": "New people",
-    "newPeopleShown": "Showing the first {{shown}} of {{total}}. The others are imported too.",
+    "newPeopleShown": "Showing the first {{shown}} of {{total}}. The others stay for the next reading.",
     "select": "Import {{name}}",
     "unnamed": "(no name)",
     "dontOffer": "People you uncheck are not offered again.",

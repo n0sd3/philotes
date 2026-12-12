@@ -192,13 +192,15 @@ header with a toolbar of `RowActionIconButton`s.
   Colour is never the only signal: an event's accessible name carries the title, the time and the calendar's name,
   and the agenda row prints the name.
 - **Event line (month grid).** A button in the day cell, after the owner's own items: the dot, the start time of a
-  timed event on its first day, and the title (`caption`, `text.primary`, `overflowWrap: "anywhere"`). A multi-day
+  timed event on its first day, and the title (`caption`, `text.primary`), left-aligned on one line: the time never shrinks, the title is cut with an ellipsis
+  (`minWidth: 0`) and the full title stays in the accessible name. A multi-day
   event repeats on each day without the time. Dates and reminders stay links; events are buttons that open the event
   dialog.
 - **Agenda row (phone).** The dot in the icon slot, the title, and the time range (or "All day") with the calendar's name as
   the secondary line.
 - **Event dialog.** `FormDialog` for an editable event, with Delete at the start of the action bar (`startAction`, outlined,
-  destructive colour; it asks first). A read-only event is a view with a single Close. A repeating event always says that
+  destructive colour; it asks first). The four date and time fields are two rows of two (start date + time, end date +
+  time) at every width. A read-only event is a view with a single Close. A repeating event always says that
   changes apply to every occurrence.
 
 ## Responsive targets

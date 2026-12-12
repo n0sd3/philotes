@@ -2,7 +2,7 @@
 // view, the resource of a new event and the edit merged line by line onto the copy just read.
 import type { IcloudEventCreateInput, IcloudEventSeries, IcloudEventUpdateInput, IcloudReadOnlyReason, IcloudRepeat } from "@philotes/shared";
 import { AppError } from "../lib/errors.js";
-import { type ICalComponent, type ICalProperty, componentsOf, makeProperty, paramOf, parseICal, propertiesOf, propertyOf, serializeICal, setProperty, textOf, textProperty, isComponent } from "./ical.js";
+import { type ICalComponent, type ICalProperty, componentsOf, makeProperty, paramOf, parseICal, parseICalLenient, propertiesOf, propertyOf, serializeICal, setProperty, textOf, textProperty, isComponent } from "./ical.js";
 import { ICLOUD_LIMITS } from "./providers.js";
 import { DAY_MS, type Rule, dateText, dayOfDateText, expandDays, parseRule, parseUntil, ruleOf, simpleRepeatOf } from "./recurrence.js";
 import { UTC_ZONE, type Zone, buildVtimezone, dayOfInstant, ianaZone, instantToWall, isUtcZone, utcText, wallMinuteText, wallText, wallToInstant, zoneOfVtimezone } from "./zones.js";
@@ -26,12 +26,16 @@ export function timeValues(property: ICalProperty): TimeValue[] {
 
 const firstTime = (property: ICalProperty | undefined) => (property ? (timeValues(property)[0] ?? null) : null);
 
-/** `[+-]P[nW][nD][T[nH][nM][nS]]` in milliseconds, or null. */
+// A hostile DURATION must not reach `Date`: more than a century is not an event length.
+const MAX_DURATION_MS = 36_600 * DAY_MS;
+
+/** `[+-]P[nW][nD][T[nH][nM][nS]]` in milliseconds, or null (also when it is longer than a century). */
 export function parseDuration(text: string): number | null {
-  const m = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(text.trim());
+  const m = /^([+-])?P(?:(\d{1,6})W)?(?:(\d{1,6})D)?(?:T(?:(\d{1,8})H)?(?:(\d{1,9})M)?(?:(\d{1,10})S)?)?$/.exec(text.trim());
   if (!m || text.trim() === "P" || /T$/.test(text.trim())) return null;
   const [w, d, h, mi, s] = [m[2], m[3], m[4], m[5], m[6]].map((v) => Number(v ?? 0)) as [number, number, number, number, number];
-  return (m[1] === "-" ? -1 : 1) * ((w * 7 + d) * DAY_MS + ((h * 60 + mi) * 60 + s) * 1000);
+  const ms = (w * 7 + d) * DAY_MS + ((h * 60 + mi) * 60 + s) * 1000;
+  return ms > MAX_DURATION_MS ? null : (m[1] === "-" ? -1 : 1) * ms;
 }
 
 // ---- reading ----
@@ -42,16 +46,19 @@ export type ParsedResource = {
   size: number;
   /** Null when the text is not a readable VCALENDAR. */
   root: ICalComponent | null;
+  /** Something follows the first VCALENDAR: it would be lost by a write, so the resource is never written. */
+  trailing: boolean;
 };
 
 export function readResource(name: string, etag: string | null, text: string): ParsedResource {
   let root: ICalComponent | null;
+  let trailing = false;
   try {
-    root = parseICal(text);
+    ({ root, trailing } = parseICalLenient(text));
   } catch {
     root = null;
   }
-  return { name, etag, size: Buffer.byteLength(text), root };
+  return { name, etag, size: Buffer.byteLength(text), root, trailing };
 }
 
 const veventsOf = (res: ParsedResource) => (res.root ? componentsOf(res.root, "VEVENT") : []);
@@ -92,6 +99,8 @@ function timesOf(vevent: ICalComponent, resolve: Resolve): Times | null {
   const endValue = firstTime(propertyOf(vevent, "DTEND"));
   const durationProp = propertyOf(vevent, "DURATION");
   const duration = durationProp ? parseDuration(durationProp.raw) : null;
+  // A DURATION that cannot be read is an event that cannot be read, never one without a length.
+  if (durationProp && duration === null) return null;
   if (start.kind === "date") {
     let endDay = start.day + 1;
     if (endValue?.kind === "date" && endValue.day > start.day) endDay = endValue.day;
@@ -227,13 +236,16 @@ type Grouped = Map<string, { master: ICalComponent | null; overrides: ICalCompon
 
 function groupByUid(res: ParsedResource): Grouped {
   const groups: Grouped = new Map();
+  let loose = 0;
   for (const vevent of veventsOf(res)) {
     const uid = uidOf(vevent);
-    const group = groups.get(uid) ?? { master: null, overrides: [] };
-    groups.set(uid, group);
-    if (propertyOf(vevent, "RECURRENCE-ID")) group.overrides.push(vevent);
-    else if (!group.master) group.master = vevent;
-    else group.overrides.push(vevent);
+    const override = !!propertyOf(vevent, "RECURRENCE-ID");
+    // No UID, or a second master of the same UID: each is its own event (shown, never written), not merged into one.
+    const key = !uid || (!override && groups.get(uid)?.master) ? `\0${loose++}` : uid;
+    const group = groups.get(key) ?? { master: null, overrides: [] };
+    groups.set(key, group);
+    if (override) group.overrides.push(vevent);
+    else group.master = vevent;
   }
   return groups;
 }
@@ -294,16 +306,16 @@ export function readOnlyReason(res: ParsedResource, calendarReadOnly: boolean): 
   const vevents = veventsOf(res);
   // iCloud schedules on the server: a write to an event with attendees would notify other people.
   if (vevents.some((v) => propertyOf(v, "ORGANIZER") || propertyOf(v, "ATTENDEE"))) return "invitation";
-  if (!res.root || !res.etag || res.size > ICLOUD_LIMITS.eventMaxBytes || vevents.length === 0) return "unsupported";
-  const groups = groupByUid(res);
-  if (groups.size !== 1 || [...groups.values()].some((g) => !g.master)) return "unsupported";
+  if (!res.root || res.trailing || !res.etag || res.size > ICLOUD_LIMITS.eventMaxBytes || vevents.length === 0) return "unsupported";
+  if (!singleUid(res)) return "unsupported";
+  if ([...groupByUid(res).values()].some((g) => !g.master)) return "unsupported";
   const resolve = resolverOf(res, UTC_ZONE);
   if (vevents.some((v) => !timesOf(v, resolve))) return "unsupported";
   return null;
 }
 
-/** The resource holds exactly one UID (DELETE takes the whole file). */
-export const singleUid = (res: ParsedResource) => groupByUid(res).size === 1;
+/** The resource is one event (DELETE takes the whole file): one VCALENDAR, one UID that every VEVENT has, one master. */
+export const singleUid = (res: ParsedResource) => !res.trailing && veventsOf(res).every((v) => uidOf(v)) && groupByUid(res).size === 1;
 
 export const isInvitation = (res: ParsedResource) => veventsOf(res).some((v) => propertyOf(v, "ORGANIZER") || propertyOf(v, "ATTENDEE"));
 
@@ -454,11 +466,13 @@ export function mergeEdit(res: ParsedResource, input: IcloudEventUpdateInput, ac
   const repeatChanged = input.repeat !== undefined;
   if (view.hasExceptions && (timesChanged || repeatChanged)) throw seriesHasExceptions();
 
+  // The form sends what the owner saw (trimmed, one kind of line break): the same text is no edit at all.
+  const plain = (text: string | null | undefined) => (text ?? "").replace(/\r\n?/g, "\n").trim();
   const setText = (name: string, value: string | null | undefined, companion?: string) => {
     // Absent = keep; null or empty = remove.
     if (value === undefined) return;
-    const current = textOf(propertyOf(master, name))?.trim() ?? "";
-    const next = value?.trim() ?? "";
+    const current = plain(textOf(propertyOf(master, name)));
+    const next = plain(value);
     if (current === next) return;
     setProperty(master, name, next ? textProperty(name, next) : null);
     // They would contradict the new text.

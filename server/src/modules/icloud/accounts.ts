@@ -9,7 +9,7 @@ import { DavError } from "../../dav/http.js";
 import { ICLOUD_LIMITS } from "../../dav/providers.js";
 import { accountAuthError, type DavRuntime, type IcloudAccountRow, providerUnavailable } from "../../dav/runtime.js";
 import { AppError, isUniqueViolation, notFound, validationError } from "../../lib/errors.js";
-import { storeCalendars } from "./calendars.js";
+import { ensureDefault, storeCalendars } from "./calendars.js";
 
 export const toAccount = (row: IcloudAccountRow): IcloudAccount => ({
   id: row.id,
@@ -143,5 +143,7 @@ export async function removeAccount(dav: DavRuntime, id: string): Promise<void> 
   dav.forgetAccount(id);
   // Calendars and contact links go by cascade; the people imported stay.
   await dav.db.delete(icloudAccounts).where(eq(icloudAccounts.id, id));
+  // The default may have gone with it: another writable calendar takes over.
+  await ensureDefault(dav);
   dav.log.info({ accountId: id }, "icloud: account removed");
 }

@@ -41,11 +41,43 @@ export const samePath = (a: string, b: string) => canonicalPath(a).replace(/\/+$
  * or a sub-collection. Its href comes from the server and becomes the target of a write.
  */
 export function insideCollection(collectionPath: string, resource: string): boolean {
+  let target = resource;
+  const origin = originOf(collectionPath);
+  if (origin !== null) {
+    // An href may be absolute or protocol-relative: it must stay on the collection's origin (the host rule allowed that one).
+    try {
+      const resolved = new URL(resource, collectionPath);
+      if (resolved.origin !== origin) return false;
+      target = resolved.pathname;
+    } catch {
+      return false;
+    }
+  }
   const collection = withSlash(canonicalPath(collectionPath));
-  const path = canonicalPath(resource);
+  const path = canonicalPath(target);
   if (!path.startsWith(collection)) return false;
   const rest = path.slice(collection.length);
   return rest.length > 0 && !rest.includes("/");
+}
+
+function originOf(input: string): string | null {
+  try {
+    return new URL(input).origin;
+  } catch {
+    return null;
+  }
+}
+
+/** The same collection URL: same origin and same canonical path (a redirect to another partition host is not "the same"). */
+export const sameHome = (a: string, b: string) => originOf(a) === originOf(b) && samePath(a, b);
+
+/** An href resolved against the URL that answered; null when it cannot be one. */
+export function resolveHref(href: string, base: string): string | null {
+  try {
+    return new URL(href, base).toString();
+  } catch {
+    return null;
+  }
 }
 
 /** The decoded last segment of a resource href. */

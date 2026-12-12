@@ -1,7 +1,7 @@
 // CalDAV (RFC 4791) as Philotes uses it: list the calendars of the home, read the resources of a time range, and
 // GET, PUT and DELETE one resource with its etag. Nothing here retries a write.
 import { DavError, type DavContext, davRequest, expectMultistatus } from "./http.js";
-import { canonicalPath, canonicalUrl, insideCollection, resourceNameOfHref, samePath } from "./paths.js";
+import { canonicalUrl, insideCollection, resolveHref, resourceNameOfHref, sameHome, samePath } from "./paths.js";
 import { allowedUrl, ICLOUD_LIMITS } from "./providers.js";
 import { APPLE_ICAL, CALDAV, CALSERVER, DAV, type DavEntry, childrenNamed, hasResourceType, normalizeEtag, parseMultistatus, propOf, propText } from "./xml.js";
 
@@ -30,17 +30,17 @@ function calendarOf(entry: DavEntry, base: string, ctx: DavContext): RemoteCalen
   if (components.length && !components.some((c) => c.attrs.name?.toUpperCase() === "VEVENT")) return null;
   let url: string;
   try {
-    url = canonicalUrl(new URL(entry.href, base).toString(), true);
+    url = canonicalUrl(resolveHref(entry.href, base) ?? "", true);
   } catch {
     return null;
   }
   if (!allowedUrl(ctx.provider, url, ctx.davDev)) return null;
-  const privileges = childrenNamed(propOf(entry, DAV, "current-user-privilege-set"), DAV, "privilege").flatMap((p) => p.children.map((c) => c.name));
+  const privileges = childrenNamed(propOf(entry, DAV, "current-user-privilege-set"), DAV, "privilege").flatMap((p) => p.children.filter((c) => c.ns === DAV).map((c) => c.name));
   const color = propText(entry, APPLE_ICAL, "calendar-color");
   const name = propText(entry, DAV, "displayname");
   return {
     url,
-    name: name || decodeURIComponent(canonicalPath(url).replace(/\/+$/, "").split("/").pop() ?? ""),
+    name: name || resourceNameOfHref(url),
     color: color && COLOR.test(color) ? color.slice(0, 7).toLowerCase() : null,
     // Unknown privileges count as read-only.
     readOnly: !privileges.some((p) => WRITE_PRIVILEGES.includes(p)),
@@ -54,9 +54,10 @@ export async function listCalendars(ctx: DavContext, homeUrl: string): Promise<C
     withPrivileges = false;
     response = await davRequest(ctx, "PROPFIND", homeUrl, { depth: "1", body: listBody(false) });
   }
-  if (response.status === 404 || !samePath(response.url, homeUrl)) throw new DavError("PROTOCOL", 404, "PROPFIND");
+  // A home that answers from another host (a partition moved) counts as moved: the caller discovers it again.
+  if (response.status === 404 || !sameHome(response.url, homeUrl)) throw new DavError("PROTOCOL", 404, "PROPFIND");
   const ms = parseMultistatus(expectMultistatus(response, "PROPFIND"));
-  const all = ms.responses.filter((r) => !samePath(new URL(r.href, response.url).pathname, homeUrl)).flatMap((r) => calendarOf(r, response.url, ctx) ?? []);
+  const all = ms.responses.filter((r) => !samePath(r.href, homeUrl)).flatMap((r) => calendarOf(r, response.url, ctx) ?? []);
   const unique = [...new Map(all.map((c) => [c.url, c])).values()];
   return {
     calendars: unique.slice(0, ICLOUD_LIMITS.calendarsMax),

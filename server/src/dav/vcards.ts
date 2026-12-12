@@ -18,7 +18,16 @@ export function readCard(text: string, options: VCardReadOptions): CardRead {
   let group = false;
   let name = "";
   const members: string[] = [];
-  for (const line of unfold(text)) {
+  const lines = unfold(text);
+  // One card per CardDAV resource: with two, the UID, the groups and the person would come from different cards.
+  const marks = (word: string) => lines.filter((l) => l.trim().toUpperCase() === `${word}:VCARD`).length;
+  if (marks("BEGIN") !== 1 || marks("END") !== 1) return { kind: "rejected", reason: "malformed" };
+  let inside = false;
+  for (const line of lines) {
+    const mark = line.trim().toUpperCase();
+    if (mark === "BEGIN:VCARD") inside = true;
+    else if (mark === "END:VCARD") inside = false;
+    if (!inside) continue;
     const property = parseProperty(line);
     if (!property) continue;
     const value = unescapeText(property.raw).trim();

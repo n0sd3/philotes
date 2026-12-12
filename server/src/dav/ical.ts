@@ -17,10 +17,19 @@ const MAX_DEPTH = 8;
 
 export const isComponent = (item: ICalProperty | ICalComponent): item is ICalComponent => "items" in item;
 
-/** The first VCALENDAR of the text. Throws `ICalError` when there is none or a component is not closed. */
-export function parseICal(text: string): ICalComponent {
+/**
+ * The first VCALENDAR of the text, and whether anything but blank lines follows its END (a second object or stray
+ * lines: writing the first back would drop them). Throws `ICalError` when there is none or a component is not closed.
+ */
+export function parseICalLenient(text: string): { root: ICalComponent; trailing: boolean } {
   const stack: ICalComponent[] = [];
+  let root: ICalComponent | null = null;
+  let trailing = false;
   for (const line of unfold(text)) {
+    if (root) {
+      if (line.trim()) trailing = true;
+      continue;
+    }
     const marker = /^(BEGIN|END):([A-Za-z0-9-]+)$/i.exec(line.trim());
     if (marker) {
       const name = marker[2]!.toUpperCase();
@@ -33,7 +42,7 @@ export function parseICal(text: string): ICalComponent {
       } else if (stack.length) {
         if (stack[stack.length - 1]!.name !== name) throw new ICalError();
         const closed = stack.pop()!;
-        if (!stack.length) return closed;
+        if (!stack.length) root = closed;
       }
       continue;
     }
@@ -42,7 +51,15 @@ export function parseICal(text: string): ICalComponent {
     // A line that does not parse is kept as it is: it is someone else's, not ours to drop.
     stack[stack.length - 1]!.items.push(parsed ? { line, ...parsed } : { line, name: "", params: new Map(), raw: "" });
   }
-  throw new ICalError();
+  if (!root) throw new ICalError();
+  return { root, trailing };
+}
+
+/** One VCALENDAR and nothing after it; anything else throws `ICalError`. */
+export function parseICal(text: string): ICalComponent {
+  const { root, trailing } = parseICalLenient(text);
+  if (trailing) throw new ICalError();
+  return root;
 }
 
 function serializeInto(component: ICalComponent, out: string[]): void {

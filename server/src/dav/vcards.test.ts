@@ -25,6 +25,12 @@ describe("iCloud cards", () => {
     expect(v4).toEqual({ kind: "group", name: "Work", members: ["CCC-3"] });
   });
 
+  it("a resource with two cards is rejected whole: its UID, groups and person never come from different cards", () => {
+    const two = `${card("UID:A", "N:Silva;Ana;;;", "FN:Ana Silva")}${card("UID:B", "N:Costa;Bruno;;;", "FN:Bruno Costa")}`;
+    expect(readCard(two, LABELS)).toEqual({ kind: "rejected", reason: "malformed" });
+    expect(readCard(card("UID:A", "N:Silva;Ana;;;", "FN:Ana Silva").replace("END:VCARD\r\n", ""), LABELS)).toEqual({ kind: "rejected", reason: "malformed" });
+  });
+
   it("a card without a name is rejected with the transfer reason", () => {
     expect(readCard(card("UID:x", "NOTE:only a note"), LABELS)).toMatchObject({ kind: "rejected" });
     expect(readCard("garbage", LABELS)).toMatchObject({ kind: "rejected" });

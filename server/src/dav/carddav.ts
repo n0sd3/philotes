@@ -1,7 +1,7 @@
 // CardDAV (RFC 6352), read only: the address books of the home, the cards of a book, and the cards themselves by
 // addressbook-multiget. No method here writes: contacts are imported, never written back.
 import { DavError, type DavContext, davRequest, expectMultistatus } from "./http.js";
-import { canonicalPath, canonicalUrl, insideCollection, samePath } from "./paths.js";
+import { canonicalPath, canonicalUrl, insideCollection, sameHome, samePath } from "./paths.js";
 import { allowedUrl, ICLOUD_LIMITS } from "./providers.js";
 import { CARDDAV, CALSERVER, DAV, hasResourceType, normalizeEtag, parseMultistatus, propOf, propText } from "./xml.js";
 
@@ -13,7 +13,7 @@ const LIST_BODY = `<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DA
 
 export async function listBooks(ctx: DavContext, homeUrl: string): Promise<{ books: RemoteBook[]; complete: boolean }> {
   const response = await davRequest(ctx, "PROPFIND", homeUrl, { depth: "1", body: BOOKS_BODY });
-  if (response.status === 404 || !samePath(response.url, homeUrl)) throw new DavError("PROTOCOL", 404, "PROPFIND");
+  if (response.status === 404 || !sameHome(response.url, homeUrl)) throw new DavError("PROTOCOL", 404, "PROPFIND");
   const ms = parseMultistatus(expectMultistatus(response, "PROPFIND"));
   const books = new Map<string, RemoteBook>();
   for (const entry of ms.responses) {
@@ -110,7 +110,7 @@ async function multiget(ctx: DavContext, bookUrl: string, cards: ListedCard[]): 
   for (const entry of ms.responses) {
     const path = canonicalPath(entry.href);
     const data = propOf(entry, CARDDAV, "address-data")?.text;
-    if (!wanted.has(path) || data === undefined || (entry.status !== null && entry.status >= 400)) continue;
+    if (!wanted.has(path) || !insideCollection(bookUrl, entry.href) || data === undefined || (entry.status !== null && entry.status >= 400)) continue;
     wanted.delete(path);
     out.push({ path, etag: normalizeEtag(propText(entry, DAV, "getetag")), data });
   }

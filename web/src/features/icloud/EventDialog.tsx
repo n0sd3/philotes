@@ -2,6 +2,8 @@ import {
   icloudEventCreateInputSchema,
   icloudEventUpdateInputSchema,
   ICLOUD_EVENT_LIMITS,
+  icloudWeekdays,
+  type IcloudWeekday,
   type IcloudCalendar,
   type IcloudEvent,
   type IcloudEventCreateInput,
@@ -45,6 +47,8 @@ export function EventDialog({ target, calendars, today, onClose, onGone }: Props
   const series = useIcloudSeries(event?.calendarId ?? "", event?.resource ?? "", event !== null);
   const [revision, setRevision] = useState(0);
   const [changed, setChanged] = useState(false);
+  // The refetch after a conflict failed: the form on screen is out of date, so it is replaced by the error until a read works.
+  const [stale, setStale] = useState(false);
   const gone = !!series.error && errorCode(series.error) === "ICLOUD_NOT_FOUND";
   useEffect(() => {
     if (gone) onGone();
@@ -54,7 +58,15 @@ export function EventDialog({ target, calendars, today, onClose, onGone }: Props
     return <EventForm calendars={calendars} today={today} series={null} occurrence={null} changed={false} onConflict={() => {}} onClose={onClose} onGone={onGone} />;
   }
   const data = series.data;
-  if (data?.editable) {
+  const reload = () =>
+    void series.refetch().then((r) => {
+      setStale(r.isError);
+      if (!r.isError) {
+        setChanged(true);
+        setRevision((n) => n + 1);
+      }
+    });
+  if (data?.editable && !stale) {
     return (
       <EventForm
         key={`${data.etag}:${revision}`}
@@ -64,7 +76,7 @@ export function EventDialog({ target, calendars, today, onClose, onGone }: Props
         occurrence={target.event}
         changed={changed}
         // The write was refused because the event moved on: the form takes what is in iCloud now.
-        onConflict={() => void series.refetch().then(() => { setChanged(true); setRevision((r) => r + 1); })}
+        onConflict={reload}
         onClose={onClose}
         onGone={onGone}
       />
@@ -73,10 +85,10 @@ export function EventDialog({ target, calendars, today, onClose, onGone }: Props
   // One dialog for loading, failing and the read-only view, so it does not reopen when the event arrives.
   return (
     <BaseModal open title={(data?.title || target.event.title) || t("icloud.noTitle")} onClose={onClose}>
-      {data ? (
+      {data && !stale ? (
         <ReadOnlyBody series={data} occurrence={target.event} calendar={calendars.find((c) => c.id === target.event.calendarId)} />
       ) : series.isError && !gone ? (
-        <ErrorState error={series.error} message={icloudErrorMessage(t, series.error)} onRetry={() => void series.refetch()} />
+        <ErrorState error={series.error} message={icloudErrorMessage(t, series.error)} onRetry={stale ? reload : () => void series.refetch()} />
       ) : (
         <LoadingState />
       )}
@@ -156,6 +168,11 @@ function initialValues(series: IcloudEventSeries | null, today: string, calendar
   };
 }
 
+const weekdayOf = (date: string): IcloudWeekday => icloudWeekdays[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]!;
+
+/** Timed to all-day: an end at exactly 00:00 does not touch that day, so the last day is the one before. */
+const toAllDayEnd = (v: Values) => (v.endTime === "00:00" && v.endDate > v.startDate ? { endDate: lastDayOf(v.endDate) } : {});
+
 type Problems = Partial<Record<string, true>>;
 
 function EventForm({ calendars, today, series, occurrence, changed, onConflict, onClose, onGone }: Omit<Props, "target"> & { series: IcloudEventSeries | null; occurrence: IcloudEvent | null; changed: boolean; onConflict: () => void }) {
@@ -167,6 +184,9 @@ function EventForm({ calendars, today, series, occurrence, changed, onConflict, 
   const [initial] = useState(() => initialValues(series, today, first));
   const [values, setValues] = useState(initial);
   const [repeatTouched, setRepeatTouched] = useState(false);
+  // Until the owner picks weekdays himself, a weekly rule follows the start date.
+  const [daysPicked, setDaysPicked] = useState(initial.repeat.weekdays.length > 0);
+  const repeatValues = daysPicked ? values.repeat : { ...values.repeat, weekdays: [weekdayOf(values.startDate)] };
   const [changingCustom, setChangingCustom] = useState(false);
   const [problems, setProblems] = useState<Problems>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -191,13 +211,14 @@ function EventForm({ calendars, today, series, occurrence, changed, onConflict, 
   const submit = () => {
     const base = {
       title: values.title,
-      location: values.location || null,
-      notes: values.notes || null,
+      // An update names text only when the owner changed it: the schema trims, and a trimmed copy would rewrite what iCloud holds.
+      ...(!series || values.location !== initial.location ? { location: values.location || null } : {}),
+      ...(!series || values.notes !== initial.notes ? { notes: values.notes || null } : {}),
       ...(values.allDay
         ? { allDay: true as const, startDate: values.startDate, endDate: exclusiveEnd(values.endDate) }
         : { allDay: false as const, start: joinDateTime(values.startDate, values.startTime), end: joinDateTime(values.endDate, values.endTime) }),
     };
-    const repeat = valuesToRepeat(values.repeat);
+    const repeat = valuesToRepeat(repeatValues);
     if (series) {
       const input = { ...base, etag: series.etag ?? "", ...(repeatTouched && { repeat }) };
       const parsed = icloudEventUpdateInputSchema.safeParse(input);
@@ -256,10 +277,10 @@ function EventForm({ calendars, today, series, occurrence, changed, onConflict, 
       />
       <FormControlLabel
         label={t("icloud.event.allDay")}
-        control={<Switch checked={values.allDay} disabled={timesLocked} onChange={(e) => set({ allDay: e.target.checked })} />}
+        control={<Switch checked={values.allDay} disabled={timesLocked} onChange={(e) => set({ allDay: e.target.checked, ...(e.target.checked && toAllDayEnd(values)) })} />}
       />
       {recurring && <Typography variant="caption" color="text.secondary">{t("icloud.event.firstOccurrence")}</Typography>}
-      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 160px), 1fr))", gap: 2 }}>
+      <Box sx={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 2 }}>
         <TextField
           type="date"
           label={t("icloud.event.startDate")}
@@ -352,11 +373,12 @@ function EventForm({ calendars, today, series, occurrence, changed, onConflict, 
         </Box>
       ) : (
         <RepeatFields
-          value={values.repeat}
+          value={repeatValues}
           disabled={timesLocked}
           invalid={!!problems.repeat}
           onChange={(repeat) => {
             setRepeatTouched(true);
+            if (repeat.weekdays.join() !== repeatValues.weekdays.join()) setDaysPicked(true);
             set({ repeat });
           }}
         />

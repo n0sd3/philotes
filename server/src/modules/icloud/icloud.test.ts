@@ -3,6 +3,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { groups, icloudAccounts, icloudCalendars, icloudContactLinks, people, personGroups } from "../../db/schema.js";
+import { transferPreviewLimit } from "@philotes/shared";
 import { ICLOUD_LIMITS } from "../../dav/providers.js";
 import { MAIL_LIMITS } from "../../mail/providers.js";
 import { DAV_DEV, STUB_APPLE_ID, STUB_PASSWORD, stubDav, stubState } from "../../test/davStubs.js";
@@ -125,6 +126,15 @@ describe("accounts", () => {
     expect((await ctx.db.select().from(icloudAccounts))[0]!.status).toBe("auth_error");
   });
 
+  it("removing the account that owned the default hands it to another writable calendar", async () => {
+    const { id } = await addAccount();
+    const [other] = await ctx.db.insert(icloudAccounts).values({ provider: "dev", appleId: "b@example.com", secret: "sealed-ZQ9-b", calendarHomeUrl: "http://dav.stub/cal2/", contactsHomeUrl: "http://dav.stub/card2/" }).returning();
+    await ctx.db.insert(icloudCalendars).values({ accountId: other!.id, url: "http://dav.stub/cal2/b/", name: "B", readOnly: false, position: 0 });
+    expect((await ctx.db.select().from(icloudCalendars).where(eq(icloudCalendars.isDefault, true))).map((c) => c.name)).toEqual(["Home"]);
+    expect((await call({ method: "DELETE", url: `/api/v1/icloud/accounts/${id}` })).statusCode).toBe(204);
+    expect((await ctx.db.select().from(icloudCalendars).where(eq(icloudCalendars.isDefault, true))).map((c) => c.name)).toEqual(["B"]);
+  });
+
   it("removing an account removes its calendars and links, never the people", async () => {
     const { id } = await addAccount();
     const removed = await call({ method: "DELETE", url: `/api/v1/icloud/accounts/${id}` });
@@ -167,6 +177,31 @@ describe("the auth gate", () => {
     const after = await call({ method: "GET", url: target });
     expect(after.json().error).toMatchObject({ code: "ICLOUD_ACCOUNT_AUTH_ERROR", details: { lastErrorCode: "AUTH_FAILED" } });
     expect(stub.state.hits.length).toBe(hits);
+  });
+
+  it("one calendar refused while its sibling is accepted never condemns the password", async () => {
+    stub.state.calendars.set("work", { name: "Work", resources: new Map() });
+    await addAccount();
+    MAIL_LIMITS.authConfirmSpanMs = 0;
+    stub.state.refuseAll = true;
+    // Two earlier refusals (each request counts once).
+    await call({ method: "GET", url: "/api/v1/icloud/events?month=2026-06" });
+    await call({ method: "GET", url: "/api/v1/icloud/events?month=2026-06" });
+    stub.state.refuseAll = false;
+    stub.state.refuseCalendars.add("home");
+    const month = (await call({ method: "GET", url: "/api/v1/icloud/events?month=2026-07" })).json();
+    expect(month.failures).toEqual([expect.objectContaining({ code: "ICLOUD_UNAVAILABLE", failure: "AUTH_FAILED" })]);
+    expect((await ctx.db.select().from(icloudAccounts))[0]).toMatchObject({ status: "active", lastErrorCode: null });
+    // The accepted sibling cleared the streak: it takes three more requests, refused everywhere, to condemn.
+    stub.state.refuseAll = true;
+    for (const m of ["2026-08", "2026-09"]) {
+      const codes = (await call({ method: "GET", url: `/api/v1/icloud/events?month=${m}` })).json().failures.map((f: { code: string }) => f.code);
+      expect(codes).toEqual(["ICLOUD_UNAVAILABLE", "ICLOUD_UNAVAILABLE"]);
+      expect((await ctx.db.select().from(icloudAccounts))[0]!.status).toBe("active");
+    }
+    const last = (await call({ method: "GET", url: "/api/v1/icloud/events?month=2026-10" })).json();
+    expect(last.failures.map((f: { code: string }) => f.code)).toEqual(["ICLOUD_AUTH_FAILED", "ICLOUD_AUTH_FAILED"]);
+    expect((await ctx.db.select().from(icloudAccounts))[0]!.status).toBe("auth_error");
   });
 
   it("a password changed between the refusals is never marked", async () => {
@@ -311,6 +346,51 @@ describe("events", () => {
   });
 });
 
+describe("resources that must stay read-only", () => {
+  const timed = ["DTSTART:20260710T090000Z", "DTEND:20260710T100000Z"];
+  const target = async (name: string, data: string) => {
+    await addAccount();
+    const [home] = (await calendars()).items;
+    const etag = stub.putEvent("home", name, data);
+    return { url: `/api/v1/icloud/calendars/${home!.id}/events/${Buffer.from(name).toString("base64url")}`, etag };
+  };
+  const writes = () => stub.state.hits.filter((h) => h.method === "PUT" || h.method === "DELETE");
+
+  it("two events without a UID are shown, but neither can be edited or deleted (the DELETE would take both)", async () => {
+    const { url, etag } = await target("nouid.ics", ics("BEGIN:VEVENT", "SUMMARY:A", ...timed, "END:VEVENT", "BEGIN:VEVENT", "SUMMARY:B", ...timed, "END:VEVENT"));
+    const month = (await call({ method: "GET", url: "/api/v1/icloud/events?month=2026-07" })).json();
+    expect(month.failures).toEqual([]);
+    expect(month.items.map((i: { title: string; editable: boolean; key: string }) => [i.title, i.editable]).sort()).toEqual([["A", false], ["B", false]]);
+    expect(new Set(month.items.map((i: { key: string }) => i.key)).size).toBe(2);
+    const del = await call({ method: "DELETE", url: `${url}?etag=${encodeURIComponent(etag)}` });
+    expect(del.json().error).toMatchObject({ code: "ICLOUD_EVENT_READ_ONLY", details: { reason: "unsupported" } });
+    const patch = await call({ method: "PATCH", url, payload: { etag, title: "x", allDay: false, start: "2026-07-10T09:00", end: "2026-07-10T10:00" } });
+    expect(patch.json().error).toMatchObject({ code: "ICLOUD_EVENT_READ_ONLY", details: { reason: "unsupported" } });
+    expect(writes()).toEqual([]);
+  });
+
+  it("a second calendar object after the first is shown and never rewritten", async () => {
+    const both = `${ics("BEGIN:VEVENT", "UID:a", "SUMMARY:First", ...timed, "END:VEVENT")}${ics("BEGIN:VEVENT", "UID:b", "SUMMARY:Second", ...timed, "END:VEVENT")}`;
+    const { url, etag } = await target("two-objects.ics", both);
+    const month = (await call({ method: "GET", url: "/api/v1/icloud/events?month=2026-07" })).json();
+    expect(month.items).toEqual([expect.objectContaining({ title: "First", editable: false })]);
+    expect((await call({ method: "GET", url })).json()).toMatchObject({ editable: false, readOnlyReason: "unsupported" });
+    const patch = await call({ method: "PATCH", url, payload: { etag, title: "x", allDay: false, start: "2026-07-10T09:00", end: "2026-07-10T10:00" } });
+    expect(patch.json().error).toMatchObject({ code: "ICLOUD_EVENT_READ_ONLY", details: { reason: "unsupported" } });
+    expect((await call({ method: "DELETE", url: `${url}?etag=${encodeURIComponent(etag)}` })).json().error.code).toBe("ICLOUD_EVENT_READ_ONLY");
+    expect(writes()).toEqual([]);
+  });
+
+  it("a hostile DURATION costs one event, not the month", async () => {
+    await addAccount();
+    stub.putEvent("home", "bad.ics", ics("BEGIN:VEVENT", "UID:bad", "SUMMARY:Bad", "DTSTART:20260710T090000Z", `DURATION:P${"9".repeat(60)}D`, "END:VEVENT"));
+    stub.putEvent("home", "ok.ics", ics("BEGIN:VEVENT", "UID:ok", "SUMMARY:Fine", ...timed, "END:VEVENT"));
+    const res = await call({ method: "GET", url: "/api/v1/icloud/events?month=2026-07" });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ items: [expect.objectContaining({ title: "Fine" })], failures: [] });
+  });
+});
+
 describe("writes against a racing server", () => {
   const series = async () => {
     await addAccount();
@@ -440,6 +520,48 @@ describe("contacts", () => {
       ICLOUD_LIMITS.cardMaxBytes = limit;
     }
   });
+
+  it("a duplicate whose person is gone: a merge follows to the survivor, the trash expires the preview, nothing is created", async () => {
+    const { id } = await addAccount();
+    const person = async (name: string, email: string) => (await call({ method: "POST", url: "/api/v1/people", payload: { firstName: name, lastName: "Silva", contactPoints: [{ kind: "email", value: email }] } })).json();
+    const ana = await person("Ana", "ana@example.com");
+    stub.putCard("ana.vcf", card("A-1", "Ana Silva", "EMAIL:ana@example.com"));
+    const first = await preview(id);
+    expect(first.people[0].duplicateOf).toMatchObject({ id: ana.id });
+    const survivor = (await call({ method: "POST", url: "/api/v1/people", payload: { firstName: "Ana", lastName: "S." } })).json();
+    expect((await call({ method: "POST", url: `/api/v1/people/${survivor.id}/merge`, payload: { otherId: ana.id } })).statusCode).toBe(200);
+    expect((await apply(id, { token: first.token, duplicates: "link" })).json()).toMatchObject({ created: { people: 0 }, linked: 1 });
+    expect((await ctx.db.select().from(icloudContactLinks))[0]!.personId).toBe(survivor.id);
+
+    const bea = await person("Bea", "bea@example.com");
+    stub.putCard("bea.vcf", card("B-1", "Bea Silva", "EMAIL:bea@example.com"));
+    const second = await preview(id);
+    expect(second.people[0].duplicateOf).toMatchObject({ id: bea.id });
+    expect((await call({ method: "DELETE", url: `/api/v1/people/${bea.id}` })).statusCode).toBe(204);
+    const peopleBefore = await ctx.db.$count(people);
+    const stale = await apply(id, { token: second.token, duplicates: "link" });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().error.code).toBe("ICLOUD_IMPORT_EXPIRED");
+    expect(await ctx.db.$count(people)).toBe(peopleBefore);
+    expect(await ctx.db.$count(icloudContactLinks)).toBe(1);
+  });
+
+  it("past the cap the apply acts only on the rows the preview listed; the others come back in the next preview", async () => {
+    const { id } = await addAccount();
+    const cap = transferPreviewLimit;
+    for (let i = 1; i <= cap + 3; i++) stub.putCard(`c${String(i).padStart(4, "0")}.vcf`, card(`U-${i}`, `Person${i} Family${i}`));
+    const first = await preview(id);
+    expect(first.counts).toMatchObject({ cards: cap + 3, new: cap + 3 });
+    expect(first.people).toHaveLength(cap);
+    // 501 was never offered: asking to ignore it must not remember it.
+    const done = (await apply(id, { token: first.token, ignore: [cap + 1] })).json();
+    expect(done).toMatchObject({ created: { people: cap }, linked: 0, ignored: 0 });
+    expect(await ctx.db.$count(people)).toBe(cap);
+    expect(await ctx.db.$count(icloudContactLinks)).toBe(cap);
+    const next = await preview(id);
+    expect(next.counts).toMatchObject({ new: 3, unchanged: cap });
+    expect(next.people.map((p: { displayName: string }) => p.displayName).sort()).toEqual([`Person${cap + 1} Family${cap + 1}`, `Person${cap + 2} Family${cap + 2}`, `Person${cap + 3} Family${cap + 3}`].sort());
+  }, 120_000);
 
   it("a card whose person went to the trash is silent: never offered, changed or removed", async () => {
     const { id } = await addAccount();

@@ -196,7 +196,7 @@
     "incomplete": "Nem todos os cartões puderam ser lidos; nada é apontado como removido.",
     "groupsToCreate": "Grupos novos: {{names}}",
     "newPeople": "Pessoas novas",
-    "newPeopleShown": "Mostrando as primeiras {{shown}} de {{total}}. As outras também serão importadas.",
+    "newPeopleShown": "Mostrando as primeiras {{shown}} de {{total}}. As outras ficam para a próxima leitura.",
     "select": "Importar {{name}}",
     "unnamed": "(sem nome)",
     "dontOffer": "As pessoas que você desmarcar não são oferecidas de novo.",

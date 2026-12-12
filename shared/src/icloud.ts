@@ -128,7 +128,11 @@ export type IcloudCalendarUpdateInput = z.infer<typeof icloudCalendarUpdateInput
 export const icloudResourceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,340}$/);
 
 /** A wall time in the account time zone, to the minute. */
-export const icloudLocalDateTimeSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d$/);
+export const icloudLocalDateTimeSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d$/)
+  // 02-30 and 02-29 of a common year match the pattern; Date would carry them into March, so they are refused instead.
+  .refine((v) => new Date(`${v}:00Z`).toISOString().startsWith(v), { message: "Not a real date" });
 
 export const icloudWeekdays = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"] as const;
 export const icloudWeekdaySchema = z.enum(icloudWeekdays);

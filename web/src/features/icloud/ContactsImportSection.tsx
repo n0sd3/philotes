@@ -57,7 +57,9 @@ function Preview({ preview, importing, error, onImport, onCancel, onReadAgain }:
   const [duplicates, setDuplicates] = useState<"link" | "create">("link");
   const nothing = counts.new + counts.changed + counts.removed === 0;
   // Unchecked rows are left out; checked duplicates are linked (nothing created) unless the owner asks to create them.
-  const willCreate = counts.new - unchecked.size - (duplicates === "link" ? preview.people.filter((p) => p.duplicateOf && !unchecked.has(p.position)).length : 0);
+  // Only the people listed here are acted on; the rest of a cut-short preview waits for the next reading.
+  const checked = preview.people.filter((p) => !unchecked.has(p.position));
+  const willCreate = checked.length - (duplicates === "link" ? checked.filter((p) => p.duplicateOf).length : 0);
   const summary = COUNT_KEYS.flatMap((key) => (counts[key] > 0 ? [t(`icloud.contacts.counts.${key}`, { count: counts[key] })] : [])).join(" · ");
   const toggle = (position: number, on: boolean) => {
     const next = new Set(unchecked);
@@ -285,6 +287,7 @@ export function ContactsImportSection() {
                 </Button>
               ) : (
                 <Preview
+                  key={shown.preview.token}
                   preview={shown.preview}
                   importing={run.isPending}
                   error={run.error}

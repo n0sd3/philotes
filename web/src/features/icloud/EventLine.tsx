@@ -33,13 +33,14 @@ export function EventLine({ event, day, view }: { event: IcloudEvent; day: strin
       aria-label={label}
       title={label}
       onClick={() => view.onOpen(event)}
-      sx={{ display: "flex", alignItems: "flex-start", gap: "4px", width: "100%", minWidth: 0, textAlign: "left", color: "text.primary" }}
+      sx={{ display: "flex", alignItems: "flex-start", justifyContent: "flex-start", gap: "4px", width: "100%", minWidth: 0, textAlign: "left", color: "text.primary" }}
     >
       <Box component="span" sx={{ mt: "5px", display: "flex" }}>
         <CalendarDot color={calendar?.color} />
       </Box>
-      {time && <span>{time}</span>}
-      <Box component="span" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
+      {time && <Box component="span" sx={{ flexShrink: 0 }}>{time}</Box>}
+      {/* One line, cut with an ellipsis; the full title stays in the accessible name. */}
+      <Box component="span" sx={{ minWidth: 0, flex: "1 1 0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>
         {title}
       </Box>
     </MuiLink>

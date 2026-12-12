@@ -20,7 +20,7 @@ import { parseICal, propertiesOf, componentsOf, textOf } from "../../dav/ical.js
 import { insideCollection, resourceIdOf, resourceNameOf, resourceUrl } from "../../dav/paths.js";
 import { ICLOUD_LIMITS } from "../../dav/providers.js";
 import { DAY_MS, dayOf } from "../../dav/recurrence.js";
-import { type DavRuntime, type OpenedAccount, accountAuthError, icloudNotFound, providerUnavailable, toAppError } from "../../dav/runtime.js";
+import { type DavRuntime, type OpenedAccount, type RequestOutcome, accountAuthError, newOutcome, icloudNotFound, providerUnavailable, toAppError } from "../../dav/runtime.js";
 import { UTC_ZONE, type Zone, ianaZone, wallToInstant } from "../../dav/zones.js";
 import { AppError, notFound } from "../../lib/errors.js";
 import { accountTimeZone } from "../dates/service.js";
@@ -48,7 +48,7 @@ const MARGIN_MS = 2 * DAY_MS;
 
 type CalendarRow = typeof icloudCalendars.$inferSelect;
 
-async function readMonth(dav: DavRuntime, opened: OpenedAccount, calendar: CalendarRow, month: string, w: Window, refusals: Set<string>): Promise<ParsedResource[]> {
+async function readMonth(dav: DavRuntime, opened: OpenedAccount, calendar: CalendarRow, month: string, w: Window, outcome: RequestOutcome): Promise<ParsedResource[]> {
   const memo = dav.memoEvents(calendar.url, month);
   if (memo) return memo;
   const query = async (ctx: DavContext) => {
@@ -62,7 +62,7 @@ async function readMonth(dav: DavRuntime, opened: OpenedAccount, calendar: Calen
       throw error;
     }
   };
-  const resources = await dav.run(opened, query, refusals);
+  const resources = await dav.run(opened, query, outcome);
   const parsed = resources.map((r) => readResource(r.name, r.etag, r.data));
   dav.rememberEvents(opened.row.id, calendar.url, month, parsed);
   return parsed;
@@ -106,11 +106,11 @@ export async function monthEvents(dav: DavRuntime, month: string): Promise<Iclou
   }
 
   const failures: IcloudPartFailure[] = [];
-  // The calendars of one account are read in parallel: their 401s count once toward the gate.
-  const refusals = new Set<string>();
+  // The calendars of one account are read in parallel: their 401s count once toward the gate, after all have ended.
+  const outcome = newOutcome();
   await pool(jobs, ICLOUD_LIMITS.parallelCalendars, async ({ opened, calendar }) => {
     try {
-      const resources = await readMonth(dav, opened, calendar, month, w, refusals);
+      const resources = await readMonth(dav, opened, calendar, month, w, outcome);
       const items: IcloudEvent[] = [];
       const unplaced: IcloudEvent[] = [];
       for (const res of resources) {
@@ -127,7 +127,8 @@ export async function monthEvents(dav: DavRuntime, month: string): Promise<Iclou
       failures.push(partFailure(error, opened.row.id, calendar.id));
     }
   });
-  result.failures.push(...failures);
+  const marked = await dav.settle(outcome, [...new Map(jobs.map((j) => [j.opened.row.id, j.opened])).values()]);
+  result.failures.push(...failures.map((f) => (marked.has(f.accountId) ? { ...f, code: "ICLOUD_AUTH_FAILED" as const, failure: null } : f)));
   // Keys stay unique even when one resource holds two events of the same moment.
   const seen = new Map<string, number>();
   for (const item of [...result.items, ...result.unplaced]) {

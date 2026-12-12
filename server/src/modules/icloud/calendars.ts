@@ -29,7 +29,7 @@ export function partFailure(error: unknown, accountId: string, calendarId: strin
 }
 
 /** If no calendar is the default, the first writable one (accounts by creation, then position) becomes it. */
-async function ensureDefault(dav: DavRuntime): Promise<void> {
+export async function ensureDefault(dav: DavRuntime): Promise<void> {
   const [current] = await dav.db.select({ id: icloudCalendars.id }).from(icloudCalendars).where(eq(icloudCalendars.isDefault, true));
   if (current) return;
   const [first] = await dav.db

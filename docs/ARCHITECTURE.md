@@ -1367,7 +1367,7 @@ Where the rule applies:
   - At most 3 hops per request. A 303, a missing `Location` or a fourth hop is `PROTOCOL`.
   - Radicale's `/.well-known/caldav` uses one same-origin redirect.
 - **Hrefs.** Principal, home and collection hrefs are resolved against the URL that answered (after redirects). One that fails the rule is ignored (that home, calendar or book is not used), never followed.
-- **Resources.** An event or card href must also be a **direct child** of its collection (`insideCollection` on canonical paths, ported **(kept)**) on the collection's origin. Otherwise it is skipped when reading and refused for writing.
+- **Resources.** An event or card href must also be a **direct child** of its collection (`insideCollection` on canonical paths, ported **(kept)**) on the collection's origin: an absolute or protocol-relative href on another origin is skipped even when its path matches. Otherwise it is skipped when reading and refused for writing. A home that answers from another origin (a partition host moved) counts as moved: one new discovery.
 - **Client addresses.** The client never sends an href. An event is addressed by the stored calendar's id plus the resource name (below).
 
 Mainland-China iCloud (`*.icloud.com.cn`), which the owner's work allowed, is outside this rule: see the gaps.
@@ -1634,11 +1634,12 @@ A server that refuses the whole PROPFIND because of one property (400, 403, 405,
 - **`calendar_read_only`:** the calendar is read-only.
 - **`invitation`:** any VEVENT of the resource has `ORGANIZER` or `ATTENDEE`. iCloud runs scheduling on the server: a PUT or DELETE of such an event would send updates or cancellations to other people from the owner's account. Invitations are shown, never written, in v0.5.
 - **`unsupported`:** Philotes cannot edit the event without risk. Any of:
-  - the resource holds more than one UID;
+  - the resource holds more than one UID, a VEVENT without a UID, or two masters of one UID;
+  - something follows the first VCALENDAR (a second object or stray lines: a write would drop it);
   - it has overrides without a master;
   - it is over `eventMaxBytes` (2 MiB) **(kept)**;
   - it has no etag;
-  - a VEVENT of it could not be read.
+  - a VEVENT of it could not be read (also a `DURATION` that is not a finite length of at most a century).
 
 ### The event as the screens see it
 
@@ -1733,7 +1734,7 @@ The calendar must be writable and its account active; otherwise 409 `ICLOUD_CALE
 
 1. **GET.** 404 → 204, already gone **(kept)**.
 2. **Guards.**
-   - The resource must hold **exactly one UID** **(kept: DELETE takes the whole file)**, otherwise `ICLOUD_EVENT_READ_ONLY` `unsupported`.
+   - The resource must hold **exactly one UID** **(kept: DELETE takes the whole file)**, with a UID on every VEVENT, one master and one VCALENDAR; otherwise `ICLOUD_EVENT_READ_ONLY` `unsupported`.
    - It must not be an invitation.
    - The etag must match: otherwise `ICLOUD_EVENT_CHANGED`.
 3. **DELETE** with `If-Match`.
@@ -1764,7 +1765,7 @@ The calendar must be writable and its account active; otherwise 409 `ICLOUD_CALE
      - Their name and their `X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:<uid>` members turn into `groups` names on the new people whose `UID` is a member.
      - A member card that is not fetched is not touched.
    - **Other cards** go through `readVCards(text, options)` of `transfer`, with the same options. That gives the same mapping as a `.vcf` file: names, phones, e-mails, addresses, URLs, social profiles, birthday and anniversary, notes, ORG and TITLE as fields, PHOTO counted and skipped.
-   - **Rejected** cards (malformed, an unsupported version, no name, invalid) are reported with their position.
+   - **Rejected** cards (malformed, an unsupported version, no name, invalid) are reported with their position. A resource that holds more than one VCARD is `malformed`: its UID, groups and person would come from different cards.
 6. **The projection hashes.** For each read card, SHA-256 hex of the canonical JSON of each `IcloudContactField`:
 
    | Field | From |
@@ -1797,10 +1798,10 @@ The calendar must be writable and its account active; otherwise 409 `ICLOUD_CALE
 **Apply** (`POST …/contacts/import {token, duplicates, ignore}`):
 
 1. **Token.** Missing, expired, or of another account: 409 `ICLOUD_IMPORT_EXPIRED`. The token is consumed at once, so a second apply also gets that answer.
-2. **Exactly what was previewed is applied.** Apple is not read again, so nothing is created that he did not see.
+2. **Exactly what was previewed is applied.** Apple is not read again, so nothing is created that he did not see. A preview that is cut short (more than `transferPreviewLimit` people, changes or removals) keeps only the rows it lists: the apply acts on those; the others are not created, linked, ignored or acknowledged, and the next preview offers them again (`counts` still say everything found).
    - **New cards:**
      - positions in `ignore` → a link in state `ignored`, nobody created;
-     - duplicates with `duplicates: "link"` → a link to the matched person, nobody created, nothing merged or overwritten;
+     - duplicates with `duplicates: "link"` → a link to the matched person, nobody created, nothing merged or overwritten. If that person was merged since the preview, the link goes to the survivor; if it is in the trash or gone, the apply answers `ICLOUD_IMPORT_EXPIRED` (never creates);
      - everything else → created through `applyPlan`, then linked to the new person.
    - **Changed cards:** the link's etag and hashes become the new ones. This is the acknowledgement: they are not reported again.
    - **Removed cards:** the link is deleted.
@@ -2019,6 +2020,7 @@ Rules:
 - **A conflict (`ICLOUD_EVENT_CHANGED`)** refetches the series and remounts the form on the new etag, with the warning; saving again uses the new etag.
 - **The contacts preview has its own component** (`features/icloud/ContactsImportSection`), not `ImportPreview`: that one is shaped by file counts. It reuses the `transfer.warnings.*`, `transfer.rejected.reasons.*` and `transfer.preview.duplicateOf` texts and `countsSummary`. `ignore` is the positions of unchecked rows; checked duplicates are linked (or created, by the radio).
 - **The accounts list shows the status as coloured text**, like the mail section, not as a chip.
+- **Screens follow the review.** An update names `location` and `notes` only when the owner changed them; a weekly rule shows the start date's weekday as chosen until the owner picks days; the contacts confirm button counts only the people the preview listed (the rest of a cut-short preview waits for the next reading); the Preview is keyed by token, so choices never outlive it; a failed refetch after a conflict replaces the form with the error (no save); timed to all-day with an end at 00:00 stops the day before.
 
 ### Decisions made while building v0.5 (server)
 
@@ -2029,7 +2031,7 @@ Rules:
 - **Colliding event keys** (one resource holding two events of the same moment) get a `#<n>` suffix so `key` stays unique.
 - **`PATCH /icloud/calendars/:calendarId`**: the route parameter is named `calendarId` (Fastify needs one name beside `/icloud/calendars/:calendarId/events`). The path the web calls is unchanged.
 - **`applyPlan(tx, plan, skipDuplicates, createdIds?)`** gained an optional out-parameter that receives the created person ids by `ref`; the transfer answer is unchanged. `vcardLabels` in `transfer/service.ts` is now exported so the iCloud import reads cards with the same labels.
-- **Parallel 401s count once.** The calendars of one account are read in parallel in the month view; their refusals count as one toward the gate in that request.
+- **Parallel 401s count once, after all have ended.** The calendars of one account are read in parallel in the month view; their refusals are recorded once per account when every read has settled, and not at all if any read of that account was accepted (a sibling that succeeded proves the password).
 - **A home that answers 404 (or moved)** triggers one new discovery, the new home is stored, and the request is tried once more.
 - **Create retry:** after a 412 on `If-None-Match`, the resource is ours when any of its VEVENTs carries this `uid`.
 - **Login test deadline:** each service's 20 s covers every request of that service (discovery and listing) through one deadline.
@@ -2038,6 +2040,8 @@ Rules:
 - **`/test` on an active account** also forgets any refusals the gate counted, as a passing login proves the password.
 - **`DAV_DEV_URL`** must be an origin only (`http:` or `https:`, no user, path or query); the entry points are its `/.well-known/caldav` and `/.well-known/carddav`.
 - **`ICLOUD_LIMITS` gained** `multigetUnknownBytes` (64 KiB, the size assumed for a card without `getcontentlength`), `xmlMaxDepth` (64) and `xmlMaxNodes` (500,000) for the XML reader.
+
+- **Server review fixes (v0.5):** a VEVENT without a UID, or a second master of one UID, is its own event (shown, never written); a resource with anything after its first VCALENDAR is read-only; `DURATION` is bounded and an unreadable one makes that event unreadable; `parseUntil` refuses hour, minute or second out of range; the timed input schema refuses dates that do not exist; the notes and location of an edit equal to the current ones after trim and line-break normalisation are no edit; removing the account that owned the default calendar re-runs the default choice.
 
 ### Gaps of v0.5
 

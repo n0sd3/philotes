@@ -1,10 +1,11 @@
 import type { IcloudEventUpdateInput } from "@philotes/shared";
 import { describe, expect, it } from "vitest";
 import { foldLine } from "../modules/transfer/vcard-lines.js";
-import { buildEvent, instanceFields, mergeEdit, readOnlyReason, readResource, resourceInstances, seriesView, type Window } from "./events.js";
+import { icloudEventCreateInputSchema } from "@philotes/shared";
+import { buildEvent, instanceFields, mergeEdit, parseDuration, readOnlyReason, readResource, resourceInstances, seriesView, singleUid, type Window } from "./events.js";
 import { parseICal, propertyOf, serializeICal, textOf, componentsOf } from "./ical.js";
 import { ICLOUD_LIMITS } from "./providers.js";
-import { DAY_MS, dayOf, expandDays, parseRule } from "./recurrence.js";
+import { DAY_MS, dayOf, expandDays, parseRule, parseUntil } from "./recurrence.js";
 import { ianaZone, UTC_ZONE, wallToInstant, type Zone } from "./zones.js";
 
 const BERLIN = ianaZone("Europe/Berlin")!;
@@ -304,5 +305,72 @@ describe("writing", () => {
     const out = mergeEdit(res(), { ...edited, title: "Renamed" }, BERLIN, now);
     expect(out).toContain("SUMMARY:Renamed\r\n");
     expect(out).toContain("EXDATE;TZID=Europe/Berlin:20260717T090000\r\n");
+  });
+});
+
+describe("resources Philotes must not write (hostile or malformed)", () => {
+  const timed = ["DTSTART;TZID=Europe/Berlin:20260710T090000", "DTEND;TZID=Europe/Berlin:20260710T100000"];
+
+  it("events without a UID, or two masters of one UID, are read-only and never one DELETE away", () => {
+    const noUid = readResource("n.ics", '"1"', ics(...vevent("SUMMARY:A", ...timed), ...vevent("SUMMARY:B", ...timed)));
+    expect(readOnlyReason(noUid, false)).toBe("unsupported");
+    expect(singleUid(noUid)).toBe(false);
+    const twoMasters = readResource("m.ics", '"1"', ics(...vevent("UID:x", "SUMMARY:A", ...timed), ...vevent("UID:x", "SUMMARY:B", ...timed)));
+    expect(readOnlyReason(twoMasters, false)).toBe("unsupported");
+    expect(singleUid(twoMasters)).toBe(false);
+    // They are still shown.
+    expect(resourceInstances(noUid, month("2026-07", BERLIN), BERLIN).instances).toHaveLength(2);
+    // One master with its override stays what it was.
+    const series = readResource("s.ics", '"1"', ics(...vevent("UID:s", "RRULE:FREQ=DAILY", ...timed), ...vevent("UID:s", "RECURRENCE-ID;TZID=Europe/Berlin:20260711T090000", ...timed)));
+    expect(readOnlyReason(series, false)).toBeNull();
+    expect(singleUid(series)).toBe(true);
+  });
+
+  it("a second VCALENDAR after the first is shown but never written: the write would drop it", () => {
+    const text = `${ics(...vevent("UID:a", "SUMMARY:First", ...timed))}${ics(...vevent("UID:b", "SUMMARY:Second", ...timed))}`;
+    const res = readResource("t.ics", '"1"', text);
+    expect(res.root).not.toBeNull();
+    expect(readOnlyReason(res, false)).toBe("unsupported");
+    expect(singleUid(res)).toBe(false);
+    expect(resourceInstances(res, month("2026-07", BERLIN), BERLIN).instances).toHaveLength(1);
+    // Blank lines after END are not content.
+    expect(readOnlyReason(readResource("t.ics", '"1"', `${ics(...vevent("UID:a", ...timed))}\r\n\r\n`), false)).toBeNull();
+  });
+
+  it("a DURATION that is huge is an unreadable event, not an exception and not an event without length", () => {
+    expect(parseDuration("PT1H30M")).toBe(90 * 60_000);
+    expect(parseDuration(`P${"9".repeat(400)}D`)).toBeNull();
+    expect(parseDuration("P9999999D")).toBeNull();
+    const res = readResource("d.ics", '"1"', ics(...vevent("UID:d", "DTSTART:20260710T090000Z", "DURATION:P99999999999999999999D")));
+    const found = resourceInstances(res, month("2026-07", BERLIN), BERLIN);
+    expect(found.instances).toEqual([]);
+    expect(found.skipped).toBe(1);
+    expect(readOnlyReason(res, false)).toBe("unsupported");
+  });
+
+  it("an hour, minute or second out of range is refused, never carried into the next day", () => {
+    expect(parseUntil("20260131T250000Z")).toBeNull();
+    expect(parseUntil("20260131T006000Z")).toBeNull();
+    expect(parseUntil("20260131T000060Z")).toBeNull();
+    expect(parseUntil("20260131T235959Z")).toMatchObject({ kind: "utc" });
+    const res = readResource("h.ics", '"1"', ics(...vevent("UID:h", "DTSTART:20260131T250000Z", "DTEND:20260131T260000Z")));
+    expect(resourceInstances(res, month("2026-02", UTC_ZONE), UTC_ZONE).instances).toEqual([]);
+  });
+
+  it("the form's own text is no edit: the same notes (even with other line breaks) keep DESCRIPTION and X-ALT-DESC", () => {
+    const original = ics(...vevent("UID:n", "SUMMARY:S", ...timed, "LOCATION:Clinic", "X-APPLE-STRUCTURED-LOCATION;VALUE=URI:geo:1,2", "DESCRIPTION: first\\nsecond ", "X-ALT-DESC;FMTTYPE=text/html:<b>x</b>"));
+    const input = { etag: '"1"', title: "S", allDay: false as const, start: "2026-07-10T09:00", end: "2026-07-10T10:00", location: "Clinic", notes: "first\r\nsecond" };
+    const out = mergeEdit(readResource("n.ics", '"1"', original), input, BERLIN, Date.UTC(2026, 5, 1));
+    expect(out).toContain("DESCRIPTION: first\\nsecond \r\n");
+    expect(out).toContain("X-ALT-DESC");
+    expect(out).toContain("X-APPLE-STRUCTURED-LOCATION");
+  });
+
+  it("a timed date that does not exist is refused by the input schema, not moved to March", () => {
+    const base = { uid: "8c7e9a5e-3b8e-4a0e-9f7e-1d2c3b4a5f60", title: "x", allDay: false };
+    const parse = (start: string, end: string) => icloudEventCreateInputSchema.safeParse({ ...base, start, end }).success;
+    expect(parse("2026-02-29T10:00", "2026-02-29T11:00")).toBe(false);
+    expect(parse("2026-04-31T10:00", "2026-05-01T11:00")).toBe(false);
+    expect(parse("2028-02-29T10:00", "2028-02-29T11:00")).toBe(true);
   });
 });

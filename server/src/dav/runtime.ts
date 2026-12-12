@@ -28,6 +28,10 @@ export function toAppError(error: DavError): AppError {
   return new AppError(502, "ICLOUD_UNAVAILABLE", "iCloud could not be reached", { code: error.code });
 }
 
+/** What the reads of ONE HTTP request learned about each account; `settle` turns it into a single gate record. */
+export type RequestOutcome = { refused: Set<string>; succeeded: Set<string> };
+export const newOutcome = (): RequestOutcome => ({ refused: new Set(), succeeded: new Set() });
+
 export type OpenedAccount = { row: IcloudAccountRow; ctx: DavContext; endpoints: DavEndpoints };
 
 /** Held between a contacts preview and its import. */
@@ -133,25 +137,43 @@ export class DavRuntime {
   /**
    * Runs routine work for an account. A 401 is recorded by the gate: the account is marked only once the gate
    * confirms it (Apple also answers 401 during temporary blocks). Every protocol failure becomes its API error.
-   * `refusals`: accounts whose 401 was already recorded in this HTTP request (parallel reads count once).
+   * `outcome`: reads running in parallel inside one HTTP request. Their 401s are not recorded one by one: the request
+   * calls `settle` once all have ended, so a sibling that succeeded keeps the password from being condemned.
    */
-  async run<T>(opened: OpenedAccount, work: (ctx: DavContext) => Promise<T>, refusals?: Set<string>): Promise<T> {
+  async run<T>(opened: OpenedAccount, work: (ctx: DavContext) => Promise<T>, outcome?: RequestOutcome): Promise<T> {
     const { id, secret } = opened.row;
     try {
       const result = await work(opened.ctx);
       this.gate.recordSuccess(id, secret);
+      outcome?.succeeded.add(id);
       return result;
     } catch (error) {
       if (!(error instanceof DavError)) throw error;
       this.log.warn({ accountId: id, code: error.code, status: error.status }, "icloud: request failed");
-      if (error.code !== "AUTH_FAILED" || refusals?.has(id)) throw toAppError(error);
-      refusals?.add(id);
+      if (error.code !== "AUTH_FAILED") throw toAppError(error);
+      if (outcome) {
+        outcome.refused.add(id);
+        throw toAppError(error);
+      }
       if (this.gate.recordFailure(id, secret) && (await this.markAuthError(id, "AUTH_FAILED", secret))) {
         this.forgetAccount(id);
         throw new AppError(409, "ICLOUD_AUTH_FAILED", "iCloud refused the password");
       }
       throw toAppError(error);
     }
+  }
+
+  /** One refusal per account for the whole request, and only when none of its reads was accepted. Returns the accounts marked. */
+  async settle(outcome: RequestOutcome, accounts: OpenedAccount[]): Promise<Set<string>> {
+    const marked = new Set<string>();
+    for (const { row } of accounts) {
+      if (!outcome.refused.has(row.id) || outcome.succeeded.has(row.id)) continue;
+      if (this.gate.recordFailure(row.id, row.secret) && (await this.markAuthError(row.id, "AUTH_FAILED", row.secret))) {
+        this.forgetAccount(row.id);
+        marked.add(row.id);
+      }
+    }
+    return marked;
   }
 
   /** Runs `work` on a stored home; a home that answers 404 or moved triggers one new discovery, then one more try. */

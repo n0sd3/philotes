@@ -110,4 +110,36 @@ describe("ContactsImportSection", () => {
     expect(await screen.findByText("Nothing new in iCloud.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Import|Confirm/ })).not.toBeInTheDocument();
   });
+
+  it("acts only on the people the preview lists: a cut-short preview counts and sends just those", async () => {
+    const fetchMock = routeFetch([
+      ...base,
+      { method: "POST", path: previewPath, reply: { body: { ...preview, counts: { ...preview.counts, new: 9 } } } },
+      { method: "POST", path: importPath, reply: { body: result } },
+    ]);
+    renderPage(<ContactsImportSection />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Read contacts of ana@example.com" }));
+    expect(await screen.findByText("Showing the first 3 of 9. The others stay for the next reading.")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Import Carol Example" }));
+    await user.click(screen.getByRole("button", { name: "Import 1 person" }));
+    await screen.findByText("Contacts imported");
+    expect(JSON.parse(String(fetchMock.mock.calls.find(([url]) => String(url).endsWith("/contacts/import"))![1]!.body)).ignore).toEqual([2]);
+  });
+
+  it("forgets the choices of an old preview when the contacts are read again", async () => {
+    let reads = 0;
+    routeFetch([
+      ...base,
+      { method: "POST", path: previewPath, reply: () => ({ body: { ...preview, token: `0190ffff-0000-7000-8000-00000000000${++reads}` } }) },
+      { method: "POST", path: importPath, reply: apiError(409, "ICLOUD_IMPORT_EXPIRED") },
+    ]);
+    renderPage(<ContactsImportSection />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Read contacts of ana@example.com" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Import Carol Example" }));
+    await user.click(screen.getByRole("button", { name: "Import 1 person" }));
+    await user.click(await screen.findByRole("button", { name: "Read again" }));
+    expect(await screen.findByRole("checkbox", { name: "Import Carol Example" })).toBeChecked();
+  });
 });

@@ -58,6 +58,8 @@ export function parseUntil(value: string): Until | null {
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   if (mo < 1 || mo > 12 || d < 1 || d > daysInMonth(y, mo)) return null;
   if (m[4] === undefined) return { kind: "date", day: dayOf(y, mo, d) };
+  // Rejected, never carried over to the next day by Date.UTC.
+  if (Number(m[4]) > 23 || Number(m[5]) > 59 || Number(m[6]) > 59) return null;
   const wallMs = Date.UTC(y, mo - 1, d, Number(m[4]), Number(m[5]), Number(m[6]));
   return m[7] ? { kind: "utc", ms: wallMs } : { kind: "floating", wallMs };
 }

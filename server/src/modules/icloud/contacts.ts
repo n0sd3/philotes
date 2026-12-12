@@ -96,7 +96,7 @@ export async function previewContacts(dav: DavRuntime, accountId: string): Promi
   const rejected: IcloudContactRejected[] = [];
   const counters: CardCounters = { photosSkipped: 0, propertiesIgnored: 0, datesIgnored: 0 };
   const groupsByMember = new Map<string, string[]>();
-  const fresh: Array<{ position: number; path: string; etag: string | null; uid: string | null; person: TransferPerson }> = [];
+  const fresh: Array<{ position: number; path: string; etag: string | null; uid: string | null; person: TransferPerson; counters: CardCounters }> = [];
   const changedPeople: IcloudContactsPreview["changed"] = [];
   let unchanged = 0;
 
@@ -120,10 +120,14 @@ export async function previewContacts(dav: DavRuntime, accountId: string): Promi
     }
     const link = links.get(card.path);
     if (!link) {
-      counters.photosSkipped += read.photosSkipped;
-      counters.propertiesIgnored += read.propertiesIgnored;
-      counters.datesIgnored += read.datesIgnored;
-      fresh.push({ position, path: card.path, etag: data.etag ?? card.etag, uid: read.uid, person: read.person });
+      fresh.push({
+        position,
+        path: card.path,
+        etag: data.etag ?? card.etag,
+        uid: read.uid,
+        person: read.person,
+        counters: { photosSkipped: read.photosSkipped, propertiesIgnored: read.propertiesIgnored, datesIgnored: read.datesIgnored },
+      });
       return;
     }
     const hashes = fingerprints(read.person);
@@ -137,13 +141,21 @@ export async function previewContacts(dav: DavRuntime, accountId: string): Promi
     }
   });
 
-  for (const card of fresh) {
+  // The preview lists at most `transferPreviewLimit` people, changes and removals, and the apply acts on those rows
+  // only: the others are neither created, linked, ignored nor acknowledged, and the next preview offers them again.
+  let duplicates = 0;
+  fresh.forEach((card, n) => {
     const memberOf = card.uid ? (groupsByMember.get(card.uid) ?? []) : [];
     const person: TransferPerson = { ...card.person, ref: `card:${card.position}`, groups: uniqueNames([...(card.person.groups ?? []), ...memberOf]) };
     const duplicateOf = findDuplicate(index, person);
+    if (duplicateOf) duplicates++;
+    if (n >= transferPreviewLimit) return;
+    counters.photosSkipped += card.counters.photosSkipped;
+    counters.propertiesIgnored += card.counters.propertiesIgnored;
+    counters.datesIgnored += card.counters.datesIgnored;
     state.plan.people.push({ position: card.position, person });
     state.newCards.push({ position: card.position, path: card.path, etag: card.etag, hashes: fingerprints(card.person), ref: person.ref!, duplicateOf });
-  }
+  });
 
   const listedPaths = new Set(listed.map((c) => c.path));
   let ignored = 0;
@@ -162,6 +174,11 @@ export async function previewContacts(dav: DavRuntime, accountId: string): Promi
       }
     }
   }
+
+  // The counts say everything found; what is kept for the apply is only what the lists below show.
+  const found = { changed: state.changed.length, removed: state.removed.length };
+  state.changed = state.changed.slice(0, transferPreviewLimit);
+  state.removed = state.removed.slice(0, transferPreviewLimit);
 
   state.plan.photosSkipped = counters.photosSkipped;
   state.plan.propertiesIgnored = counters.propertiesIgnored;
@@ -184,22 +201,22 @@ export async function previewContacts(dav: DavRuntime, accountId: string): Promi
     complete: listedComplete,
     counts: {
       cards: listed.length,
-      new: state.newCards.length,
-      duplicates: state.newCards.filter((c) => c.duplicateOf).length,
+      new: fresh.length,
+      duplicates,
       unchanged,
-      changed: state.changed.length,
-      removed: state.removed.length,
+      changed: found.changed,
+      removed: found.removed,
       ignored,
       rejected: rejected.length,
     },
-    people: state.plan.people.slice(0, transferPreviewLimit).map(({ position, person }) => ({
+    people: state.plan.people.map(({ position, person }) => ({
       position,
       displayName: displayNameOf(person),
       primaryPhone: primaryValue(person, "phone"),
       primaryEmail: primaryValue(person, "email"),
       duplicateOf: state.newCards.find((c) => c.position === position)!.duplicateOf,
     })),
-    groupsToCreate: [...groupsToCreate.values()].slice(0, transferPreviewLimit),
+    groupsToCreate: [...groupsToCreate.values()],
     changed: changedPeople.slice(0, transferPreviewLimit),
     removed: removedPeople.slice(0, transferPreviewLimit),
     warnings: state.warnings,
@@ -257,10 +274,25 @@ export async function importContacts(dav: DavRuntime, accountId: string, input: 
   const ignore = new Set(input.ignore);
 
   return dav.db.transaction(async (tx) => {
-    const duplicateIds = state.newCards.flatMap((c) => (c.duplicateOf ? [c.duplicateOf.id] : []));
-    const alive = new Set(
-      duplicateIds.length ? (await tx.select({ id: people.id }).from(people).where(and(inArray(people.id, duplicateIds), isNull(people.deletedAt)))).map((r) => r.id) : [],
-    );
+    // The person a duplicate stands for NOW: itself, or the survivor of a merge made since the preview.
+    const survivors = new Map<string, string | null>();
+    const survivorOf = async (id: string): Promise<string | null> => {
+      if (survivors.has(id)) return survivors.get(id)!;
+      let current = id;
+      let found: string | null = null;
+      for (let hop = 0; hop < 10; hop++) {
+        const [row] = await tx.select({ id: people.id, deletedAt: people.deletedAt, mergedIntoId: people.mergedIntoId }).from(people).where(eq(people.id, current));
+        if (!row) break;
+        if (!row.deletedAt) {
+          found = row.id;
+          break;
+        }
+        if (!row.mergedIntoId) break;
+        current = row.mergedIntoId;
+      }
+      survivors.set(id, found);
+      return found;
+    };
     type LinkRow = typeof icloudContactLinks.$inferInsert;
     const links: LinkRow[] = [];
     const toCreate = new Set<number>();
@@ -271,9 +303,12 @@ export async function importContacts(dav: DavRuntime, accountId: string, input: 
       if (ignore.has(card.position)) {
         links.push({ ...base, state: "ignored", personId: null });
         ignored++;
-      } else if (card.duplicateOf && input.duplicates === "link" && alive.has(card.duplicateOf.id)) {
-        // Linked to the person he already has: nothing created, merged or overwritten.
-        links.push({ ...base, state: "linked", personId: card.duplicateOf.id });
+      } else if (card.duplicateOf && input.duplicates === "link") {
+        // Linked to the person he already has: nothing created, merged or overwritten. When that person is gone for
+        // good the owner chose "link", not "create": the preview is stale.
+        const survivor = await survivorOf(card.duplicateOf.id);
+        if (!survivor) throw expired();
+        links.push({ ...base, state: "linked", personId: survivor });
         linked++;
       } else toCreate.add(card.position);
     }

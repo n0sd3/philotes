@@ -22,6 +22,8 @@ export type StubState = {
   cardsCut: boolean;
   /** Every request answers 401, whatever the password (iCloud's temporary blocks). */
   refuseAll: boolean;
+  /** Calendar ids that answer 401 while the rest of the account answers (one calendar of several refused). */
+  refuseCalendars: Set<string>;
   /** The next PUT answers this status without writing (another client won the race). */
   nextPutStatus: number | null;
   /** PUT answers without an ETag header, as iCloud sometimes does. */
@@ -38,6 +40,7 @@ export const stubState = (): StubState => ({
   calendarsCut: false,
   cardsCut: false,
   refuseAll: false,
+  refuseCalendars: new Set(),
   nextPutStatus: null,
   putWithoutEtag: false,
   etagCounter: 0,
@@ -79,6 +82,7 @@ export function stubDav(): { state: StubState; fetch: typeof fetch; putCard(name
     }
 
     if (segments[0] === "cal" && segments.length >= 2) {
+      if (state.refuseCalendars.has(segments[1]!)) return new Response("Unauthorized", { status: 401 });
       const calendar = state.calendars.get(segments[1]!);
       if (!calendar || state.missing.has(segments[1]!)) return new Response("Not Found", { status: 404 });
       if (method === "REPORT") {
