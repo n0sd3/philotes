@@ -1,7 +1,7 @@
 import type { ConnectionList, ConnectionLogin, ConnectionLoginStep } from "@philotes/shared";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { mockApi, renderPage } from "../../test/utils";
 import ConnectionsPage from "./ConnectionsPage";
 import { LoginDialog } from "./LoginDialog";
@@ -151,23 +151,86 @@ describe("LoginDialog", () => {
     expect(await screen.findByText("Start the connection first.")).toBeInTheDocument();
   });
 
-  it("goes back to the flows when a step is refused by the network", async () => {
+  it("cannot be closed while the login is still starting", async () => {
+    const fetchMock = mockApi([
+      { path: "/connections", body: list("pairing") },
+      { path: `/connections/${ID}/login`, body: login(null) },
+    ]);
+    const answer = fetchMock.getMockImplementation()!;
+    // A slow start: the POST never answers.
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => (init?.method === "POST" ? new Promise<Response>(() => {}) : answer(input, init))));
+    const onClose = vi.fn();
+    renderPage(<LoginDialog connectionId={ID} channel="instagram" onClose={onClose} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Cookies/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Password/ })).toHaveAttribute("aria-disabled", "true"));
+    for (const close of screen.getAllByRole("button", { name: "Close" }).filter((b) => !b.hasAttribute("disabled"))) await userEvent.click(close);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("keeps the login when a step is refused by a transport error, and refetches the step", async () => {
     const step: ConnectionLoginStep = { type: "fields", stepId: "s1", instructions: null, fields: [{ id: "code", name: "Code", type: "code", description: null, options: [] }] };
-    const { fetchMock, answer } = setup(step, [
+    const { fetchMock } = setup(step, [
       { method: "POST", path: `/connections/${ID}/login/step`, status: 502, body: { error: { code: "CHANNEL_REFUSED", message: "x" } } },
       { method: "DELETE", path: `/connections/${ID}/login`, body: null, status: 204 },
     ]);
     await userEvent.type(await screen.findByLabelText("Code"), "123456");
+    const gets = () => fetchMock.mock.calls.filter(([url, init]) => String(url) === `/api/v1/connections/${ID}/login` && (init?.method ?? "GET") === "GET").length;
+    const before = gets();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
     expect(await screen.findByText("The channel refused the action.")).toBeInTheDocument();
-    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(true));
-    await answer(null);
-    expect(await screen.findByRole("button", { name: /Cookies/ })).toBeInTheDocument();
+    await waitFor(() => expect(gets()).toBeGreaterThan(before));
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+    expect(screen.getByLabelText("Code")).toBeInTheDocument();
+  });
+
+  it("sends secrets exactly as typed and trims plain text", async () => {
+    const step: ConnectionLoginStep = {
+      type: "fields",
+      stepId: "s1",
+      instructions: null,
+      fields: [
+        { id: "user", name: "User name", type: "text", description: null, options: [] },
+        { id: "pw", name: "Secret word", type: "password", description: null, options: [] },
+      ],
+    };
+    const { posted, serverMoves } = setup(step, [{ method: "POST", path: `/connections/${ID}/login/step`, body: login({ type: "done", account: null }) }]);
+    await userEvent.type(await screen.findByLabelText("User name"), "  someone ");
+    await userEvent.type(screen.getByLabelText("Secret word"), " pw 1 ");
+    serverMoves({ type: "done", account: null });
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(posted(`/connections/${ID}/login/step`)).toEqual([{ stepId: "s1", values: { user: "someone", pw: " pw 1 " } }]));
+  });
+
+  it("leaves nothing typed or shown in the mutation cache once a step or a start settled", async () => {
+    const step: ConnectionLoginStep = { type: "fields", stepId: "s1", instructions: null, fields: [{ id: "pw", name: "Secret word", type: "password", description: null, options: [] }] };
+    const qr: ConnectionLoginStep = { type: "display", stepId: "q1", instructions: null, display: "qr", data: "qr-secret-text" };
+    const { queryClient, serverMoves } = setup(null, [
+      { method: "POST", path: `/connections/${ID}/login`, body: login(step) },
+      { method: "POST", path: `/connections/${ID}/login/step`, body: login({ type: "done", account: "someone" }) },
+    ]);
+    const cache = () => JSON.stringify(queryClient.getMutationCache().getAll().map((m) => m.state));
+    await userEvent.click(await screen.findByRole("button", { name: /Cookies/ }));
+    await userEvent.type(await screen.findByLabelText("Secret word"), "hunter2-secret");
+    serverMoves({ type: "done", account: "someone" });
+    await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText(/Logged in as someone/)).toBeInTheDocument();
+    await waitFor(() => expect(queryClient.getMutationCache().getAll()).toEqual([]));
+    expect(cache()).not.toContain("hunter2-secret");
+    expect(cache()).not.toContain(qr.data);
   });
 });
 
 describe("Matrix channels in the connections page", () => {
   const unavailable = (reason: "matrix_not_configured" | "bridge_not_configured") => ({ channel: "discord", capabilities: { ...caps, pairing: ["login" as const] }, available: false, unavailableReason: reason });
+
+  it("shows the status detail of a connecting or failed connection, translated when known", async () => {
+    const item = (id: string, status: "connecting" | "error", statusDetail: string) => ({ ...base, id, name: `N${id.slice(-1)}`, status, statusDetail });
+    mockApi([{ path: "/connections", body: { items: [item(`${ID.slice(0, -1)}1`, "connecting", "matrix_unreachable"), item(`${ID.slice(0, -1)}2`, "error", "bridge_unreachable"), item(`${ID.slice(0, -1)}3`, "error", "odd_code")], channels: [{ channel: "instagram", capabilities: caps }] } }]);
+    renderPage(<ConnectionsPage />, "/connections");
+    expect(await screen.findByText(/Matrix server unreachable/)).toBeInTheDocument();
+    expect(screen.getByText(/Bridge unreachable/)).toBeInTheDocument();
+    expect(screen.getByText(/odd_code/)).toBeInTheDocument();
+  });
 
   it("lists unavailable channels disabled, with the hint", async () => {
     mockApi([{ path: "/connections", body: { items: [], channels: [{ channel: "demo", capabilities: { ...caps, pairing: [] } }, unavailable("matrix_not_configured")] } }]);

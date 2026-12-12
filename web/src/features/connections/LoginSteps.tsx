@@ -198,7 +198,7 @@ export function ErrorStep({ reason, onRetry, loading }: { reason: string; onRetr
       <Alert severity="error">
         {t("connections.login.failed")}
         <Typography variant="caption" component="p" sx={{ overflowWrap: "anywhere" }}>
-          {reason}
+          {t(`connections.login.reason.${reason}`, { defaultValue: reason })}
         </Typography>
       </Alert>
       <Button variant="outlined" loading={loading} onClick={onRetry}>

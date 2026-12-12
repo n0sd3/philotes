@@ -202,7 +202,7 @@ type Handler = (req: RecordedRequest) => { status?: number; body?: unknown } | P
 export type StubBridge = {
   url: string;
   requests: RecordedRequest[];
-  /** `"GET /_matrix/provision/v3/whoami"` → answer; unknown routes answer 404. */
+  /** `"GET /_matrix/provision/v3/whoami"` → answer (a key ending in `*` matches by prefix); unknown routes answer 404. */
   on(route: string, handler: Handler): void;
   /** Called for each Discord QR WebSocket; the request carries the upgrade headers. */
   onQrSocket(handler: (socket: WebSocket, req: IncomingMessage) => void): void;
@@ -227,7 +227,8 @@ export async function stubBridge(): Promise<StubBridge> {
       }
       const recorded = { method: req.method ?? "GET", path: url.pathname, query: url.searchParams, headers: req.headers, body };
       requests.push(recorded);
-      const handler = handlers.get(`${recorded.method} ${url.pathname}`);
+      const route = `${recorded.method} ${url.pathname}`;
+      const handler = handlers.get(route) ?? [...handlers].find(([key]) => key.endsWith("*") && route.startsWith(key.slice(0, -1)))?.[1];
       const answer = handler ? await handler(recorded) : { status: 404, body: { errcode: "M_NOT_FOUND" } };
       res.writeHead(answer.status ?? 200, { "content-type": "application/json" });
       res.end(JSON.stringify(answer.body ?? {}));

@@ -1,5 +1,6 @@
 import type { Connection, ConnectionCreateInput, ConnectionDetail, ConnectionList, ConnectionLogin, ConnectionLoginStepInput, NetworkUserList } from "@philotes/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 
 export const connectionKeys = {
@@ -67,26 +68,48 @@ export function useConnectionLogin(id: string, pollMs: number) {
   });
 }
 
-export function useStartLogin(id: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (flowId: string) => api.post<ConnectionLogin>(`/connections/${id}/login`, { flowId }),
-    onSuccess: (login) => queryClient.setQueryData(loginKey(id), login),
-  });
+/**
+ * A mutation whose variables and answer never stay in the mutation cache: what was typed or pasted (passwords,
+ * codes, cookies) and a QR must not outlive the request. The caller copies the answer into the login query in
+ * `onSuccess`; only the error (it holds no variables) is kept, for display. `networkMode: "always"` makes an
+ * offline request fail at once instead of pausing and sending a stale code when the network returns.
+ */
+function useTransientMutation<V, R>(mutationFn: (variables: V) => Promise<R>, onSuccess: (answer: R) => void, onSettled: () => void) {
+  const [error, setError] = useState<Error | null>(null);
+  const m = useMutation({ mutationFn, networkMode: "always", gcTime: 0, onSuccess, onError: setError, onSettled });
+  const { reset, status } = m;
+  // Settled: drop the observed mutation (and with it the variables) now, not when the dialog unmounts.
+  useEffect(() => {
+    if (status === "success" || status === "error") reset();
+  }, [status, reset]);
+  return {
+    mutate: (variables: V) => {
+      setError(null);
+      m.mutate(variables);
+    },
+    isPending: m.isPending,
+    error,
+    reset: () => setError(null),
+  };
 }
 
-/**
- * Sends the values of a step (typed fields or cookies). `gcTime: 0` drops the variables with the request: a pasted
- * cookie is not kept in the mutation cache after it was sent.
- */
+export function useStartLogin(id: string) {
+  const queryClient = useQueryClient();
+  return useTransientMutation(
+    (flowId: string) => api.post<ConnectionLogin>(`/connections/${id}/login`, { flowId }),
+    (login) => queryClient.setQueryData(loginKey(id), login),
+    () => undefined,
+  );
+}
+
+/** Sends the values of a step (typed fields or cookies). A failure keeps the step: the owner retries it. */
 export function useSubmitLoginStep(id: string) {
   const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: ConnectionLoginStepInput) => api.post<ConnectionLogin>(`/connections/${id}/login/step`, input),
-    gcTime: 0,
-    onSuccess: (login) => queryClient.setQueryData(loginKey(id), login),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: loginKey(id) }),
-  });
+  return useTransientMutation(
+    (input: ConnectionLoginStepInput) => api.post<ConnectionLogin>(`/connections/${id}/login/step`, input),
+    (login) => queryClient.setQueryData(loginKey(id), login),
+    () => void queryClient.invalidateQueries({ queryKey: loginKey(id) }),
+  );
 }
 
 export function useCancelLogin(id: string) {

@@ -53,6 +53,8 @@ export type SyncResponse = {
 };
 
 const FILTER = JSON.stringify({ room: { timeline: { limit: 100 } } });
+/** How many times a finished login asks the bridge to confirm it, MATRIX_LIMITS.retryMs apart. */
+const LOGIN_CONFIRM_ATTEMPTS = 3;
 
 type BridgeAccount = { loggedIn: boolean; selfGhost: string | null; account: string | null; whoami: WhoAmI };
 
@@ -74,7 +76,7 @@ export class MatrixConnection {
   readonly profiles = new Map<string, Profile>();
   readonly creating = new Map<string, Promise<unknown>>();
   /** Room → newest event handled by this process (gap recovery stops there). */
-  private readonly newestHandled = new Map<string, number>();
+  private readonly newestHandled = new Map<string, { ts: number; id: string | undefined }>();
   /** Chat key → when its identity (name, avatar) was last refreshed, and with what. */
   private readonly identityChecked = new Map<string, { at: number; signature: string }>();
   /** Ghost → when the network handle was looked for. */
@@ -106,6 +108,7 @@ export class MatrixConnection {
         if (!this.stopped) this.host.loginChanged?.();
       },
       onDone: () => this.afterLogin(),
+      connected: () => this.connected,
     });
   }
 
@@ -135,14 +138,17 @@ export class MatrixConnection {
 
   /** Resolves after `ms`, or at once when the connection stops. */
   sleep(ms: number): Promise<void> {
+    const signal = this.aborter.signal;
     return new Promise((resolve) => {
-      if (this.aborter.signal.aborted) return resolve();
+      if (signal.aborted) return resolve();
       const timer = setTimeout(done, ms);
       function done() {
         clearTimeout(timer);
+        // `once` removes it only on abort: a sleep that ran out must not leave it behind.
+        signal.removeEventListener("abort", done);
         resolve();
       }
-      this.aborter.signal.addEventListener("abort", done, { once: true });
+      signal.addEventListener("abort", done, { once: true });
     });
   }
 
@@ -265,14 +271,35 @@ export class MatrixConnection {
     };
   }
 
-  /** The login dialog finished: learn the own ghost and go "connected". The running loop picks up the new portals. */
+  /**
+   * The login dialog finished: go "connected" only once the bridge itself reports the login (and with it the own
+   * ghost), asking a few times; otherwise throw, so the dialog shows an error. The running loop picks up the portals.
+   */
   private async afterLogin(): Promise<string | null> {
-    const bridge = await this.bridgeAccount();
-    this.login.setFlows(bridge.whoami);
-    this.applySelfGhost(bridge.selfGhost);
-    this.status = "connected";
-    await this.setStatus("connected", null, bridge.selfGhost);
-    return bridge.account;
+    for (let attempt = 1; ; attempt++) {
+      let failure: unknown = new Error("The bridge does not report the login");
+      try {
+        const bridge = await this.bridgeAccount();
+        if (bridge.loggedIn) {
+          this.login.setFlows(bridge.whoami);
+          this.applySelfGhost(bridge.selfGhost);
+          if (this.stopped) throw new Error("The connection stopped");
+          await this.host.setStatus("connected", null, { selfExternalId: bridge.selfGhost });
+          this.status = "connected";
+          return bridge.account;
+        }
+      } catch (error) {
+        if (!isInfraFailure(error)) throw error;
+        failure = error;
+      }
+      if (attempt >= LOGIN_CONFIRM_ATTEMPTS || this.stopped) throw failure;
+      await this.sleep(MATRIX_LIMITS.retryMs);
+    }
+  }
+
+  /** Whether this connection already counts as logged in (status "connected"). */
+  get connected(): boolean {
+    return this.status === "connected";
   }
 
   /** The own ghost is never a participant: rooms described before it was known are corrected. */
@@ -285,18 +312,29 @@ export class MatrixConnection {
     for (const [roomId, room] of this.descriptors) {
       if (!room.participants.some((p) => p.mxid === selfGhost)) continue;
       const participants = room.participants.filter((p) => p.mxid !== selfGhost);
-      this.forgetRoom(roomId);
-      if (participants.length === 0) continue;
+      if (participants.length === 0) {
+        this.forgetRoom(roomId);
+        continue;
+      }
+      // Still a live room: only its key changes, so its timestamps and receipt stay.
+      this.unroute(roomId);
       const corrected = { ...room, participants, isGroup: participants.length > 1 };
       this.descriptors.set(roomId, corrected);
       this.rooms.set(chatKeyOf(corrected), roomId);
     }
   }
 
+  /** No chat sends to this room any more. */
+  private unroute(roomId: string): void {
+    for (const [key, room] of this.rooms) if (room === roomId) this.rooms.delete(key);
+  }
+
   private forgetRoom(roomId: string): void {
     this.descriptors.delete(roomId);
-    for (const [key, room] of this.rooms) if (room === roomId) this.rooms.delete(key);
+    this.unroute(roomId);
     this.lastIncoming.delete(roomId);
+    this.remoteTs.delete(roomId);
+    this.newestHandled.delete(roomId);
   }
 
   // ---- The loop ----
@@ -406,16 +444,22 @@ export class MatrixConnection {
     const previous = this.descriptors.get(roomId);
     const current = describeRoom(roomId, [...(room.state?.events ?? []), ...timeline], ctx, previous);
     if (previous && !previous.isGroup && current?.isGroup) this.log.warn("a one-to-one room became a group; its messages now go to a new group conversation");
+    // The batch that empties a room is still handled against the room as it was (kept until it went through, so a
+    // retry of the batch sees it too); then the room is forgotten.
     if (current) this.descriptors.set(roomId, current);
-    else this.descriptors.delete(roomId);
-    // The batch that empties a room is still handled against the room as it was.
     const descriptor = current ?? previous;
     if (!descriptor) return ok;
     const key = chatKeyOf(descriptor);
+    // The old one-to-one chat must not send into the group it became, nor into an emptied room.
+    if (previous && (!current || chatKeyOf(previous) !== key) && this.rooms.get(chatKeyOf(previous)) === roomId) this.rooms.delete(chatKeyOf(previous));
+    const done = (handled: boolean) => {
+      if (handled && !current) this.forgetRoom(roomId);
+      return handled;
+    };
     const newest = timeline.reduce((max, e) => (e.sender !== this.userId && typeof e.origin_server_ts === "number" ? Math.max(max, e.origin_server_ts) : max), 0);
-    if (newest > (this.remoteTs.get(roomId) ?? 0)) this.remoteTs.set(roomId, newest);
+    if (current && newest > (this.remoteTs.get(roomId) ?? 0)) this.remoteTs.set(roomId, newest);
     try {
-      await mapRoom(this, key, roomId);
+      if (current) await mapRoom(this, key, roomId);
     } catch {
       ok = false;
     }
@@ -431,15 +475,16 @@ export class MatrixConnection {
         else drops.set(result.reason, { count: 1, level: result.level });
       }
     }
-    if (converted.length === 0) return ok;
+    if (converted.length === 0) return done(ok);
     await this.refreshIdentity(key, descriptor);
     for (const { event, result } of converted) {
       if (this.stopped) return false;
       if (this.deadLetters.isQuarantined(event.event_id)) continue;
       try {
         await this.apply(key, roomId, descriptor, event, result);
-        if (typeof event.origin_server_ts === "number" && event.origin_server_ts > (this.newestHandled.get(roomId) ?? 0)) {
-          this.newestHandled.set(roomId, event.origin_server_ts);
+        // At equal times the later event wins: gap recovery stops at this very event.
+        if (typeof event.origin_server_ts === "number" && event.origin_server_ts >= (this.newestHandled.get(roomId)?.ts ?? 0)) {
+          this.newestHandled.set(roomId, { ts: event.origin_server_ts, id: event.event_id });
         }
         await this.deadLetters.clear(event.event_id);
       } catch (error) {
@@ -451,13 +496,13 @@ export class MatrixConnection {
         this.log.error({ eventId: event.event_id, infra, err: { message: (error as Error).message } }, "matrix event failed");
       }
     }
-    return ok;
+    return done(ok);
   }
 
   /** A `limited` timeline left events out: page back from prev_batch, oldest first. Null = infrastructure failure. */
   private async recoverGap(roomId: string, from: string): Promise<MatrixEvent[] | null> {
     const collected: MatrixEvent[] = [];
-    const stopAt = this.newestHandled.get(roomId) ?? 0;
+    const stopAt = this.newestHandled.get(roomId);
     let token = from;
     try {
       for (let page = 0; page < MATRIX_LIMITS.gapPages; page++) {
@@ -467,7 +512,8 @@ export class MatrixConnection {
           query: { dir: "b", from: token, limit: "100" },
         });
         for (const event of body.chunk ?? []) {
-          if (stopAt && (event.origin_server_ts ?? 0) <= stopAt) return collected.reverse();
+          // Times are in milliseconds and not unique: an event as old as the last one handled may still be new.
+          if (stopAt && (event.event_id === stopAt.id || (event.origin_server_ts ?? 0) < stopAt.ts)) return collected.reverse();
           collected.push(event);
         }
         if (!body.end || !body.chunk?.length) return collected.reverse();

@@ -223,13 +223,20 @@ export async function sendMedia(
 
 /** Changing or removing a reaction first redacts our previous annotation on the target, found through /relations. */
 export async function sendReaction(conn: MatrixConnection, roomId: string, targetId: string, emoji: string): Promise<void> {
-  const relations = await conn.api<{ chunk?: Array<{ event_id?: string; sender?: string }> }>({
-    path: "/_matrix/client/v1/rooms/{room}/relations/{event}/m.annotation",
-    params: { room: roomId, event: targetId },
-    query: { limit: "100" },
-  });
-  for (const annotation of relations.chunk ?? []) {
-    if (annotation.sender === conn.userId && annotation.event_id) await redact(conn, roomId, annotation.event_id);
+  // Every page: ours may be past the first hundred annotations of a busy message.
+  const seen = new Set<string>();
+  for (let from: string | undefined; ; ) {
+    const relations = await conn.api<{ chunk?: Array<{ event_id?: string; sender?: string }>; next_batch?: string }>({
+      path: "/_matrix/client/v1/rooms/{room}/relations/{event}/m.annotation",
+      params: { room: roomId, event: targetId },
+      query: { limit: "100", from },
+    });
+    for (const annotation of relations.chunk ?? []) {
+      if (annotation.sender === conn.userId && annotation.event_id) await redact(conn, roomId, annotation.event_id);
+    }
+    if (!relations.next_batch || seen.has(relations.next_batch)) break;
+    seen.add(relations.next_batch);
+    from = relations.next_batch;
   }
   if (!emoji) return;
   await sendEvent(conn, roomId, "m.reaction", `react~${randomUUID()}`, { "m.relates_to": { rel_type: "m.annotation", event_id: targetId, key: emoji } });

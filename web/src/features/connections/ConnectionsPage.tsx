@@ -148,7 +148,7 @@ export default function ConnectionsPage() {
                       </Typography>
                       {` · ${label(c.channel)}`}
                       {!c.available && ` · ${t("connections.unavailable")}`}
-                      {c.statusDetail && c.status === "error" && ` · ${c.statusDetail}`}
+                      {c.statusDetail && (c.status === "error" || c.status === "connecting") && ` · ${t(`connections.statusDetail.${c.statusDetail}`, { defaultValue: c.statusDetail })}`}
                     </>
                   }
                   slotProps={{ primary: { sx: { overflowWrap: "anywhere" } }, secondary: { sx: { overflowWrap: "anywhere" } } }}

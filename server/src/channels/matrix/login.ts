@@ -36,8 +36,10 @@ export type LoginOptions = {
   log: FastifyBaseLogger;
   /** A new step, a renewed QR, done or an error: the screens refetch. */
   onChange: () => void;
-  /** The bridge says the login is complete; resolves to the account's name. */
+  /** The bridge says the login is complete: confirms it (status "connected"); resolves to the account's name. */
   onDone: () => Promise<string | null>;
+  /** The connection is already confirmed as logged in. */
+  connected: () => boolean;
 };
 
 /** Why the bridge dropped a login: status and code only, never a body. */
@@ -59,6 +61,7 @@ export class LoginMachine {
   private expected: { kind: "user_input" | "cookies"; fields: Array<{ id: string; required: boolean; options: string[] | null }> } | null = null;
   /** Bumped by every start and cancel: background work of an older login stops touching state. */
   private generation = 0;
+  private starting: Promise<ConnectionLogin> | null = null;
   private aborter = new AbortController();
   private socket: WebSocket | null = null;
   private socketTimer: NodeJS.Timeout | null = null;
@@ -88,19 +91,38 @@ export class LoginMachine {
     return provision<WhoAmI>(this.options.provisioning, { path: "/whoami" });
   }
 
-  async start(flowId: string): Promise<ConnectionLogin> {
-    const generation = this.reset();
+  /** Concurrent starts share one: a second one must not open another login process on the bridge. */
+  start(flowId: string): Promise<ConnectionLogin> {
+    if (this.starting) return this.starting;
+    const starting = this.begin(flowId).finally(() => {
+      if (this.starting === starting) this.starting = null;
+    });
+    this.starting = starting;
+    return starting;
+  }
+
+  /** Everything is checked before the login in progress is dropped: a refused start leaves it as it was. */
+  private async begin(flowId: string): Promise<ConnectionLogin> {
+    const before = this.generation;
+    let loggedIn: boolean;
     if (this.network.api === "v1") {
       if (flowId !== "qr") throw new ChannelLoginError("LOGIN_VALUES_INVALID", "flowId");
-      if ((await this.ping())?.logged_in) throw new ChannelLoginError("LOGIN_ALREADY_DONE");
-      await this.discordQr(generation);
-      return this.get();
+      loggedIn = !!(await this.ping())?.logged_in;
+    } else {
+      const whoami = await this.whoami();
+      this.setFlows(whoami);
+      loggedIn = (whoami.logins ?? []).length > 0;
+      if (!loggedIn && !this.flows!.some((f) => f.id === flowId)) throw new ChannelLoginError("LOGIN_VALUES_INVALID", "flowId");
     }
-    const whoami = await this.whoami();
-    this.setFlows(whoami);
-    if ((whoami.logins ?? []).length > 0) throw new ChannelLoginError("LOGIN_ALREADY_DONE");
-    if (!this.flows!.some((f) => f.id === flowId)) throw new ChannelLoginError("LOGIN_VALUES_INVALID", "flowId");
-    await this.call(generation, { method: "POST", path: "/login/start/{flow}", params: { flow: flowId }, body: {} });
+    if (loggedIn && this.options.connected()) throw new ChannelLoginError("LOGIN_ALREADY_DONE");
+    // Cancelled (or stopped) while checking: nothing starts.
+    if (this.generation !== before) return this.get();
+    const generation = this.reset();
+    this.step = null;
+    // The bridge holds a login this connection never confirmed (the confirmation failed): confirm it again.
+    if (loggedIn) await this.done(generation);
+    else if (this.network.api === "v1") await this.discordQr(generation);
+    else await this.call(generation, { method: "POST", path: "/login/start/{flow}", params: { flow: flowId }, body: {} });
     return this.get();
   }
 
@@ -129,6 +151,8 @@ export class LoginMachine {
   /** Abandons the login in progress (idempotent); also called by stop. */
   cancel(): void {
     this.reset();
+    // A start under way gives up (it sees the new generation); the next start is a new one.
+    this.starting = null;
     this.step = null;
   }
 
@@ -221,13 +245,16 @@ export class LoginMachine {
     }
   }
 
+  /** Success is shown only once the connection is confirmed; otherwise an error step, from which the owner retries. */
   private async done(generation: number, account?: string | null): Promise<void> {
     this.expected = null;
-    let name = account ?? null;
+    let name: string | null;
     try {
-      name = (await this.options.onDone()) ?? name;
+      name = (await this.options.onDone()) ?? account ?? null;
     } catch (error) {
-      this.options.log.warn({ err: { message: (error as Error).message } }, "matrix login finished but the bridge could not be read");
+      this.options.log.warn({ err: { message: (error as Error).message } }, "matrix login finished but could not be confirmed");
+      if (generation === this.generation) this.setStep({ type: "error", reason: "not_confirmed" });
+      return;
     }
     if (generation === this.generation) this.setStep({ type: "done", account: name });
   }

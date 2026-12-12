@@ -7,7 +7,7 @@ import { MATRIX_CHANNELS, type MatrixConfig } from "../../config.js";
 import { ChannelRejectedError, type ChannelDriver } from "../types.js";
 import { passwordLogin, provision, request, userIdOf } from "./http.js";
 import type { WhoAmI } from "./login.js";
-import { NETWORKS, type Network } from "./networks.js";
+import { ghostId, ghostSuffix, NETWORKS, type Network } from "./networks.js";
 import * as outbound from "./outbound.js";
 import { handleOfIdentifiers, phoneOfIdentifiers, resolveAddress, roomForChat } from "./rooms.js";
 import { MatrixConnection, searchUsers } from "./sync.js";
@@ -21,6 +21,7 @@ export function createMatrixDrivers({ matrix, secretKey }: { matrix: MatrixConfi
 function createDriver(network: Network, matrix: MatrixConfig | null, secretKey: string): ChannelDriver {
   const unavailableReason = !matrix ? "matrix_not_configured" : !matrix.channels.includes(network.channel) ? "bridge_not_configured" : null;
   const connections = new Map<string, MatrixConnection>();
+  const starting = new Map<string, Promise<void>>();
 
   const running = (connectionId: string) => {
     const conn = connections.get(connectionId);
@@ -39,24 +40,34 @@ function createDriver(network: Network, matrix: MatrixConfig | null, secretKey: 
     capabilities: network.capabilities,
     unavailableReason,
 
+    /** A start while another is under way waits for it and shares its outcome, so a failed start is never reported as running. */
     async start(row, host) {
       if (!matrix) throw new Error("Matrix is not configured");
+      const pending = starting.get(row.id);
+      if (pending) return pending;
       if (connections.has(row.id)) return;
       const conn = new MatrixConnection(matrix, network, secretKey, row, host);
       connections.set(row.id, conn);
-      try {
-        await conn.start();
-      } catch (error) {
-        if (connections.get(row.id) === conn) connections.delete(row.id);
-        await conn.stop();
-        throw error;
-      }
+      const started = (async () => {
+        try {
+          await conn.start();
+        } catch (error) {
+          if (connections.get(row.id) === conn) connections.delete(row.id);
+          await conn.stop();
+          throw error;
+        }
+      })().finally(() => {
+        if (starting.get(row.id) === started) starting.delete(row.id);
+      });
+      starting.set(row.id, started);
+      return started;
     },
 
     /** With logout (delete or log out a connection), best effort: the bridge's logins, then the Matrix session. */
     async stop(connectionId, { logout }) {
       const conn = connections.get(connectionId);
       connections.delete(connectionId);
+      starting.delete(connectionId);
       await conn?.stop();
       if (!logout || !matrix) return;
       // The user id is derived, so this works for a connection that is not running.
@@ -141,10 +152,18 @@ function createDriver(network: Network, matrix: MatrixConfig | null, secretKey: 
   }
   if (network.searchUsers) {
     driver.searchUsers = async (connectionId, query): Promise<NetworkUser[]> => {
-      const { results } = await searchUsers(running(connectionId).provisioning(), query);
+      const conn = running(connectionId);
+      const { results } = await searchUsers(conn.provisioning(), query);
+      // The address is the ghost id (the bridge's, or built from the user id like the own ghost's): a bare numeric
+      // user id (Telegram) would be read as a phone number.
       return (results ?? [])
         .filter((r) => typeof r.id === "string" && r.id)
-        .map((r) => ({ address: r.id!, displayName: r.name || r.id!, handle: handleOfIdentifiers(r.identifiers), phone: phoneOfIdentifiers(r.identifiers) }));
+        .map((r) => ({
+          address: r.mxid && ghostSuffix(network, r.mxid) ? r.mxid : ghostId(network, r.id!, conn.matrix.serverName),
+          displayName: r.name || r.id!,
+          handle: handleOfIdentifiers(r.identifiers),
+          phone: phoneOfIdentifiers(r.identifiers),
+        }));
     };
   }
   return driver;

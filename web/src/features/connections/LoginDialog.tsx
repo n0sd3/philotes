@@ -2,7 +2,6 @@ import { Alert, CircularProgress, Stack } from "@mui/material";
 import type { ConnectionLoginStep } from "@philotes/shared";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError } from "../../api/client";
 import { apiErrorMessage } from "../../components/apiErrorMessage";
 import { BaseModal } from "../../components/BaseModal";
 import { useCancelLogin, useConnectionLogin, useConnections, useStartLogin, useSubmitLoginStep } from "./api";
@@ -11,6 +10,7 @@ import { CookiesStep, DisplayStep, DoneStep, ErrorStep, FieldsStep, FlowChoice }
 
 // The event stream refetches the login by itself; this slower poll only covers a stream that is down.
 const POLL_MS = 5000;
+const SECRET_KINDS = new Set(["password", "code"]);
 
 /** Each draft belongs to one step: a new step (a renewed code, the next question) starts empty. */
 type Draft<T> = { stepId: string; value: T };
@@ -45,14 +45,10 @@ export function LoginDialog({ connectionId, channel, onClose }: { connectionId: 
     onClose();
   };
 
-  const afterFailure = (error: unknown) => {
-    // The bridge drops a login whose step failed: go back to the flows (a stale step only needs the refetch).
-    if (!(error instanceof ApiError && error.code === "LOGIN_STEP_STALE")) cancel.mutate();
-  };
-
   const send = (values: Record<string, string>) => {
     if (!step || !("stepId" in step)) return;
-    submit.mutate({ stepId: step.stepId, values }, { onError: afterFailure });
+    // A refused step does not cancel the login: the server restores the step after a transport error, so it can be retried.
+    submit.mutate({ stepId: step.stepId, values });
   };
 
   const onSubmit = () => {
@@ -61,7 +57,8 @@ export function LoginDialog({ connectionId, channel, onClose }: { connectionId: 
       const filled = step.fields.every((f) => (fieldValues[f.id] ?? "").trim() !== "");
       setInvalid(!filled);
       if (!filled) return;
-      send(Object.fromEntries(step.fields.map((f) => [f.id, (fieldValues[f.id] ?? "").trim()])));
+      // Secrets go exactly as typed (a password may start or end with a space); only plain text is trimmed.
+      send(Object.fromEntries(step.fields.map((f) => [f.id, SECRET_KINDS.has(f.type) ? (fieldValues[f.id] ?? "") : (fieldValues[f.id] ?? "").trim()])));
       setFieldDraft({ stepId: "", value: {} });
     } else if (step?.type === "cookies") {
       const parsed = parseCookies(cookieText, step.fields);
@@ -79,7 +76,7 @@ export function LoginDialog({ connectionId, channel, onClose }: { connectionId: 
   else if (login.isError) body = <Alert severity="error">{apiErrorMessage(t, login.error, "connections")}</Alert>;
   else if (connected) body = <DoneStep account={step?.type === "done" ? step.account : null} />;
   else if (!step) {
-    body = <FlowChoice flows={login.data.flows} channel={channel} disabled={start.isPending} onPick={(flowId) => { start.reset(); start.mutate(flowId); }} />;
+    body = <FlowChoice flows={login.data.flows} channel={channel} disabled={start.isPending} onPick={(flowId) => start.mutate(flowId)} />;
   } else if (step.type === "fields") {
     body = <FieldsStep step={step} values={fieldValues} invalid={invalid} onChange={(id, value) => setFieldDraft({ stepId, value: { ...fieldValues, [id]: value } })} />;
   } else if (step.type === "cookies") {
@@ -98,7 +95,8 @@ export function LoginDialog({ connectionId, channel, onClose }: { connectionId: 
       maxWidth="xs"
       confirmText={asksInput ? t("connections.login.next") : undefined}
       onSubmit={asksInput ? onSubmit : undefined}
-      loading={submit.isPending}
+      // A login still starting cannot be abandoned: it would finish with no dialog to cancel it.
+      loading={submit.isPending || start.isPending}
     >
       <Stack spacing={2} sx={{ pt: 1 }}>
         {failure && <Alert severity="error">{apiErrorMessage(t, failure, "connections")}</Alert>}

@@ -10,6 +10,11 @@
     "demo": "Demonstração",
     "other": "{{channel}}"
   },
+  "statusDetail": {
+    "matrix_unreachable": "Servidor Matrix inacessível",
+    "bridge_unreachable": "Ponte inacessível",
+    "matrix_auth_failed": "Conta Matrix recusada"
+  },
   "status": {
     "disconnected": "Desconectada",
     "pairing": "Aguardando pareamento",
@@ -87,6 +92,15 @@
     "doneAs": "Conectado como {{account}}. Você pode fechar esta janela.",
     "failed": "O login não deu certo.",
     "tryAgain": "Tentar de novo",
+    "reason": {
+      "not_confirmed": "A rede aceitou o login, mas a ponte não confirmou a conta. Tente de novo em instantes.",
+      "timed_out": "O tempo para concluir o login acabou.",
+      "network": "Não foi possível falar com a ponte desta rede.",
+      "closed": "A rede encerrou o login antes do fim.",
+      "login_failed": "A rede recusou o login.",
+      "wait_failed": "A ponte parou de responder durante o login.",
+      "unknown_step": "A rede pediu um passo que o Philotes não conhece."
+    },
     "risk": "Essas redes não têm entrada oficial para isso. Usar um cliente não oficial pode fazer a rede limitar ou suspender a conta. Use por sua conta e risco.",
     "help": {
       "instagram": "Entre na conta do Instagram cujas mensagens você quer aqui. O Philotes não guarda senha: o que você digita vai direto para a ponte.",

@@ -427,13 +427,14 @@ The bridge drives the steps; `login.ts` maps them to `ConnectionLoginStep` (`sha
   
   A bad value throws `ChannelLoginError("LOGIN_VALUES_INVALID", field)`. A `stepId` that is not the current one throws `LOGIN_STEP_STALE`.
 - `display_and_wait` runs in the background: `POST …/display_and_wait` with a 180 s timeout, at most 20 rounds. Every new step is stored and followed by `loginChanged()`. A renewed QR is a new `display` step. A long-poll timeout counts as a round; after 20 rounds the step becomes `error` `timed_out`. `cancelLogin` and `stop` abort it.
-- `startLogin` when the bridge already reports a login for this Matrix user throws `LOGIN_ALREADY_DONE`: a connection is one network account.
+- `startLogin` when the bridge already reports a login for this Matrix user throws `LOGIN_ALREADY_DONE` once the connection is `connected`: a connection is one network account. While it is not (an earlier confirmation failed, below), the start runs the confirmation again instead and answers `done` or `error`.
+- `startLogin` checks the flow, the bridge and the account state **before** dropping the login in progress, so a refused start leaves it as it was. Concurrent starts share one call: the bridge opens one login process.
 - **Discord** (bridge v1, `/_matrix/provision/v1`):
   - `flows` = `[{id: "qr", name: "QR code", description: null}]`.
   - `startLogin("qr")` opens a WebSocket to `ws://<provisioning>/_matrix/provision/v1/login/qr?user_id=…` with the header `Authorization: Bearer <secret>`. Our earlier work found that the bridge refuses the subprotocol form.
   - Each `{code}` message becomes `display` `qr` with `stepId` `qr-<n>`. `{success, username}` becomes `done`, and `{error}` becomes `error`. The socket is closed after 10 minutes.
-- **After `done`**:
-  - Ask the bridge again: v3 `whoami`, or v1 `GET /ping`.
+- **After `complete`** (the step becomes `done` only after this confirmation):
+  - Ask the bridge again: v3 `whoami`, or v1 `GET /ping`. It must report the login; an infrastructure failure or a missing login is asked again up to 3 times, `retryMs` apart. When it still cannot be confirmed (or the status cannot be saved), the step becomes `error` `not_confirmed` and the status stays as it was: the owner retries from the flows.
   - Set `selfExternalId` to the own-account ghost. Meta and Telegram: `<ghost prefix><whoami logins[0].id>:<server name>`, from **whoami's login id, not the step's `login_id`**. Discord: `<ghost prefix><ping discord.id>:<server name>`, or null when the ping gives no id.
   - Call `setStatus("connected", null, { selfExternalId })`.
   - The running `/sync` loop picks up the portals the bridge now creates. No restart is needed.
@@ -462,8 +463,8 @@ All below `/api/v1`, behind the session; writes need `X-Philotes-Request: 1`. Th
   - the own-account ghost (`self_external_id`);
   - bridge bots (`/^@[a-z]+bot:/`).
 - **A room with exactly one ghost is a one-to-one chat.** Its identity `external_id` is the ghost's Matrix id. `display_name` is the ghost's displayname; when that is a placeholder (the Matrix id or its localpart), `GET /profile/{id}` is used instead, cached 30 min.
-- **A room with more ghosts is a group.** Its identity `external_id` is the room id, with `is_group` true. `display_name` is `m.room.name`, or the participants' names joined by ", ". Each message carries `author` = the sending ghost (`externalId` + name). A group never turns back into a one-to-one chat when it shrinks. A one-to-one chat that gains a second ghost becomes a new group conversation keyed by the room; the old conversation stays, and this is logged at warn.
-- **Descriptors are deltas.** An incremental `/sync` brings only the members that changed. The cached descriptor is the base and the batch is applied on top: a `join` adds or renames a member, and any other membership removes it. A room left with no ghost is forgotten, but the batch that empties it is still processed against the previous descriptor.
+- **A room with more ghosts is a group.** Its identity `external_id` is the room id, with `is_group` true. `display_name` is `m.room.name`, or the participants' names joined by ", ". Each message carries `author` = the sending ghost (`externalId` + name). A group never turns back into a one-to-one chat when it shrinks. A one-to-one chat that gains a second ghost becomes a new group conversation keyed by the room; the old conversation stays, and this is logged at warn. The old ghost key no longer routes to that room: a reply in the old conversation goes to the ghost's own portal (found or made like a new chat).
+- **Descriptors are deltas.** An incremental `/sync` brings only the members that changed. The cached descriptor is the base and the batch is applied on top: a `join` adds or renames a member, and any other membership removes it. A room left with no ghost is forgotten (routing, descriptor, receipt and timestamps), but the batch that empties it is still processed against the previous descriptor, and the room is forgotten only once that batch went through.
 - **The message id is the Matrix event id.** Reply, edit, redaction and reaction point straight at the target.
 - **The own-account ghost** (Meta and Telegram bridges put it in every portal; on Discord it appears when you write from the Discord app):
   - it is never a participant;
@@ -477,7 +478,7 @@ All below `/api/v1`, behind the session; writes need `X-Philotes-Request: 1`. Th
   - Both kinds of creation are serialised per connection and ghost: a second concurrent call gets the same room.
   - A send to a one-to-one chat with no known room goes through the same creation.
   - With `personId`, the person's phones are tried in turn, as in v0.2. Only Telegram is expected to resolve them.
-- **Search** (`searchUsers`, bridge v3 only): `POST /search_users {query}`. Each result becomes `NetworkUser {address: id, displayName: name || id, handle, phone}`. `handle` is the value of the first identifier that is not `tel:` (`"instagram:ana"` → `ana`); `phone` is the `tel:` identifier.
+- **Search** (`searchUsers`, bridge v3 only): `POST /search_users {query}`. Each result becomes `NetworkUser {address, displayName: name || id, handle, phone}`, where `address` is the result's ghost `mxid`, or the ghost id built from `id` when the bridge gives none (a bare Telegram user id would be read as a phone). `handle` is the value of the first identifier that is not `tel:` (`"instagram:ana"` → `ana`); `phone` is the `tel:` identifier.
 - **Handle and phone of a contact.** For a one-to-one ghost whose identity has no `handle`, the driver searches by the ghost's display name once per process and keeps the result whose `mxid` is that ghost. Telegram tries the full name, then the first two words, then the first word, and retries a miss after 5 minutes; the other networks try once per process. The phone lets the v0.2 auto-link to a person work on Telegram.
 - **Avatars.** Only for one-to-one ghosts (`/profile` `avatar_url`) and group rooms (`m.room.avatar`), never for group authors. The avatar is downloaded through `host.storeMedia` only when its `mxc` differs from `metadata.avatarMxc` (returned by `upsertIdentity`), then saved with `upsertIdentity({avatarMediaId, metadata: {avatarMxc}})`. A failed avatar never blocks a message.
 
@@ -504,7 +505,7 @@ Sending:
   - upload, then send one event with `msgtype` by mime (`m.image`/`m.video`/`m.audio`/`m.file`), `body` = file name, `info {mimetype, size}` and the reply relation;
   - the caption follows as a separate text event with `txnId` `caption~<clientId>`, because none of the networks keeps an attachment caption. Its echo is dropped: the media row already holds the caption;
   - a file over the network's cap is `ChannelRejectedError("media_too_large")`.
-- **Reactions**: `m.reaction` with `m.annotation` (`txnId` `react~<uuid>`). To remove or change one, the driver finds our own annotation on the target with `GET /_matrix/client/v1/rooms/{r}/relations/{target}/m.annotation` and redacts it first. The echo of a reaction we sent is ignored.
+- **Reactions**: `m.reaction` with `m.annotation` (`txnId` `react~<uuid>`). To remove or change one, the driver finds our own annotation on the target with `GET /_matrix/client/v1/rooms/{r}/relations/{target}/m.annotation` (every page, following `next_batch`) and redacts it first. The echo of a reaction we sent is ignored.
 - **Edit**: `m.room.message` with `body: "* " + text`, `m.new_content` (text and formatting as above) and `m.relates_to {rel_type: "m.replace", event_id}` (`txnId` `edit~<uuid>`).
 - **Delete**: `PUT /rooms/{r}/redact/{eventId}/{txnId}` (`del~<uuid>`).
 - **Typing**: `PUT /rooms/{r}/typing/{userId}`, `{typing: true, timeout: 20000}` for composing or recording and `{typing: false}` for paused. Best effort, never throws. There is still no route for it.
@@ -576,7 +577,7 @@ Rules on every message:
   3. When every event succeeded (or was quarantined), `saveCursor(next_batch)`. Otherwise keep the cursor and retry the same batch after 5 s.
   
   **The cursor never advances past a failed event.** Replays are harmless: inbound is idempotent by event id, and an edit to identical text does nothing.
-- **Gap recovery**: when a room's timeline is `limited` and a cursor existed, page `GET /rooms/{r}/messages?dir=b&from=<prev_batch>&limit=100` up to 3 pages. Stop at an event not newer than the newest event this process already handled in that room. The pages are processed before the batch, oldest first. An infrastructure failure holds the cursor. A gap longer than 3 pages is logged at warn.
+- **Gap recovery**: when a room's timeline is `limited` and a cursor existed, page `GET /rooms/{r}/messages?dir=b&from=<prev_batch>&limit=100` up to 3 pages. Stop at the newest event this process already handled in that room (by event id), or at an event strictly older than it: timestamps are milliseconds and not unique, so an event of the same millisecond is still taken (replays are harmless). The pages are processed before the batch, oldest first. An infrastructure failure holds the cursor. A gap longer than 3 pages is logged at warn.
 - **Failures**:
   - *Infrastructure*: network errors, timeouts, HTTP 5xx and 429 from the homeserver or a bridge, PostgreSQL connection errors (SQLSTATE class `08`, `57P01`–`57P03`, `ECONNREFUSED`/`ECONNRESET`/`ETIMEDOUT`), and the host's "shutting down" error. These never count toward the dead letter; they only hold the cursor. On `/sync` itself the retries back off from 5 s, doubling up to 5 min. After 3 in a row the status becomes `connecting` with detail `matrix_unreachable`, and it goes back to the previous status when `/sync` answers again.
   - *Token*: one password login. If that fails, `setStatus("error", "matrix_auth_failed", {disable: true})` and the loop ends.
@@ -599,6 +600,7 @@ Rules on every message:
   This works whether or not the connection is running. The connections service then clears `secret`, `sync_cursor` and `self_external_id` (v0.2). The next start logs into the same Matrix account again with the derived password. The bridges' `cleanup_on_logout` has removed the old portals by then.
 - **`statusDetail` codes** of these channels: `matrix_unreachable`, `bridge_unreachable`, `matrix_auth_failed`. The web translates `connections.statusDetail.<code>` and falls back to the raw text.
 - Connections still start side by side at boot. Starting a Matrix connection never logs into a network: the bridges hold the sessions, and network logins happen only through the login dialog, one at a time.
+- A start of a connection whose start is still under way (boot and a manual start overlapping) waits for that start and shares its outcome, so a start that fails is never reported as running.
 
 ### Traps and the tests that prove them
 
@@ -726,7 +728,7 @@ Server:
 - **One device from the first token.** After the shared-secret registration, the registration's own token is logged out and the account logs in with its password and `device_id PHILOTES`. Every token therefore belongs to the same device, and Synapse deduplicates transaction ids per device. `M_USER_IN_USE` only means "log in".
 - **Our own edit and reaction echoes are dropped.** The service already recorded them when sent. Comparing the echo of an edit would record a phantom edit, because Instagram's echo carries the wire text.
 - **First batch after the bridge.** The first `/sync` batch is handled after `whoami`/`ping`, so the own-account ghost is known before any room is described. If a later login changes that ghost, the cached rooms drop it.
-- **Rooms we left are forgotten.** Rooms in `rooms.leave` leave the chat map, the descriptor cache and the receipt memory, so no send goes there.
+- **Rooms we left are forgotten.** Rooms in `rooms.leave` leave the chat map, the descriptor cache, the receipt memory and the timestamp caches, so no send goes there.
 - **A 4xx on the sync cursor resets it.** A `/sync` refused with a 4xx (other than a refused token) clears the cursor and syncs from scratch. Replays are harmless.
 - **Status of a running connection.**
   - At start it is `pairing` when the bridge has no login, otherwise `connected` with `selfExternalId`.
@@ -745,7 +747,7 @@ Server:
   - On Telegram, a phone-like address is sent to `create_dm` as `+<digits>`.
   - A 4xx from `create_dm` means "not found" (`null`).
   - A send to a one-to-one chat with no known room makes the portal the same way.
-  - A search result's `address` is the bridge's user id.
+  - A search result's `address` is the ghost id (`mxid`, or built from the user id).
 - **Contact details.** The avatar's `mxc` is kept in the identity's metadata, and the file is downloaded again only when it changes. The handle (and the phone on Telegram) comes from `search_users` by display name, counting only a result that is the same ghost. Telegram also tries shorter prefixes of the name, and retries every 5 minutes.
 - **Discord QR steps.** Each renewed code is a new step (`qr-<n>`). A closed or failed socket gives an `error` step.
 - **Logout ends every Matrix session.** With `logout`, `stop` calls `POST /logout/all` with the running token, or with a fresh password login when the connection is not running.
@@ -762,6 +764,9 @@ Server:
 - Deleting a connection leaves its Matrix account on the homeserver.
 - Group participants have no avatars.
 - Not in v0.3: importing old history, encrypted rooms, double puppeting, official Meta APIs, bot tokens.
+- Discord, starting a chat: if a sync batch that still shows the contact as invited is handled after the new room was adopted, the room is forgotten until the batch with the join arrives; a send in that short gap would create a second room.
+- Nothing was tried with a real account of any network: the bridges were started for real and their login flows read through the application, but every message test used stand-in accounts on a throwaway homeserver.
+- A start or a login step against a bridge that hangs can take about three minutes to give up.
 
 ## Not built yet
 

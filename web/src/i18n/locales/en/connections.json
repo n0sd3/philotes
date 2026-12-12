@@ -10,6 +10,11 @@
     "demo": "Demo",
     "other": "{{channel}}"
   },
+  "statusDetail": {
+    "matrix_unreachable": "Matrix server unreachable",
+    "bridge_unreachable": "Bridge unreachable",
+    "matrix_auth_failed": "Matrix account refused"
+  },
   "status": {
     "disconnected": "Disconnected",
     "pairing": "Waiting for pairing",
@@ -87,6 +92,15 @@
     "doneAs": "Logged in as {{account}}. You can close this window.",
     "failed": "The login did not work.",
     "tryAgain": "Try again",
+    "reason": {
+      "not_confirmed": "The network accepted the login, but the bridge did not confirm the account. Try again in a moment.",
+      "timed_out": "The time to finish the login ran out.",
+      "network": "The bridge of this network could not be reached.",
+      "closed": "The network ended the login before it finished.",
+      "login_failed": "The network refused the login.",
+      "wait_failed": "The bridge stopped answering during the login.",
+      "unknown_step": "The network asked for a step Philotes does not know."
+    },
     "risk": "These networks have no official way in for this. Using an unofficial client can make the network limit or suspend the account. Use it at your own risk.",
     "help": {
       "instagram": "Log in to the Instagram account whose messages you want here. Philotes keeps no password: what you type goes straight to the bridge.",

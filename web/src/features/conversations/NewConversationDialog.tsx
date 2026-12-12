@@ -75,7 +75,7 @@ export function NewConversationDialog({ onClose }: { onClose: () => void }) {
       {by === "person" ? (
         <PersonPicker label={t("conversations.person.person")} value={person} onChange={setPerson} />
       ) : searchable ? (
-        <NetworkUserPicker connectionId={chosen} value={found} onChange={setFound} error={invalid && !found} />
+        <NetworkUserPicker key={chosen} connectionId={chosen} value={found} onChange={setFound} error={invalid && !found} />
       ) : (
         <TextField
           label={t("conversations.new.address")}

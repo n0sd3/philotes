@@ -21,7 +21,11 @@ export function NetworkUserPicker({ connectionId, value, onChange, error }: { co
       value={value}
       onChange={(_, user) => onChange(user)}
       inputValue={input}
-      onInputChange={(_, text) => setInput(text)}
+      onInputChange={(_, text, reason) => {
+        setInput(text);
+        // Editing the text of a selection drops it: the form must not send the previous recipient.
+        if (reason === "input" && value && text !== value.displayName) onChange(null);
+      }}
       options={options}
       filterOptions={(all) => all}
       getOptionLabel={(user) => user.displayName}
