@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Runs project commands inside a resource-capped container, one at a time.
-# Usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|run> [args...]
+# Usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|test-matrix|run> [args...]
 #   tools/check.sh test-server people        # only test files matching "people"
 #   tools/check.sh run npm view fastify version
+#   tools/check.sh test-matrix               # the tests that need a Matrix homeserver (a throwaway one is started)
+#   PHILOTES_WITH_MATRIX=1 tools/check.sh run node probe.mjs   # any command, with the throwaway homeserver up
 # Why a wrapper: the development machine also hosts unrelated production
 # services, so every build/test runs with a memory ceiling, on fixed CPU
 # cores, behind a lock (never two heavy runs at once).
@@ -12,6 +14,11 @@ IMG="${PHILOTES_NODE_IMAGE:-node:24.22.3}"
 PG_IMG="${PHILOTES_PG_IMAGE:-postgres:18.7-alpine}"
 NET="philotes-dev"
 DB="philotes-dev-db"
+# Pinned by digest (Synapse 1.167.0): the tests talk to a real homeserver.
+MX_IMG="${PHILOTES_SYNAPSE_IMAGE:-ghcr.io/element-hq/synapse@sha256:e2fe2a5087ace65923dee10611996212f56219bccc56888e3585b95426dd0044}"
+MX="philotes-dev-matrix"
+MX_NAME="philotes.test"
+MX_SECRET="philotes-dev-only-registration-secret"
 MEM="${PHILOTES_CHECK_MEM:-4g}"
 CPUSET="${PHILOTES_CHECK_CPUSET:-4-7}"
 RUN_TIMEOUT="${PHILOTES_CHECK_TIMEOUT:-15m}"
@@ -26,8 +33,9 @@ case "$cmd" in
   test-server) inner="npm run test -w server -- ${*:-}" ;;
   test-web)    inner="npm run test -w web -- ${*:-}" ;;
   test-connectors) inner="npm run test -w @philotes/connector-whatsapp -- ${*:-}" ;;
+  test-matrix) inner="npm run test:matrix -w server -- ${*:-}" ;;
   run)         inner="$*" ;;
-  *) echo "usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|run> [args]" >&2; exit 2 ;;
+  *) echo "usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|test-matrix|run> [args]" >&2; exit 2 ;;
 esac
 
 exec 9>"$LOCK"
@@ -41,7 +49,7 @@ if [ "$avail_kb" -lt "$need_kb" ]; then
 fi
 
 docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET" >/dev/null
-if [ "$cmd" = "test-server" ] || [ "$cmd" = "test-connectors" ] || [ "$cmd" = "run" ]; then
+if [ "$cmd" = "test-server" ] || [ "$cmd" = "test-connectors" ] || [ "$cmd" = "test-matrix" ] || [ "$cmd" = "run" ]; then
   if ! docker inspect -f '{{.State.Running}}' "$DB" 2>/dev/null | grep -q true; then
     docker rm -f "$DB" >/dev/null 2>&1 || true
     # Throwaway development database: data lives in memory, no published
@@ -58,6 +66,59 @@ if [ "$cmd" = "test-server" ] || [ "$cmd" = "test-connectors" ] || [ "$cmd" = "r
   fi
 fi
 
+with_matrix=0
+if [ "$cmd" = "test-matrix" ] || [ "${PHILOTES_WITH_MATRIX:-0}" = "1" ]; then
+  with_matrix=1
+  docker rm -f "$MX" >/dev/null 2>&1 || true
+  # Throwaway homeserver: everything in memory, no published port, no federation, rate limits off
+  # (tests send in bursts). Removed when this run ends. Not for real data.
+  mx_config=$(cat <<YAML
+server_name: "$MX_NAME"
+pid_file: /data/homeserver.pid
+listeners:
+  - port: 8008
+    type: http
+    bind_addresses: ["0.0.0.0"]
+    resources: [{names: [client], compress: false}]
+database: {name: sqlite3, args: {database: /data/homeserver.db}}
+media_store_path: /data/media_store
+signing_key_path: /data/signing.key
+registration_shared_secret: "$MX_SECRET"
+macaroon_secret_key: "philotes-dev-only-macaroon"
+form_secret: "philotes-dev-only-form"
+report_stats: false
+trusted_key_servers: []
+max_upload_size: 50M
+rc_message: {per_second: 1000, burst_count: 1000}
+rc_registration: {per_second: 1000, burst_count: 1000}
+rc_login:
+  address: {per_second: 1000, burst_count: 1000}
+  account: {per_second: 1000, burst_count: 1000}
+  failed_attempts: {per_second: 1000, burst_count: 1000}
+rc_joins:
+  local: {per_second: 1000, burst_count: 1000}
+  remote: {per_second: 1000, burst_count: 1000}
+rc_invites:
+  per_room: {per_second: 1000, burst_count: 1000}
+  per_user: {per_second: 1000, burst_count: 1000}
+  per_issuer: {per_second: 1000, burst_count: 1000}
+YAML
+)
+  docker run -d --name "$MX" --network "$NET" \
+    --cpuset-cpus "$CPUSET" --cpus 2 --memory 1g --memory-swap 1g --oom-score-adj 1000 \
+    --user 991:991 --tmpfs /data:rw,size=256m,uid=991,gid=991 -e MX_CONFIG="$mx_config" \
+    --entrypoint sh "$MX_IMG" -c 'printf "%s\n" "$MX_CONFIG" > /data/homeserver.yaml && python -m synapse.app.homeserver -c /data/homeserver.yaml --generate-keys && exec python -m synapse.app.homeserver -c /data/homeserver.yaml' >/dev/null
+  mx_up=0
+  for _ in $(seq 1 60); do
+    if docker exec "$MX" curl -fsS http://localhost:8008/health >/dev/null 2>&1; then mx_up=1; break; fi
+    sleep 1
+  done
+  if [ "$mx_up" != 1 ]; then
+    echo "check.sh: the throwaway Matrix homeserver did not start:" >&2; docker logs --tail 20 "$MX" >&2 || true
+    docker rm -f "$MX" >/dev/null 2>&1 || true; exit 1
+  fi
+fi
+
 mkdir -p "$ROOT/.cache/npm" "$ROOT/.cache/home"
 name="philotes-check-$$"
 set +e
@@ -68,9 +129,11 @@ timeout --kill-after=30s "$RUN_TIMEOUT" docker run --rm --init --name "$name" --
   -e NODE_OPTIONS="--max-old-space-size=3072" \
   -e TEST_DATABASE_URL="postgres://philotes:philotes-dev-only@${DB}:5432/philotes_test" \
   -e SECRET_KEY="philotes-dev-only-secret-key-not-for-real-data" -e DATA_DIR=/tmp \
+  -e TEST_MATRIX_URL="$([ "$with_matrix" = 1 ] && echo "http://${MX}:8008")" -e TEST_MATRIX_SERVER_NAME="$MX_NAME" -e TEST_MATRIX_REGISTRATION_SECRET="$MX_SECRET" \
   -v "$ROOT":/app -w /app "$IMG" sh -c "$inner"
 rc=$?
 set -e
+if [ "$with_matrix" = 1 ]; then docker rm -f "$MX" >/dev/null 2>&1 || true; fi
 if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then
   docker rm -f "$name" >/dev/null 2>&1 || true
   echo "check.sh: run killed (exit $rc): time limit $RUN_TIMEOUT or memory ceiling $MEM" >&2
