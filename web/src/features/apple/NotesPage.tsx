@@ -17,7 +17,7 @@ import { formatInstant } from "../dates/format";
 import { useDebouncedValue } from "../people/useDebouncedValue";
 import { AppleGate, DataError } from "./AppleGate";
 import { useAppleNoteFolders, useAppleNotes } from "./api";
-import { folderRows } from "./helpers";
+import { folderLabel, folderRows } from "./helpers";
 import { NewNoteDialog } from "./NewNoteDialog";
 import { NoteReader } from "./NoteReader";
 
@@ -64,7 +64,7 @@ function Row({ note, selected, to }: { note: AppleNoteItem; selected: boolean; t
   );
 }
 
-function Notes({ notices }: { notices: ReactNode }) {
+function Notes({ notices, canWrite }: { notices: ReactNode; canWrite: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { noteId } = useParams();
@@ -116,17 +116,22 @@ function Notes({ notices }: { notices: ReactNode }) {
     <MainContainer>
       <Title>{t("apple.notes.title")}</Title>
       {notices}
+      {!canWrite && (
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mb: 2 }}>
+          {t("apple.notes.needsSession")}
+        </Typography>
+      )}
       <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mb: 2 }}>
         <TextField type="search" label={t("apple.notes.search")} value={text} onChange={(e) => setText(e.target.value)} slotProps={{ htmlInput: { maxLength: 200 } }} fullWidth />
         <TextField select label={t("apple.notes.folder")} value={rows.some((r) => r.folder.id === folder) ? folder : ALL} onChange={(e) => setFolder(e.target.value)} sx={{ flex: "1 1 160px", minWidth: 0 }}>
           <MenuItem value={ALL}>{t("apple.notes.allNotes")}</MenuItem>
           {rows.map(({ folder: f, depth }) => (
             <MenuItem key={f.id} value={f.id} sx={{ pl: 2 + depth * 2, whiteSpace: "normal", overflowWrap: "anywhere" }}>
-              {f.isTrash ? t("apple.notes.trashFolder") : f.name} ({f.count})
+              {folderLabel(t, f)} ({f.count})
             </MenuItem>
           ))}
         </TextField>
-        <Button variant="contained" startIcon={<AddIcon />} disabled={current?.isTrash} onClick={() => setCreating(true)} sx={{ flexShrink: 0 }}>
+        <Button variant="contained" startIcon={<AddIcon />} disabled={!folders.isSuccess || current?.isTrash || !canWrite} onClick={() => setCreating(true)} sx={{ flexShrink: 0 }}>
           {t("apple.notes.new")}
         </Button>
       </Box>
@@ -159,7 +164,7 @@ function Notes({ notices }: { notices: ReactNode }) {
   const reader = noteId && (
     <MainContainer>
       {narrow && <Title>{t("apple.notes.title")}</Title>}
-      <NoteReader key={noteId} id={noteId} folders={folderList} onBack={narrow ? leave : undefined} onLeave={leave} />
+      <NoteReader key={noteId} id={noteId} folders={folderList} canWrite={canWrite} onBack={narrow ? leave : undefined} onLeave={leave} />
     </MainContainer>
   );
 
@@ -194,7 +199,7 @@ export default function NotesPage() {
   const { t } = useTranslation();
   return (
     <AppleGate service="notes" title={t("apple.notes.title")}>
-      {(notices) => <Notes notices={notices} />}
+      {(notices, canWrite) => <Notes notices={notices} canWrite={canWrite} />}
     </AppleGate>
   );
 }

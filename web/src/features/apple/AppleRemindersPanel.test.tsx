@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderPage } from "../../test/utils";
 import RemindersPage from "../dates/RemindersPage";
 import { apiError, routeFetch } from "../icloud/routeFetch";
@@ -182,6 +182,84 @@ describe("Apple reminders source", () => {
     open();
     expect(await screen.findByText(/session expired.*Changes wait until you sign in again/)).toBeInTheDocument();
     expect(await screen.findByText("Buy bread")).toBeInTheDocument();
+    // The bridge queues reminder writes in this state (contract), so the row keeps its actions.
+    expect(screen.getByRole("button", { name: 'Edit "Buy bread"' })).toBeEnabled();
+    expect(screen.getByRole("button", { name: 'Delete "Buy bread"' })).toBeEnabled();
+  });
+
+  it("shows an empty circle for an open reminder and a checked one for a completed reminder, keeping the names", async () => {
+    base([{ path: PAGE, reply: { body: { items: [reminder(), reminder({ id: R2, title: "Rye", completed: true })], nextCursor: null } } }]);
+    open();
+    const open1 = await screen.findByRole("button", { name: 'Complete "Buy bread"' });
+    expect(within(open1).getByTestId("RadioButtonUncheckedIcon")).toBeInTheDocument();
+    const done = screen.getByRole("button", { name: 'Reopen "Rye"' });
+    expect(within(done).getByTestId("CheckCircleIcon")).toBeInTheDocument();
+  });
+
+  it("lets one completion at a time run, so Undo cannot be taken by another row's answer", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const fetchMock = base([
+      { path: PAGE, reply: { body: { items: [reminder(), reminder({ id: R2, title: "Rye", etag: "etag-r2" })], nextCursor: null } } },
+      { method: "PATCH", path: `/apple/reminders/${R1}`, reply: { body: { etag: "etag-2", advanced: false } } },
+    ]);
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === "PATCH") await gate;
+      return original(input, init);
+    });
+    open();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: 'Complete "Buy bread"' }));
+    await waitFor(() => expect(screen.getByRole("button", { name: 'Complete "Rye"' })).toBeDisabled());
+    fireEvent.click(screen.getByRole("button", { name: 'Complete "Rye"' }));
+    release();
+    await screen.findByRole("button", { name: "Undo" });
+    expect(calls(fetchMock, "PATCH", `/apple/reminders/${R2}`)).toHaveLength(0);
+  });
+
+  it("does not show an empty Reminders page when the lists could not be read", async () => {
+    routeFetch([
+      { path: "/apple/bridge", reply: { body: link } },
+      { path: "/apple/status", reply: { body: status() } },
+      { path: "/apple/reminders/lists", reply: apiError(502, "APPLE_BRIDGE_ERROR") },
+      { path: PAGE, reply: { body: { items: [reminder()], nextCursor: null } } },
+    ]);
+    open();
+    expect(await screen.findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Show" })).not.toBeInTheDocument();
+  });
+
+  it("offers no editable form for a reminder whose etag went missing", async () => {
+    base([
+      { path: PAGE, reply: { body: { items: [reminder()], nextCursor: null } } },
+      { path: `/apple/reminders/${R1}`, reply: { body: detail({ etag: null, editable: false }) } },
+    ]);
+    open();
+    await userEvent.setup().click(await screen.findByRole("button", { name: 'Edit "Buy bread"' }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/can no longer be edited here/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("textbox", { name: /^Title/ })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
+  it("does not leave the stale form usable when the reread after a conflict fails", async () => {
+    let reads = 0;
+    base([
+      { path: PAGE, reply: { body: { items: [reminder()], nextCursor: null } } },
+      { path: `/apple/reminders/${R1}`, reply: () => (++reads === 1 ? { body: detail() } : apiError(502, "APPLE_BRIDGE_ERROR")) },
+      { method: "PATCH", path: `/apple/reminders/${R1}`, reply: apiError(409, "APPLE_REMINDER_CHANGED") },
+    ]);
+    open();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: 'Edit "Buy bread"' }));
+    const dialog = await screen.findByRole("dialog");
+    const field = await within(dialog).findByRole("textbox", { name: /^Title/ });
+    await user.clear(field);
+    await user.type(field, "Buy bagels");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(screen.getByRole("dialog")).findByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog")).queryByRole("textbox", { name: /^Title/ })).not.toBeInTheDocument();
   });
 
   it("shows a blocked bridge as a state with a way to the connections page, and makes no data call", async () => {

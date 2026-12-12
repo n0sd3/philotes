@@ -151,7 +151,8 @@ function handle(method, segments, query, headers, b) {
   const service = segments[0];
   if (service !== "reminders" && service !== "notes") return [404, { error: "not_found" }];
   if (session === "signed_out" || session === "awaiting_code" || firstSyncLeft() > 0) return [409, { error: "not_synced" }];
-  if (method !== "GET" && state !== "alive") return [409, { error: "not_connected" }];
+  // A reminder write only changes the copy and is queued; a note write needs a live session.
+  if (service === "notes" && method !== "GET" && state !== "alive") return [409, { error: "not_connected" }];
 
   switch (key) {
     case "GET reminders/lists":

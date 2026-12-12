@@ -6,7 +6,7 @@ import { ApiError } from "../../api/client";
 import { apiErrorMessage } from "../../components/apiErrorMessage";
 import { FormDialog } from "../../components/FormDialog";
 import { useCreateAppleNote } from "./api";
-import { DEFAULT_FOLDER_ID, folderRows, newNoteId } from "./helpers";
+import { DEFAULT_FOLDER_ID, folderLabel, folderRows, newNoteId } from "./helpers";
 
 type Props = { folders: AppleNoteFolder[]; /** The folder the page shows, when it is a real one. */ folderId: string | null; onCreated: (note: AppleNote) => void; onClose: () => void };
 
@@ -41,7 +41,7 @@ export function NewNoteDialog({ folders, folderId, onCreated, onClose }: Props) 
         <MenuItem value="">{t("apple.notes.defaultFolder")}</MenuItem>
         {rows.map(({ folder: f, depth }) => (
           <MenuItem key={f.id} value={f.id} sx={{ pl: 2 + depth * 2, whiteSpace: "normal", overflowWrap: "anywhere" }}>
-            {f.name}
+            {folderLabel(t, f)}
           </MenuItem>
         ))}
       </TextField>

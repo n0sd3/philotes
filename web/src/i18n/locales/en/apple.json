@@ -52,6 +52,8 @@
     "urlInvalid": "Use the bridge's address, like http://icloud-bridge:8080 (https outside the private network).",
     "token": "Token",
     "tokenHelp": "The bridge's BRIDGE_TOKEN. Once saved it is never shown again.",
+    "currentPassword": "Your Philotes password",
+    "currentPasswordHelp": "Asked every time, so that nobody with only your open session can point the Apple sign-in at another server.",
     "tokenInvalid": "Enter the bridge's token (at least 32 characters).",
     "showToken": "Show the token",
     "hideToken": "Hide the token",
@@ -139,6 +141,7 @@
     "flaggedIcon": "Flagged",
     "complete": "Complete \"{{title}}\"",
     "reopen": "Reopen \"{{title}}\"",
+    "notEditable": "This reminder changed and can no longer be edited here. Reload it to try again.",
     "editNamed": "Edit \"{{title}}\"",
     "deleteNamed": "Delete \"{{title}}\"",
     "completedDone": "Reminder completed.",
@@ -198,6 +201,7 @@
     "attachments_other": "This note has {{count}} attachments. Open it on an Apple device to see them.",
     "truncated": "This note is too long to show in full here.",
     "readOnlyHint": "Editing notes is not possible in Philotes yet.",
+    "needsSession": "Notes can be changed only while the Apple session is signed in. Sign in again on the Connections page.",
     "moveTitle": "Move to folder",
     "restoreTitle": "Restore to folder",
     "trashTitle": "Delete this note?",
@@ -215,6 +219,7 @@
     "in_trash": "This note is in Recently Deleted: restore it first."
   },
   "errors": {
+    "WRONG_PASSWORD": "The Philotes password is wrong.",
     "APPLE_NOT_LINKED": "No iCloud bridge is linked yet.",
     "APPLE_LINK_UNREADABLE": "The bridge's token can no longer be read. Enter it again.",
     "APPLE_BRIDGE_UNREACHABLE": "The iCloud bridge does not answer.",

@@ -325,3 +325,17 @@ describe("password and sessions", () => {
     expect(again.statusCode).toBe(404);
   });
 });
+
+// Last on purpose: it uses up the confirmation budget of this app instance.
+describe("password confirmation limit", () => {
+  it("stops confirming the password after five wrong ones, even for the right one", async () => {
+    const owner = await ctx.signUpOwner();
+    const attempt = (currentPassword: string) => owner.inject({ method: "POST", url: "/api/v1/auth/password", payload: { currentPassword, newPassword: "a brand new password" } });
+    for (let i = 0; i < 5; i += 1) expect((await attempt(`wrong guess ${i}`)).json().error.code).toBe("WRONG_PASSWORD");
+    const sixth = await attempt(OWNER.password);
+    expect(sixth.statusCode).toBe(429);
+    expect(sixth.json().error.code).toBe("RATE_LIMITED");
+    // Nothing changed: the old password still signs in.
+    expect((await login()).statusCode).toBe(200);
+  });
+});

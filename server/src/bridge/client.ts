@@ -17,7 +17,16 @@ export const BRIDGE_LIMITS = {
   codeMs: 30_000,
   noteWriteMs: 60_000,
   reminderWriteMs: 30_000,
+  /** The most any answer may carry: a note's detail (its text plus its runs). Every other endpoint sets a smaller `maxBytes`. */
   responseMaxBytes: 32 * 1024 * 1024,
+  /** Status, sign-in, sync, batch and write answers. */
+  smallMaxBytes: 64 * 1024,
+  /** Lists of lists and folders, and a page of notes. */
+  listMaxBytes: 1024 * 1024,
+  /** A page of reminders (each may carry up to 100,000 characters of notes). */
+  pageMaxBytes: 8 * 1024 * 1024,
+  /** A note's text, in UTF-16 units (the bridge's own limit); more is cut and shown as truncated. */
+  noteTextMaxUnits: 300_000,
   errorBodyMaxBytes: 64 * 1024,
   pageSize: 50,
   liveSyncGapMs: 25_000,
@@ -52,6 +61,8 @@ export type BridgeRequest = {
   query?: Record<string, string | number | undefined>;
   body?: unknown;
   timeoutMs: number;
+  /** Cap of this answer's body; absent means `responseMaxBytes`. */
+  maxBytes?: number;
   /** A 2xx without a body counts as success (only `POST /sync`). */
   allowEmpty?: boolean;
 };
@@ -161,7 +172,7 @@ export async function bridgeCall(ctx: BridgeContext, request: BridgeRequest): Pr
   const ok = status >= 200 && status < 300;
   let parsed: unknown;
   try {
-    parsed = parseJson(await readCapped(response, ok ? BRIDGE_LIMITS.responseMaxBytes : BRIDGE_LIMITS.errorBodyMaxBytes, deadline));
+    parsed = parseJson(await readCapped(response, ok ? Math.min(request.maxBytes ?? BRIDGE_LIMITS.responseMaxBytes, BRIDGE_LIMITS.responseMaxBytes) : BRIDGE_LIMITS.errorBodyMaxBytes, deadline));
   } catch (error) {
     if (error instanceof BridgeError) return fail(error);
     return fail(new BridgeError(deadline.aborted ? "timeout" : "network", status, true));

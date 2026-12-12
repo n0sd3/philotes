@@ -32,7 +32,7 @@ function noteId(id: string): string {
 }
 
 async function folders(bridge: BridgeRuntime, ctx?: BridgeContext): Promise<AppleNoteFolder[]> {
-  const raw = await bridge.ask({ method: "GET", path: "/notes/folders", timeoutMs: BRIDGE_LIMITS.readMs }, "folder", ctx);
+  const raw = await bridge.ask({ method: "GET", path: "/notes/folders", timeoutMs: BRIDGE_LIMITS.readMs, maxBytes: BRIDGE_LIMITS.listMaxBytes }, "folder", ctx);
   if (!Array.isArray(raw)) throw contractError();
   const { items, dropped } = readAll(raw, readNoteFolder);
   if (dropped > 0) bridge.log.warn({ what: "note folder", dropped }, "bridge: items dropped by the allow-list");
@@ -40,12 +40,15 @@ async function folders(bridge: BridgeRuntime, ctx?: BridgeContext): Promise<Appl
 }
 
 /** The note as the screens see it, from the bridge's detail (`GET /notes/{id}` and the write answers). */
-function toNote(raw: unknown, inTrash: (folderId: string | null) => boolean): AppleNote {
+function toNote(raw: unknown, inTrash: (folderId: string | null) => boolean, expectedId: string): AppleNote {
   const item = readNoteItem(raw);
-  if (!item || !isObject(raw)) throw contractError();
-  const body = !item.locked && typeof raw.body === "string" ? raw.body : null;
-  const built = body === null ? { html: null, attachmentCount: 0, truncated: false } : noteHtml(body, raw.runs);
-  return { ...item, createdAt: instant(raw.createdAt), html: built.html, attachmentCount: built.attachmentCount, truncated: built.truncated, inTrash: inTrash(item.folderId) };
+  // The answer must be the note that was asked for: a read that authorises a write is never about another one.
+  if (!item || !isObject(raw) || item.id !== expectedId) throw contractError();
+  const text = !item.locked && typeof raw.body === "string" ? raw.body : null;
+  // Cut before any per-unit work; the runs no longer fit the cut text, so it is built as plain text.
+  const cut = text !== null && text.length > BRIDGE_LIMITS.noteTextMaxUnits;
+  const built = text === null ? { html: null, attachmentCount: 0, truncated: false } : noteHtml(cut ? text.slice(0, BRIDGE_LIMITS.noteTextMaxUnits).replace(/[\uD800-\uDBFF]$/, "") : text, cut ? undefined : raw.runs);
+  return { ...item, createdAt: instant(raw.createdAt), html: built.html, attachmentCount: built.attachmentCount, truncated: built.truncated || cut, inTrash: inTrash(item.folderId) };
 }
 
 const trashTest = (list: AppleNoteFolder[]) => (folderId: string | null) => list.some((f) => f.isTrash && f.id === folderId);
@@ -56,7 +59,7 @@ export async function listFolders(bridge: BridgeRuntime): Promise<AppleNoteFolde
 
 export async function listNotes(bridge: BridgeRuntime, params: AppleNoteParams): Promise<AppleNotePage> {
   const raw = await bridge.ask(
-    { method: "GET", path: "/notes", query: { folder: params.folder, q: params.q, limit: BRIDGE_LIMITS.pageSize, cursor: params.cursor }, timeoutMs: BRIDGE_LIMITS.readMs },
+    { method: "GET", path: "/notes", query: { folder: params.folder, q: params.q, limit: BRIDGE_LIMITS.pageSize, cursor: params.cursor }, timeoutMs: BRIDGE_LIMITS.readMs, maxBytes: BRIDGE_LIMITS.listMaxBytes },
     "folder",
   );
   if (!isObject(raw)) throw contractError();
@@ -68,7 +71,7 @@ export async function listNotes(bridge: BridgeRuntime, params: AppleNoteParams):
 export async function getNote(bridge: BridgeRuntime, id: string): Promise<AppleNote> {
   const ctx = await bridge.open();
   const [raw, list] = await Promise.all([bridge.ask({ method: "GET", path: notePath(noteId(id)), timeoutMs: BRIDGE_LIMITS.readMs }, "note", ctx), folders(bridge, ctx)]);
-  return toNote(raw, trashTest(list));
+  return toNote(raw, trashTest(list), id);
 }
 
 /** One reread of the bridge's copy after Philotes' deadline; null when the note is not there (or the read fails). */
@@ -83,7 +86,7 @@ async function reread(bridge: BridgeRuntime, ctx: BridgeContext, id: string): Pr
 /** A note write: Philotes' deadline passing runs `settle` (one reread) instead of failing at once. */
 async function write<T>(bridge: BridgeRuntime, ctx: BridgeContext, path: string, body: unknown, settle: () => Promise<T | null>): Promise<{ raw: unknown } | { settled: T }> {
   try {
-    return { raw: await bridge.send({ method: "POST", path, body, timeoutMs: BRIDGE_LIMITS.noteWriteMs }, ctx) };
+    return { raw: await bridge.send({ method: "POST", path, body, timeoutMs: BRIDGE_LIMITS.noteWriteMs, maxBytes: BRIDGE_LIMITS.responseMaxBytes }, ctx) };
   } catch (error) {
     if (!(error instanceof BridgeError)) throw error;
     if (error.transport && error.code === "timeout") {
@@ -102,10 +105,10 @@ export async function createNote(bridge: BridgeRuntime, input: AppleNoteCreateIn
   const notInTrash = () => false;
   const out = await write(bridge, ctx, "/notes", { id: input.id, ...(input.folder ? { folder: input.folder } : {}), body }, async () => {
     const raw = await reread(bridge, ctx, input.id);
-    return raw === null ? null : toNote(raw, notInTrash);
+    return raw === null ? null : toNote(raw, notInTrash, input.id);
   });
   bridge.log.info("bridge: note created");
-  return "settled" in out ? out.settled : toNote(out.raw, notInTrash);
+  return "settled" in out ? out.settled : toNote(out.raw, notInTrash, input.id);
 }
 
 type Filing = "move" | "trash" | "restore";
@@ -113,14 +116,14 @@ type Filing = "move" | "trash" | "restore";
 async function file(bridge: BridgeRuntime, id: string, how: Filing, folder: string | undefined): Promise<AppleNoteFiled> {
   const ctx = await bridge.open();
   const current = readNoteItem(await bridge.ask({ method: "GET", path: notePath(noteId(id)), timeoutMs: BRIDGE_LIMITS.readMs }, "note", ctx));
-  if (!current) throw contractError();
+  if (current?.id !== id) throw contractError();
   // Locked notes are refused here, before anything is sent for writing.
   if (current.locked) throw noteReadOnly("locked");
   const body = how === "move" ? { folder } : how === "restore" ? (folder ? { folder } : {}) : undefined;
   const target = how === "restore" ? (folder ?? APPLE_DEFAULT_FOLDER) : folder;
   const out = await write(bridge, ctx, `${notePath(id)}/${how}`, body, async () => {
     const after = readNoteItem(await reread(bridge, ctx, id));
-    if (!after?.folderId) return null;
+    if (after?.id !== id || !after.folderId) return null;
     if (how === "trash") return (await folders(bridge, ctx).catch(() => [])).some((f) => f.isTrash && f.id === after.folderId) ? after.folderId : null;
     return after.folderId === target ? after.folderId : null;
   });

@@ -26,8 +26,11 @@ export const appleBridgeTokenSchema = z
   .max(512)
   .regex(/^[\x21-\x7e]+$/);
 
-/** PUT /apple/bridge. The token is always typed again: it never leaves the server. */
-export const appleBridgeLinkInputSchema = z.object({ url: appleBridgeUrlSchema, token: appleBridgeTokenSchema });
+/**
+ * PUT /apple/bridge. The token is always typed again: it never leaves the server. So is the owner's Philotes password
+ * (checked before anything is stored): a stolen session alone cannot point the Apple sign-in at another server.
+ */
+export const appleBridgeLinkInputSchema = z.object({ url: appleBridgeUrlSchema, token: appleBridgeTokenSchema, currentPassword: z.string().min(1).max(200) });
 export type AppleBridgeLinkInput = z.infer<typeof appleBridgeLinkInputSchema>;
 
 export const appleBridgeLinkSchema = z.object({ url: z.string(), updatedAt: z.iso.datetime() });
@@ -226,7 +229,11 @@ export const appleReminderSchema = z.object({
   /** Completing a repeating reminder moves it to its next date instead of closing it. */
   recurring: z.boolean(),
   hasSubtasks: z.boolean(),
-  /** The version the owner saw, sent back with every change. Null for a subtask (the bridge writes only top-level reminders). */
+  /**
+ * The version the owner saw, sent back with every change. Null for a subtask (the bridge writes only top-level reminders).
+ * In a list page it starts with `~`: that etag may only complete, reopen or delete; to edit text, read the detail
+ * (`GET /apple/reminders/:id`) and use its etag.
+ */
   etag: z.string().nullable(),
   /** etag !== null: top-level, so it can be edited, completed, reopened and deleted here. */
   editable: z.boolean(),
@@ -264,6 +271,7 @@ export type AppleReminderCreateInput = z.infer<typeof appleReminderCreateInputSc
 /**
  * PATCH /apple/reminders/:id: only the fields present change. `baseEtag` is the etag the owner saw; when the reminder
  * changed since, nothing is written (409 APPLE_REMINDER_CHANGED). `due: null` removes the due date.
+ * An etag taken from a list page (leading `~`) authorises only `completed`; any other field is 400.
  */
 export const appleReminderUpdateInputSchema = z
   .object({

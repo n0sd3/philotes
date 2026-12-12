@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderPage } from "../../test/utils";
 import { apiError, routeFetch } from "../icloud/routeFetch";
 import { FOLDER_NOTES, FOLDER_RECIPES, FOLDER_TRASH, folders, note, NOTE_ID, noteItem, status, syncOf } from "./fixtures";
@@ -124,7 +124,9 @@ describe("NotesPage", () => {
     ]);
     open("/notes?folder=" + FOLDER_RECIPES);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "New note" }));
+    // Disabled until the folders are known: a dialog opened earlier would start in the default folder.
+    await waitFor(() => expect(screen.getByRole("button", { name: "New note" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "New note" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(within(dialog).getByText("Write something.")).toBeInTheDocument();
@@ -138,6 +140,50 @@ describe("NotesPage", () => {
     expect(posts[0]).toMatchObject({ folder: FOLDER_RECIPES, text: "Shopping list" });
     expect(posts[0]!.id).toMatch(/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/);
     expect(posts[1]!.id).toBe(posts[0]!.id);
+  });
+
+  it("keeps New note disabled until the folders have loaded", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    base([{ path: `/apple/notes?folder=${FOLDER_RECIPES}`, reply: { body: page() } }]);
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/apple/notes/folders")) await gate;
+      return original(input, init);
+    });
+    open("/notes?folder=" + FOLDER_RECIPES);
+    expect(await screen.findByRole("list", { name: "Notes" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New note" })).toBeDisabled();
+    release();
+    await waitFor(() => expect(screen.getByRole("button", { name: "New note" })).toBeEnabled());
+  });
+
+  it("names the default and trash folders as the pickers do, not by the bridge's raw names", async () => {
+    const raw = folders.map((f) => (f.id === FOLDER_NOTES ? { ...f, name: "Raw default" } : f.isTrash ? { ...f, name: "Raw trash" } : f));
+    base([
+      { path: "/apple/notes/folders", reply: { body: { items: raw } } },
+      { path: `/apple/notes/${NOTE_ID}`, reply: { body: note({ inTrash: true, folderId: FOLDER_TRASH }) } },
+    ]);
+    open(`/notes/${NOTE_ID}`);
+    expect(await screen.findByText(/^Recently Deleted · /)).toBeInTheDocument();
+    expect(screen.queryByText(/Raw trash/)).not.toBeInTheDocument();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Restore" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByText(/Raw/)).not.toBeInTheDocument();
+  });
+
+  it.each(["away", "needs_code", "needs_sign_in"] as const)("is read only for writes while the session is %s, and says why", async (state) => {
+    routeFetch([
+      { path: "/apple/status", reply: { body: status({ state }) } },
+      { path: "/apple/notes/folders", reply: { body: { items: folders } } },
+      { path: "/apple/notes", reply: { body: page() } },
+      { path: `/apple/notes/${NOTE_ID}`, reply: { body: note() } },
+    ]);
+    open(`/notes/${NOTE_ID}`);
+    expect(await screen.findByRole("heading", { level: 2, name: "Pancakes" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Notes can be changed only while the Apple session is signed in/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "New note" })).toBeDisabled();
+    for (const name of ["Move", "Delete", "Restore"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
   });
 
   it("sends a hand-edited address away without asking the bridge for it", async () => {

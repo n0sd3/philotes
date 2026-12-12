@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { logSerializers as appLogSerializers } from "../app.js";
 import { BRIDGE_LIMITS } from "../bridge/client.js";
-import { type Inject, useTestApp } from "./helpers.js";
+import { type Inject, OWNER, useTestApp } from "./helpers.js";
 
 export const STUB_BRIDGE_URL = "http://icloud-bridge:8080";
 export const STUB_BRIDGE_TOKEN = "stub-bridge-token-0123456789abcdef-synthetic";
@@ -50,7 +50,7 @@ export type StubNote = {
   extra?: Record<string, unknown>;
 };
 
-export type StubCall = { method: string; path: string; query: Record<string, string>; headers: Record<string, string>; body: unknown; url: string };
+export type StubCall = { method: string; path: string; query: Record<string, string>; headers: Record<string, string>; body: unknown; url: string; redirect: RequestInit["redirect"] };
 
 /** A switch applies to the requests whose `METHOD /decoded/path` it matches. */
 type Match = RegExp | null;
@@ -323,8 +323,9 @@ export function createBridgeStub(): { fetch: typeof fetch; state: BridgeStubStat
 
     const service = segments[0] === "reminders" ? "reminders" : segments[0] === "notes" ? "notes" : null;
     if (service && !state.synced[service]) return error(409, "not_synced");
-    // Reads answer from the bridge's copy whatever the session; writes need a live one.
-    if (service && method !== "GET" && state.session !== "alive") return error(409, "not_connected");
+    // Reads answer from the bridge's copy whatever the session. A reminder write only changes that copy and is
+    // queued for Apple, so it is accepted too; a note write goes to Apple within the request and needs a live session.
+    if (service === "notes" && method !== "GET" && state.session !== "alive") return error(409, "not_connected");
 
     switch (route) {
       case "GET reminders/lists":
@@ -451,7 +452,7 @@ export function createBridgeStub(): { fetch: typeof fetch; state: BridgeStubStat
     // Split first, then decode each segment: reminder ids carry an encoded slash.
     const segments = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
     const query = Object.fromEntries(url.searchParams.entries());
-    calls.push({ method, path: `/${segments.join("/")}`, query, headers, body, url: url.href });
+    calls.push({ method, path: `/${segments.join("/")}`, query, headers, body, url: url.href, redirect: init.redirect });
     const key = `${method} /${segments.join("/")}`;
     const on = (m: Match) => m !== null && m.test(key);
 
@@ -541,8 +542,10 @@ export function useBridgeTest() {
     for (const call of stub.calls) {
       expect(new URL(call.url).origin).toBe(STUB_BRIDGE_URL);
       expect(call.headers["x-company-id"]).toBe("999999");
+      // Real fetch follows redirects by default and would forward the body (the Apple password) to wherever it points.
+      expect(call.redirect).toBe("manual");
     }
-    const secrets = [STUB_BRIDGE_TOKEN, STUB_APPLE_PASSWORD, STUB_DETAIL_MARK];
+    const secrets = [STUB_BRIDGE_TOKEN, STUB_APPLE_PASSWORD, STUB_DETAIL_MARK, OWNER.password];
     for (const body of bodies) for (const secret of [...secrets, STUB_APPLE_ID]) expect(body).not.toContain(secret);
     for (const line of logged) {
       for (const secret of [...secrets, STUB_APPLE_ID, STUB_ACCOUNT_NAME, "synthetic", "Synthetic", "icloud-bridge"]) expect(line).not.toContain(secret);
@@ -563,7 +566,7 @@ export function useBridgeTest() {
     logged,
     /** Links the stub through the route, as the screen does. */
     async link() {
-      const res = await call({ method: "PUT", url: "/api/v1/apple/bridge", payload: { url: STUB_BRIDGE_URL, token: STUB_BRIDGE_TOKEN } });
+      const res = await call({ method: "PUT", url: "/api/v1/apple/bridge", payload: { url: STUB_BRIDGE_URL, token: STUB_BRIDGE_TOKEN, currentPassword: OWNER.password } });
       expect(res.statusCode, res.body).toBe(200);
     },
     /** Linked, with a live Apple session that Philotes owns. */

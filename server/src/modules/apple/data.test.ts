@@ -53,14 +53,32 @@ describe("every data route", () => {
     expect([s.sync.reminders.phase, s.sync.notes.phase]).toEqual(["first_sync", "first_sync"]);
   });
 
-  it("with an expired session reads the bridge's last copy and refuses writes with APPLE_SIGNED_OUT", async () => {
+  // What a write answers in each session state (the contract's table). The bridge keeps a reminder write in its
+  // copy and sends it to Apple after the next sign-in; a note write goes to Apple within the request, so the
+  // bridge refuses it and Philotes passes that on as 409 APPLE_SIGNED_OUT.
+  it.each(["away", "needs_code", "needs_sign_in", "awaiting_code"] as const)("with the session %s reads the bridge's last copy, keeps reminder writes and refuses note writes", async (session) => {
     await t.signedIn();
-    stub.state.session = "needs_sign_in";
+    stub.state.session = session;
     for (const url of reads) await get(url);
     for (const w of writes) {
       const res = await call({ method: w.method, url: `/api/v1/apple/${w.url}`, payload: w.payload });
-      expect(res.statusCode, w.url).toBe(409);
-      expect(res.json().error.code, w.url).toBe("APPLE_SIGNED_OUT");
+      if (w.url.startsWith("reminders")) {
+        // The DELETE carries the etag the PATCH before it just replaced: kept writes still check versions.
+        if (w.method === "DELETE") expect(res.json().error.code, w.url).toBe("APPLE_REMINDER_CHANGED");
+        else expect(res.statusCode, w.url).toBeLessThan(300);
+      } else {
+        expect(res.statusCode, w.url).toBe(409);
+        expect(res.json().error.code, w.url).toBe("APPLE_SIGNED_OUT");
+      }
+    }
+  });
+
+  it("after a sign-out the copy is gone: reads and writes alike are APPLE_NOT_SYNCED", async () => {
+    await t.signedIn();
+    expect((await call({ method: "POST", url: "/api/v1/apple/sign-out" })).statusCode).toBe(204);
+    for (const w of writes) {
+      const res = await call({ method: w.method, url: `/api/v1/apple/${w.url}`, payload: w.payload });
+      expect(res.json().error.code, w.url).toBe("APPLE_NOT_SYNCED");
     }
   });
 
@@ -464,5 +482,88 @@ describe("notes", () => {
       expect(res.json().error.code).toBe(code);
     }
     expect(stub.state.notes.get("N-PLAIN")!.folderId).toBe("DefaultFolder-CloudKit");
+  });
+});
+
+describe("answers are checked against what was asked (v0.6 review)", () => {
+  const otherNote = () => ({ id: "N-PLAIN", title: "t", snippet: "", folderId: "DefaultFolder-CloudKit", locked: false, body: "x" });
+
+  it("a note detail with another id is outside the contract, and no filing write follows a mismatched preflight", async () => {
+    await t.signedIn();
+    stub.state.answerWith = { match: /^GET \/notes\/N-LOCKED$/, body: otherNote() };
+    const read = await call({ method: "GET", url: "/api/v1/apple/notes/N-LOCKED" });
+    expect(read.json().error).toMatchObject({ code: "APPLE_BRIDGE_ERROR", details: { reason: "contract" } });
+    for (const how of ["trash", "move", "restore"]) {
+      const res = await call({ method: "POST", url: `/api/v1/apple/notes/N-LOCKED/${how}`, payload: { folder: "F-RECIPES" } });
+      expect(res.statusCode, how).toBe(502);
+    }
+    expect(stub.calls.filter((c) => c.method === "POST")).toEqual([]);
+  });
+
+  it("a created note answered under another id is outside the contract", async () => {
+    await t.signedIn();
+    stub.state.answerWith = { match: /^POST \/notes$/, body: otherNote() };
+    const res = await call({ method: "POST", url: "/api/v1/apple/notes", payload: { id: NOTE_ID, text: "x" } });
+    expect(res.statusCode).toBe(502);
+    expect(res.json().error.details.reason).toBe("contract");
+  });
+
+  it("a reminder detail with another id is outside the contract", async () => {
+    await t.signedIn();
+    stub.state.answerWith = { match: /^GET \/reminders\/Reminder\/0001$/, body: { id: "Reminder/0002", title: "t" } };
+    const res = await call({ method: "GET", url: `/api/v1/apple/reminders/${R1}` });
+    expect(res.statusCode).toBe(502);
+  });
+
+  it("a note text over the limit is cut and marked truncated, built as plain text", async () => {
+    await t.signedIn();
+    BRIDGE_LIMITS.noteTextMaxUnits = 8;
+    const body = "abcdefghij\nklm";
+    stub.state.answerWith = { match: /^GET \/notes\/N-PLAIN$/, body: { ...otherNote(), body, runs: [{ length: body.length, bold: true }] } };
+    const n = await get("notes/N-PLAIN");
+    expect(n.truncated).toBe(true);
+    expect(n.html).toContain("abcdefgh");
+    expect(n.html).not.toContain("ij");
+    expect(n.html).not.toContain("<strong>");
+  });
+
+  it("a collection over the limit is refused before it is walked", async () => {
+    await t.signedIn();
+    stub.state.answerWith = { match: /^GET \/reminders\/lists$/, body: Array.from({ length: 501 }, () => null) };
+    const res = await call({ method: "GET", url: "/api/v1/apple/reminders/lists" });
+    expect(res.statusCode).toBe(502);
+    expect(res.json().error.details.reason).toBe("contract");
+  });
+
+  it("each endpoint has its own byte cap: a status answer over the small cap is unreachable", async () => {
+    await t.signedIn();
+    stub.state.answerWith = { match: /^GET \/status$/, body: { state: "alive", pad: "x".repeat(BRIDGE_LIMITS.smallMaxBytes) } };
+    expect((await get("status")).state).toBe("unreachable");
+  });
+});
+
+describe("etags: the detail reads the etag first; a list etag never authorises a text edit", () => {
+  it("the detail asks the batch before the content", async () => {
+    await t.signedIn();
+    await get(`reminders/${R1}`);
+    expect(bridgeCalls("GET")).toEqual(["/reminders/batch", "/reminders/Reminder/0001"]);
+  });
+
+  it("a listed etag completes, reopens and deletes, but an edit of text is refused before the bridge is asked", async () => {
+    await t.signedIn();
+    const listed = (await get("reminders?view=all")).items.find((r: { id: string }) => r.id === R1).etag as string;
+    const real = (await get(`reminders/${R1}`)).etag as string;
+    expect(listed).toBe(`~${real}`);
+    stub.calls.length = 0;
+    const edit = await call({ method: "PATCH", url: `/api/v1/apple/reminders/${R1}`, payload: { baseEtag: listed, title: "Overwrite" } });
+    expect(edit.statusCode).toBe(400);
+    expect(edit.json().error.code).toBe("VALIDATION_ERROR");
+    expect(stub.calls).toEqual([]);
+    const done = await call({ method: "PATCH", url: `/api/v1/apple/reminders/${R1}`, payload: { baseEtag: listed, completed: true } });
+    expect(done.statusCode, done.body).toBe(200);
+    expect(stub.calls.at(-1)!.body).toEqual({ baseEtag: real, completed: true });
+    const next = (await get(`reminders/${R2}`)).etag as string;
+    const del = await call({ method: "DELETE", url: `/api/v1/apple/reminders/${R2}?etag=${encodeURIComponent(`~${next}`)}` });
+    expect(del.statusCode, del.body).toBe(204);
   });
 });

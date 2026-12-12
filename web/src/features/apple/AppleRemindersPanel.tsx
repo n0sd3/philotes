@@ -1,8 +1,8 @@
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutlined";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
 import FlagOutlinedIcon from "@mui/icons-material/FlagOutlined";
-import ReplayIcon from "@mui/icons-material/Replay";
+import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 import { Box, Button, Chip, List, ListItem, ListItemText, MenuItem, Paper, TextField } from "@mui/material";
 import { appleReminderParamsSchema, appleReminderViews, type AppleReminder, type AppleReminderParams } from "@philotes/shared";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -96,7 +96,9 @@ function Body({ creating, onCreateClose }: Props) {
   );
 
   const toggle = (r: AppleReminder) => {
-    if (!r.etag) return;
+    // One write at a time: the undo bookkeeping (`undoing`) belongs to the one request in flight.
+    if (!r.etag || update.isPending) return;
+    setNotice(null); // an Undo of an earlier change must not race this one
     const completed = !(shown[r.id] ?? r.completed);
     setShown((s) => ({ ...s, [r.id]: completed }));
     update.mutate({ id: r.id, input: { baseEtag: r.etag, completed } });
@@ -129,6 +131,10 @@ function Body({ creating, onCreateClose }: Props) {
       </Fragment>
     ));
   };
+
+  // The lists feed the select and the new-reminder dialog: without them the controls would be empty, not honest.
+  if (lists.isPending) return <LoadingState />;
+  if (lists.isError) return <DataError error={lists.error} service="reminders" onRetry={() => void lists.refetch()} />;
 
   return (
     <>
@@ -173,8 +179,8 @@ function Body({ creating, onCreateClose }: Props) {
               return (
                 <ListItem key={r.id} sx={{ gap: 1, pr: 1, pl: depth === 1 ? 6 : undefined }}>
                   {r.editable && (
-                    <RowActionIconButton aria-label={t(done ? "apple.reminders.reopen" : "apple.reminders.complete", { title })} onClick={() => toggle(r)}>
-                      {done ? <ReplayIcon /> : <CheckCircleOutlineIcon />}
+                    <RowActionIconButton aria-label={t(done ? "apple.reminders.reopen" : "apple.reminders.complete", { title })} disabled={update.isPending} onClick={() => toggle(r)}>
+                      {done ? <CheckCircleIcon color="primary" /> : <RadioButtonUncheckedIcon />}
                     </RowActionIconButton>
                   )}
                   <ListItemText

@@ -17,7 +17,7 @@ import { formatInstant } from "../dates/format";
 import { MessageFrame } from "../mail/MessageFrame";
 import { DataError } from "./AppleGate";
 import { useAppleNote, useFileAppleNote, type NoteFiling } from "./api";
-import { DEFAULT_FOLDER_ID, targetFolders } from "./helpers";
+import { DEFAULT_FOLDER_ID, folderLabel, targetFolders } from "./helpers";
 
 /** Text of a failed move, trash or restore: the read-only reason, or what may have happened. */
 export function noteErrorText(t: ReturnType<typeof useTranslation>["t"], error: unknown): string {
@@ -47,7 +47,7 @@ function FolderPicker({ title, folders, current, withDefault, loading, error, on
         )}
         {rows.map(({ folder, depth }) => (
           <ListItemButton key={folder.id} disabled={loading} onClick={() => onPick(folder.id)} sx={{ bgcolor: "action.hover", borderRadius: `${tokens.radius.md}px`, pl: 2 + depth * 2 }}>
-            <ListItemText primary={folder.name} slotProps={{ primary: { sx: { overflowWrap: "anywhere" } } }} />
+            <ListItemText primary={folderLabel(t, folder)} slotProps={{ primary: { sx: { overflowWrap: "anywhere" } } }} />
           </ListItemButton>
         ))}
       </List>
@@ -55,10 +55,10 @@ function FolderPicker({ title, folders, current, withDefault, loading, error, on
   );
 }
 
-type Props = { id: string; folders: AppleNoteFolder[]; onBack?: () => void; onLeave: () => void };
+type Props = { id: string; folders: AppleNoteFolder[]; canWrite: boolean; onBack?: () => void; onLeave: () => void };
 
 /** One note: its sanitised content in the sandboxed frame, its state, and the few things that can be done to it. */
-export function NoteReader({ id, folders, onBack, onLeave }: Props) {
+export function NoteReader({ id, folders, canWrite, onBack, onLeave }: Props) {
   const { t, i18n } = useTranslation();
   const timeZone = useAccountTimeZone();
   const note = useAppleNote(id);
@@ -97,8 +97,9 @@ export function NoteReader({ id, folders, onBack, onLeave }: Props) {
     );
   }
   const n: AppleNote = note.data;
-  const folderName = folders.find((f) => f.id === n.folderId)?.name;
-  const canFile = !n.locked && !n.inTrash;
+  const noteFolder = folders.find((f) => f.id === n.folderId);
+  const folderName = noteFolder && folderLabel(t, noteFolder);
+  const canFile = canWrite && !n.locked && !n.inTrash;
   // Where a failed move, trash or restore shows: in the dialog while it is open, in the reader after.
   const failure = file.error ? noteErrorText(t, file.error) : undefined;
   const unconfirmed = file.error instanceof ApiError && file.error.code === "APPLE_UNCONFIRMED" ? t("apple.notes.unconfirmed") : failure;
@@ -127,7 +128,7 @@ export function NoteReader({ id, folders, onBack, onLeave }: Props) {
                 {t("apple.notes.trash")}
               </Button>
             )}
-            {n.inTrash && !n.locked && (
+            {canWrite && n.inTrash && !n.locked && (
               <Button variant="outlined" startIcon={<RestoreFromTrashIcon />} onClick={() => setDialog("restore")}>
                 {t("apple.notes.restore")}
               </Button>
@@ -154,6 +155,12 @@ export function NoteReader({ id, folders, onBack, onLeave }: Props) {
         <Typography variant="caption" color="text.secondary">
           {t("apple.notes.readOnlyHint")}
         </Typography>
+        {/* On a phone the list (with the same sentence) is not on screen while a note is open. */}
+        {!canWrite && onBack && (
+          <Typography variant="caption" color="text.secondary">
+            {t("apple.notes.needsSession")}
+          </Typography>
+        )}
       </Stack>
 
       {dialog === "move" && (

@@ -4,6 +4,7 @@ import type { Db } from "../../db/client.js";
 import { account, sessions } from "../../db/schema.js";
 import { hashSessionToken, newSessionToken, SESSION_TTL_MS } from "../../lib/auth.js";
 import { AppError, isUniqueViolation, notFound } from "../../lib/errors.js";
+import { createRateLimiter } from "../../lib/rate-limit.js";
 import { dummyHash, hashPassword, needsRehash, verifyPassword } from "./password.js";
 
 type AccountRow = typeof account.$inferSelect;
@@ -96,12 +97,26 @@ export async function revokeSession(db: Db, sessionId: string): Promise<void> {
   if (deleted.length === 0) throw notFound("Session");
 }
 
-/** Changes the password and signs out every other session. 400 `WRONG_PASSWORD` if the current one is wrong. */
-export async function changePassword(db: Db, currentSessionId: string, input: ChangePasswordInput): Promise<void> {
+// A stolen session must not be able to guess the password through a route that asks to confirm it:
+// 5 wrong confirmations per 15 minutes, per app instance (the same budget as the sign-in form).
+const confirmLimiters = new WeakMap<Db, ReturnType<typeof createRateLimiter>>();
+
+/** The owner's account row when `password` is its password; 400 `WRONG_PASSWORD` otherwise, 429 `RATE_LIMITED` after too many. */
+export async function requireOwnerPassword(db: Db, password: string) {
+  let limiter = confirmLimiters.get(db);
+  if (!limiter) confirmLimiters.set(db, (limiter = createRateLimiter(5, 15 * 60 * 1000)));
+  if (limiter.hit("owner") > 0) throw new AppError(429, "RATE_LIMITED", "Too many wrong passwords; try again later");
   const [row] = await db.select().from(account);
-  if (!row || !(await verifyPassword(input.currentPassword, row.passwordHash))) {
+  if (!row || !(await verifyPassword(password, row.passwordHash))) {
     throw new AppError(400, "WRONG_PASSWORD", "The current password is wrong");
   }
+  limiter.reset("owner");
+  return row;
+}
+
+/** Changes the password and signs out every other session. 400 `WRONG_PASSWORD` if the current one is wrong. */
+export async function changePassword(db: Db, currentSessionId: string, input: ChangePasswordInput): Promise<void> {
+  const row = await requireOwnerPassword(db, input.currentPassword);
   const passwordHash = await hashPassword(input.newPassword);
   await db.transaction(async (tx) => {
     await tx.update(account).set({ passwordHash }).where(eq(account.id, row.id));

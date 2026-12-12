@@ -52,7 +52,8 @@ type Props = {
   service: AppleService;
   /** A whole page (Notes): the blocking states get the page container and its hidden title. */
   title?: string;
-  children: ReactNode | ((notices: ReactNode) => ReactNode);
+  /** `canWrite`: the session is alive, so a write that must reach Apple during the request (notes) can succeed. */
+  children: ReactNode | ((notices: ReactNode, canWrite: boolean) => ReactNode);
 };
 
 /**
@@ -112,5 +113,5 @@ export function AppleGate({ service, title, children }: Props) {
       )}
     </>
   );
-  return typeof children === "function" ? children(notices) : <>{notices}{children}</>;
+  return typeof children === "function" ? children(notices, alive) : <>{notices}{children}</>;
 }

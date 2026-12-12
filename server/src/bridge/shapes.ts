@@ -14,6 +14,7 @@ import {
   appleSyncErrors,
   appleCursorSchema,
 } from "@philotes/shared";
+import { contractError } from "./errors.js";
 import { isBridgeId } from "./reminderIds.js";
 
 export type Raw = Record<string, unknown>;
@@ -32,9 +33,19 @@ export function instant(v: unknown): string | null {
 
 export const cursor = (v: unknown): string | null => (appleCursorSchema.safeParse(v).success ? (v as string) : null);
 
+/** The most items any list of an answer may hold (a page is asked with `limit=50`); more is outside the contract. */
+export const MAX_ITEMS = 500;
+
+/** The array, or an empty one; an array over `max` is refused before anything walks it. */
+function bounded(raw: unknown, max = MAX_ITEMS): unknown[] {
+  if (!Array.isArray(raw)) return [];
+  if (raw.length > max) throw contractError();
+  return raw;
+}
+
 /** Reads every item of an array; `dropped` counts the items the reader refused. */
 export function readAll<T>(raw: unknown, read: (item: unknown) => T | null): { items: T[]; dropped: number } {
-  const list = Array.isArray(raw) ? raw : [];
+  const list = bounded(raw);
   const items: T[] = [];
   for (const item of list) {
     const value = read(item);
@@ -75,7 +86,7 @@ export function readChallenge(raw: unknown): AppleChallenge | null {
     trustedDevices: count(raw.trustedDevices),
     tooManyCodes: flag(raw.tooManyCodes),
     securityKey: flag(raw.securityKey),
-    phones: readAll(raw.phones, readPhone).items.slice(0, 10),
+    phones: readAll(Array.isArray(raw.phones) ? raw.phones.slice(0, 10) : [], readPhone).items,
   };
 }
 
@@ -83,7 +94,7 @@ const SYNC_ERRORS: readonly string[] = appleSyncErrors;
 
 /** One service of `GET /sync/status`; the refused changes' reasons (Apple's words) are never read. */
 export function readServiceSync(raw: unknown, service: "reminders" | "notes"): AppleServiceSync | null {
-  const entry = (isObject(raw) && Array.isArray(raw.services) ? raw.services : []).find((s: unknown) => isObject(s) && s.service === service);
+  const entry = (isObject(raw) && Array.isArray(raw.services) ? raw.services.slice(0, 50) : []).find((s: unknown) => isObject(s) && s.service === service);
   if (!isObject(entry)) return null;
   const lastOkAt = instant(entry.lastOkAt);
   const outbox = service === "reminders" && isObject(entry.outbox) ? entry.outbox : {};
@@ -151,15 +162,22 @@ export function readReminder(raw: unknown): RawReminder | null {
   };
 }
 
+/**
+ * Marks an etag read for a list row: the list's text and its etag come from two reads, so that etag may only complete,
+ * reopen or delete, never edit text (the edit form rereads the detail). One character, so it still fits the 256 of
+ * `baseEtag`; the bridge's own etags are cut at 255 and never start with it.
+ */
+export const LISTED_ETAG = "~";
+
 /** `GET /reminders/batch`: the etag and repeat flag of each top-level id, and the ids it does not hold. */
 export function readBatch(raw: unknown): { found: Map<string, { etag: string; recurring: boolean }>; missing: Set<string> } {
   const r = isObject(raw) ? raw : {};
   const found = new Map<string, { etag: string; recurring: boolean }>();
-  for (const item of Array.isArray(r.items) ? r.items : []) {
-    if (!isObject(item) || typeof item.id !== "string" || typeof item.etag !== "string" || !item.etag || item.etag.length > 256) continue;
+  for (const item of bounded(r.items)) {
+    if (!isObject(item) || typeof item.id !== "string" || typeof item.etag !== "string" || !item.etag || item.etag.length > 255 || item.etag.startsWith(LISTED_ETAG)) continue;
     found.set(item.id, { etag: item.etag, recurring: flag(item.recurring) });
   }
-  const missing = new Set((Array.isArray(r.missing) ? r.missing : []).filter((m): m is string => typeof m === "string"));
+  const missing = new Set(bounded(r.missing).filter((m): m is string => typeof m === "string"));
   return { found, missing };
 }
 

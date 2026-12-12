@@ -18,8 +18,9 @@ import { BRIDGE_LIMITS, type BridgeContext, BridgeError, type BridgeRequest } fr
 import { appleNotFound, contractError, reminderChanged, toAppError, unconfirmed } from "../../bridge/errors.js";
 import { fromReminderId, isBridgeId, toReminderId } from "../../bridge/reminderIds.js";
 import type { BridgeRuntime } from "../../bridge/runtime.js";
-import { cursor, isObject, type RawReminder, readAll, readBatch, readReminder, readReminderList } from "../../bridge/shapes.js";
+import { cursor, isObject, LISTED_ETAG, type RawReminder, readAll, readBatch, readReminder, readReminderList } from "../../bridge/shapes.js";
 import { dayOfInstant, ianaZone, instantToWall, UTC_ZONE, wallToInstant, type Zone } from "../../dav/zones.js";
+import { validationError } from "../../lib/errors.js";
 import { accountTimeZone } from "../dates/service.js";
 
 const DAY_MS = 86_400_000;
@@ -40,7 +41,7 @@ export function readPriority(value: number): ApplePriority {
 
 const PRIORITY_VALUE: Record<ApplePriority, number> = { none: 0, high: 1, medium: 5, low: 9 };
 
-function toReminder(raw: RawReminder, version: { etag: string; recurring: boolean } | undefined, zone: Zone, now: number): AppleReminder {
+function toReminder(raw: RawReminder, version: { etag: string; recurring: boolean } | undefined, zone: Zone, now: number, listed = false): AppleReminder {
   let dueDate: string | null = null;
   let dueTime: string | null = null;
   let overdue = false;
@@ -56,7 +57,7 @@ function toReminder(raw: RawReminder, version: { etag: string; recurring: boolea
       overdue = raw.due < now;
     }
   }
-  const etag = raw.parentBridgeId === null ? (version?.etag ?? null) : null;
+  const etag = raw.parentBridgeId === null && version ? (listed ? LISTED_ETAG + version.etag : version.etag) : null;
   return {
     id: toReminderId(raw.bridgeId),
     listId: raw.listId,
@@ -81,14 +82,14 @@ function logDropped(bridge: BridgeRuntime, what: string, dropped: number): void 
   if (dropped > 0) bridge.log.warn({ what, dropped }, "bridge: items dropped by the allow-list");
 }
 
-/** The etags of top-level reminders, from one batch call. */
+/** The etags of top-level reminders, from one batch call (at most 100 ids). */
 async function versions(bridge: BridgeRuntime, ctx: BridgeContext, ids: string[]) {
   if (ids.length === 0) return readBatch({});
-  return readBatch(await bridge.ask({ method: "GET", path: "/reminders/batch", query: { ids: ids.join(",") }, timeoutMs: BRIDGE_LIMITS.readMs }, "reminder", ctx));
+  return readBatch(await bridge.ask({ method: "GET", path: "/reminders/batch", query: { ids: ids.join(",") }, timeoutMs: BRIDGE_LIMITS.readMs, maxBytes: BRIDGE_LIMITS.smallMaxBytes }, "reminder", ctx));
 }
 
 export async function listLists(bridge: BridgeRuntime): Promise<AppleReminderListAnswer> {
-  const raw = await bridge.ask({ method: "GET", path: "/reminders/lists", timeoutMs: BRIDGE_LIMITS.readMs }, "list");
+  const raw = await bridge.ask({ method: "GET", path: "/reminders/lists", timeoutMs: BRIDGE_LIMITS.readMs, maxBytes: BRIDGE_LIMITS.listMaxBytes }, "list");
   if (!Array.isArray(raw)) throw contractError();
   const { items, dropped } = readAll(raw, readReminderList);
   logDropped(bridge, "reminder list", dropped);
@@ -103,6 +104,7 @@ export async function listReminders(bridge: BridgeRuntime, params: AppleReminder
       path: "/reminders",
       query: { view: params.view, list: params.list, q: params.q, limit: BRIDGE_LIMITS.pageSize, cursor: params.cursor },
       timeoutMs: BRIDGE_LIMITS.readMs,
+      maxBytes: BRIDGE_LIMITS.pageMaxBytes,
     },
     "list",
     ctx,
@@ -113,19 +115,21 @@ export async function listReminders(bridge: BridgeRuntime, params: AppleReminder
   const top = items.filter((r) => r.parentBridgeId === null).map((r) => r.bridgeId);
   const [batch, zone] = await Promise.all([versions(bridge, ctx, top.slice(0, 100)), accountZone(bridge)]);
   const now = bridge.now();
-  return { items: items.map((r) => toReminder(r, batch.missing.has(r.bridgeId) ? undefined : batch.found.get(r.bridgeId), zone, now)), nextCursor: cursor(raw.nextCursor) };
+  return { items: items.map((r) => toReminder(r, batch.missing.has(r.bridgeId) ? undefined : batch.found.get(r.bridgeId), zone, now, true)), nextCursor: cursor(raw.nextCursor) };
 }
 
 export async function getReminder(bridge: BridgeRuntime, id: string): Promise<AppleReminderDetail> {
   const bridgeId = fromReminderId(id);
   const ctx = await bridge.open();
-  const [raw, batch, zone] = await Promise.all([
-    bridge.ask({ method: "GET", path: `/reminders/${encodeURIComponent(bridgeId)}`, timeoutMs: BRIDGE_LIMITS.readMs }, "reminder", ctx),
-    versions(bridge, ctx, [bridgeId]),
+  // The etag first, the content after, in sequence: a change in between leaves a stale etag, so an edit built from
+  // this detail gets a conflict instead of silently overwriting the newer text.
+  const batch = await versions(bridge, ctx, [bridgeId]);
+  const [raw, zone] = await Promise.all([
+    bridge.ask({ method: "GET", path: `/reminders/${encodeURIComponent(bridgeId)}`, timeoutMs: BRIDGE_LIMITS.readMs, maxBytes: BRIDGE_LIMITS.pageMaxBytes }, "reminder", ctx),
     accountZone(bridge),
   ]);
   const item = readReminder(raw);
-  if (!item || !isObject(raw)) throw contractError();
+  if (!item || !isObject(raw) || item.bridgeId !== bridgeId) throw contractError();
   const subs = readAll(raw.subtasks, readReminder);
   logDropped(bridge, "subtask", subs.dropped);
   const now = bridge.now();
@@ -143,7 +147,7 @@ function dueFields(due: AppleDueInput | null, zone: Zone): { dueAt: string | nul
 /** A write: the deadline passing means the change may or may not have been queued. */
 async function write(bridge: BridgeRuntime, request: Omit<BridgeRequest, "timeoutMs">, ctx?: BridgeContext): Promise<unknown> {
   try {
-    return await bridge.send({ ...request, timeoutMs: BRIDGE_LIMITS.reminderWriteMs }, ctx);
+    return await bridge.send({ ...request, timeoutMs: BRIDGE_LIMITS.reminderWriteMs, maxBytes: BRIDGE_LIMITS.smallMaxBytes }, ctx);
   } catch (error) {
     if (!(error instanceof BridgeError)) throw error;
     if (error.transport && error.code === "timeout") throw unconfirmed();
@@ -169,7 +173,10 @@ export async function createReminder(bridge: BridgeRuntime, input: AppleReminder
 
 export async function updateReminder(bridge: BridgeRuntime, id: string, input: AppleReminderUpdateInput): Promise<AppleReminderUpdateResult> {
   const bridgeId = fromReminderId(id);
-  const body: Record<string, unknown> = { baseEtag: input.baseEtag };
+  // An etag read for a list row (marked) authorises completing or reopening only, never a change of text.
+  const listed = input.baseEtag.startsWith(LISTED_ETAG);
+  if (listed && Object.keys(input).some((k) => k !== "baseEtag" && k !== "completed")) throw validationError("baseEtag", "Open the reminder again to edit it");
+  const body: Record<string, unknown> = { baseEtag: listed ? input.baseEtag.slice(LISTED_ETAG.length) : input.baseEtag };
   if (input.title !== undefined) body.title = input.title;
   if (input.notes !== undefined) body.notes = input.notes ? input.notes : null;
   if (input.due !== undefined) Object.assign(body, dueFields(input.due, await accountZone(bridge)));
@@ -188,7 +195,8 @@ export async function deleteReminder(bridge: BridgeRuntime, id: string, etag: st
   const batch = await versions(bridge, ctx, [bridgeId]);
   const current = batch.found.get(bridgeId);
   if (!current || batch.missing.has(bridgeId)) throw appleNotFound("reminder");
-  if (current.etag !== etag) throw reminderChanged();
+  // A listed etag may delete too: deleting does not overwrite text.
+  if (current.etag !== (etag.startsWith(LISTED_ETAG) ? etag.slice(LISTED_ETAG.length) : etag)) throw reminderChanged();
   await write(bridge, { method: "DELETE", path: `/reminders/${encodeURIComponent(bridgeId)}` }, ctx);
   bridge.log.info("bridge: reminder deleted");
 }

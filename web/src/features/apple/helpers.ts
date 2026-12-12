@@ -10,10 +10,15 @@ import type {
   AppleState,
   AppleStatus,
 } from "@philotes/shared";
+import type { TFunction } from "i18next";
 import { formatDay } from "../dates/format";
 
 /** Apple's own default folder; the server treats an absent `folder` as this one. */
 export const DEFAULT_FOLDER_ID = "DefaultFolder-CloudKit";
+
+/** The folder's name as the owner reads it everywhere: the bridge's raw names for Apple's default and trash folders are English. */
+export const folderLabel = (t: TFunction, f: Pick<AppleNoteFolder, "id" | "name" | "isTrash">) =>
+  f.isTrash ? t("apple.notes.trashFolder") : f.id === DEFAULT_FOLDER_ID ? t("apple.notes.defaultFolder") : f.name;
 
 /** `crypto.randomUUID` exists only in secure contexts: a plain-HTTP address still has `getRandomValues`. */
 export function newUuid(): string {

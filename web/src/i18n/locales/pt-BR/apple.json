@@ -52,6 +52,8 @@
     "urlInvalid": "Use o endereço da ponte, como http://icloud-bridge:8080 (https fora da rede privada).",
     "token": "Token",
     "tokenHelp": "O BRIDGE_TOKEN da ponte. Depois de salvo, nunca é mostrado de novo.",
+    "currentPassword": "Sua senha do Philotes",
+    "currentPasswordHelp": "Pedida toda vez, para que ninguém com apenas a sua sessão aberta aponte o login da Apple para outro servidor.",
     "tokenInvalid": "Digite o token da ponte (ao menos 32 caracteres).",
     "showToken": "Mostrar o token",
     "hideToken": "Ocultar o token",
@@ -139,6 +141,7 @@
     "flaggedIcon": "Sinalizado",
     "complete": "Concluir \"{{title}}\"",
     "reopen": "Reabrir \"{{title}}\"",
+    "notEditable": "Este lembrete mudou e não pode mais ser editado aqui. Recarregue para tentar de novo.",
     "editNamed": "Editar \"{{title}}\"",
     "deleteNamed": "Excluir \"{{title}}\"",
     "completedDone": "Lembrete concluído.",
@@ -198,6 +201,7 @@
     "attachments_other": "Esta nota tem {{count}} anexos. Abra-a em um aparelho da Apple para vê-los.",
     "truncated": "Esta nota é longa demais para aparecer inteira aqui.",
     "readOnlyHint": "Editar notas ainda não é possível no Philotes.",
+    "needsSession": "As notas só podem ser alteradas com a sessão da Apple ativa. Entre de novo na página Conexões.",
     "moveTitle": "Mover para a pasta",
     "restoreTitle": "Restaurar para a pasta",
     "trashTitle": "Excluir esta nota?",
@@ -215,6 +219,7 @@
     "in_trash": "Esta nota está em Apagados Recentemente: restaure-a primeiro."
   },
   "errors": {
+    "WRONG_PASSWORD": "A senha do Philotes está incorreta.",
     "APPLE_NOT_LINKED": "Nenhuma ponte do iCloud foi ligada ainda.",
     "APPLE_LINK_UNREADABLE": "O token da ponte não pode mais ser lido. Digite-o de novo.",
     "APPLE_BRIDGE_UNREACHABLE": "A ponte do iCloud não responde.",

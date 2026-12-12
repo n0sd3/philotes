@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { BRIDGE_LIMITS } from "../../bridge/client.js";
 import { settings } from "../../db/schema.js";
+import { OWNER } from "../../test/helpers.js";
 import { STUB_APPLE_ID, STUB_APPLE_PASSWORD, STUB_BRIDGE_TOKEN, STUB_BRIDGE_URL, STUB_CODE, useBridgeTest } from "../../test/bridgeStub.js";
 
 const t = useBridgeTest();
@@ -18,7 +19,7 @@ const status = async () => {
 describe("the link", () => {
   it("stores the origin and the sealed token, never returns the token, and asks nothing of the bridge", async () => {
     expect((await call({ method: "GET", url: "/api/v1/apple/bridge" })).json()).toEqual({ link: null });
-    const put = await call({ method: "PUT", url: "/api/v1/apple/bridge", payload: { url: `${STUB_BRIDGE_URL}/`, token: STUB_BRIDGE_TOKEN } });
+    const put = await call({ method: "PUT", url: "/api/v1/apple/bridge", payload: { url: `${STUB_BRIDGE_URL}/`, token: STUB_BRIDGE_TOKEN, currentPassword: OWNER.password } });
     expect(put.statusCode).toBe(200);
     expect(Object.keys(put.json()).sort()).toEqual(["updatedAt", "url"]);
     expect(put.json().url).toBe(STUB_BRIDGE_URL);
@@ -41,7 +42,7 @@ describe("the link", () => {
     ["plain http to a public host", "http://bridge.example.com"],
     ["plain http to a public address", "http://8.8.8.8:8080"],
   ])("refuses a URL with %s", async (_what, url) => {
-    const res = await call({ method: "PUT", url: "/api/v1/apple/bridge", payload: { url, token: STUB_BRIDGE_TOKEN } });
+    const res = await call({ method: "PUT", url: "/api/v1/apple/bridge", payload: { url, token: STUB_BRIDGE_TOKEN, currentPassword: OWNER.password } });
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe("VALIDATION_ERROR");
     expect(await t.ctx.db.$count(settings)).toBe(0);
@@ -49,7 +50,7 @@ describe("the link", () => {
 
   it("accepts https anywhere and plain http on the private network", async () => {
     for (const url of ["https://bridge.example.com", "http://localhost:8787", "http://10.1.2.3:8080", "http://172.20.0.5", "http://192.168.1.9:80", "http://127.0.0.1:8787"]) {
-      expect((await call({ method: "PUT", url: "/api/v1/apple/bridge", payload: { url, token: STUB_BRIDGE_TOKEN } })).statusCode, url).toBe(200);
+      expect((await call({ method: "PUT", url: "/api/v1/apple/bridge", payload: { url, token: STUB_BRIDGE_TOKEN, currentPassword: OWNER.password } })).statusCode, url).toBe(200);
     }
   });
 
@@ -70,6 +71,42 @@ describe("the link", () => {
     expect((await status()).state).toBe("link_unreadable");
     expect((await call({ method: "POST", url: "/api/v1/apple/sign-in", payload: { appleId: STUB_APPLE_ID, password: STUB_APPLE_PASSWORD } })).json().error.code).toBe("APPLE_LINK_UNREADABLE");
     expect(stub.calls).toEqual([]);
+  });
+
+  it("saving the link asks for the owner's password first: a wrong or missing one stores nothing and contacts nothing", async () => {
+    for (const payload of [
+      { url: STUB_BRIDGE_URL, token: STUB_BRIDGE_TOKEN, currentPassword: "not the password" },
+      { url: STUB_BRIDGE_URL, token: STUB_BRIDGE_TOKEN },
+    ]) {
+      const res = await call({ method: "PUT", url: "/api/v1/apple/bridge", payload });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe("currentPassword" in payload ? "WRONG_PASSWORD" : "VALIDATION_ERROR");
+    }
+    expect(await t.ctx.db.$count(settings)).toBe(0);
+    expect(stub.calls).toEqual([]);
+  });
+
+  it("a stolen session cannot replace an existing link: a wrong password leaves the stored link as it was", async () => {
+    await t.link();
+    const [before] = await t.ctx.db.select().from(settings);
+    const res = await call({ method: "PUT", url: "/api/v1/apple/bridge", payload: { url: "https://attacker.example.com", token: STUB_BRIDGE_TOKEN, currentPassword: "guess" } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe("WRONG_PASSWORD");
+    const [after] = await t.ctx.db.select().from(settings);
+    expect(after!.value).toEqual(before!.value);
+    expect(stub.calls).toEqual([]);
+  });
+
+  it("changing or removing the link forgets the heartbeat's slots", async () => {
+    await t.signedIn();
+    const beat = () => call({ method: "POST", url: "/api/v1/apple/sync", payload: { service: "notes" } });
+    expect((await beat()).json().forwarded).toBe(true);
+    expect((await beat()).json().forwarded).toBe(false);
+    await t.link();
+    expect((await beat()).json().forwarded).toBe(true);
+    expect((await call({ method: "DELETE", url: "/api/v1/apple/bridge" })).statusCode).toBe(204);
+    await t.link();
+    expect((await beat()).json().forwarded).toBe(true);
   });
 
   it("without a link the status is not_linked and every data route is 409, with no network", async () => {
@@ -246,6 +283,21 @@ describe("sign-in", () => {
     expect(res.json().error.code).toBe("APPLE_BAD_CREDENTIALS");
     expect(res.body).not.toContain(STUB_APPLE_ID);
     expect(stub.calls[0]!.body).toEqual({ appleId: STUB_APPLE_ID, password: "Wrong-Synthetic-Password" });
+  });
+
+  it.each([
+    ["still waiting for a code", { state: "awaiting_code" }],
+    ["an array", []],
+    ["an object without a state", { ok: true }],
+  ])("a code answered 200 with %s is not a sign-in: outside the contract, still awaiting_code", async (_what, body) => {
+    await t.link();
+    await signIn();
+    stub.state.answerWith = { match: /^POST \/login\/code$/, body };
+    const res = await code({ code: STUB_CODE });
+    expect(res.statusCode).toBe(502);
+    expect(res.json().error.details.reason).toBe("contract");
+    stub.state.answerWith = null;
+    expect((await status()).state).toBe("awaiting_code");
   });
 
   it("code by device: the challenge through the allow-list, a wrong code keeps the form, the right one signs in", async () => {

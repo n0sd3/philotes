@@ -237,10 +237,18 @@ export function AppleReminderDialog({ id, lists, onClose, onNotice }: Props) {
   }, [failedCode]);
 
   if (id === null) return <ReminderForm detail={null} lists={lists} conflict={false} onConflict={() => undefined} onClose={onClose} onNotice={onNotice} />;
-  if (detail.isPending || !detail.data) {
+  // After a conflict the cached detail is stale: if the reread fails, the form must not stay usable on the old etag.
+  if (detail.isPending || !detail.data || (conflict && detail.isError)) {
     return (
       <BaseModal open title={t("apple.reminders.editTitle")} onClose={onClose}>
         {detail.isError ? <ErrorState error={detail.error} message={apiErrorMessage(t, detail.error, "apple")} onRetry={() => void detail.refetch()} /> : <LoadingState />}
+      </BaseModal>
+    );
+  }
+  if (!detail.data.etag) {
+    return (
+      <BaseModal open title={t("apple.reminders.editTitle")} onClose={onClose}>
+        <ErrorState error={null} message={t("apple.reminders.notEditable")} onRetry={() => void detail.refetch()} />
       </BaseModal>
     );
   }

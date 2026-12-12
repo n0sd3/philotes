@@ -40,7 +40,11 @@ export function SignInPanel({ status, onBusy, onRefetch }: Props) {
   const [phone, setPhone] = useState<{ id: number; masked: string } | null>(null);
   const [resent, setResent] = useState(false);
   const [startAgain, setStartAgain] = useState(false);
+  // Each step has its own "touched": the code field is not born red because the password step was submitted.
   const [touched, setTouched] = useState(false);
+  const [codeTouched, setCodeTouched] = useState(false);
+  // The sign-in went through; the status still has to say so. Until it does, no step form is offered.
+  const [accepted, setAccepted] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
   const backToSignIn = () => {
@@ -48,6 +52,8 @@ export function SignInPanel({ status, onBusy, onRefetch }: Props) {
     setPhone(null);
     setResent(false);
     setCode("");
+    setCodeTouched(false);
+    setAccepted(false);
     setStartAgain(true);
   };
   const failed = (error: Error) => {
@@ -56,13 +62,18 @@ export function SignInPanel({ status, onBusy, onRefetch }: Props) {
     if (c === "APPLE_ALREADY_SIGNED_IN") onRefetch();
   };
   const signIn = useAppleSignIn((result) => {
-    if (result.state === "alive") return setStartAgain(false);
+    if (result.state === "alive") {
+      setAccepted(true);
+      return setStartAgain(false);
+    }
+    setCodeTouched(false);
     setChallenge(result.challenge);
     setPhone(null);
     setResent(false);
     setStartAgain(false);
   }, failed);
   const submitCode = useAppleCode(() => {
+    setAccepted(true);
     setChallenge(null);
     setPhone(null);
     setStartAgain(false);
@@ -73,13 +84,17 @@ export function SignInPanel({ status, onBusy, onRefetch }: Props) {
     setResent(!picked);
   }, failed);
   const signOut = useAppleSignOut();
+  // "Accepted" ends when the status catches up (or the owner starts over).
+  useEffect(() => {
+    if (status.state === "alive") setAccepted(false);
+  }, [status.state]);
   const busy = signIn.isPending || submitCode.isPending || resend.isPending;
   useEffect(() => onBusy(busy), [busy, onBusy]);
 
   const state = status.state;
   // "Start again" over a sign-in that still waits for its code: the next sign-in replaces the pending one.
-  const canSignIn = startAgain || (appleSignInStates as readonly string[]).includes(state);
-  const codeStage = !startAgain && (challenge !== null || state === "awaiting_code");
+  const canSignIn = !accepted && (startAgain || (appleSignInStates as readonly string[]).includes(state));
+  const codeStage = !accepted && !startAgain && (challenge !== null || state === "awaiting_code");
   const shownChallenge = challenge ?? unknownChallenge;
   const canSignOut = ["alive", "away", "needs_code", "needs_sign_in", "awaiting_code"].includes(state);
   const hasSession = state !== "signed_out" && state !== "awaiting_code";
@@ -113,7 +128,7 @@ export function SignInPanel({ status, onBusy, onRefetch }: Props) {
           onChange={(e) => setAppleId(e.target.value)}
           error={touched && appleId.trim() === ""}
           helperText={touched && appleId.trim() === "" ? t("apple.signIn.appleIdRequired") : undefined}
-          autoComplete="username"
+          autoComplete="off"
           slotProps={{ htmlInput: { maxLength: 320, spellCheck: false, autoCapitalize: "none" } }}
           fullWidth
         />
@@ -124,7 +139,7 @@ export function SignInPanel({ status, onBusy, onRefetch }: Props) {
           onChange={(e) => setPassword(e.target.value)}
           error={touched && password === ""}
           helperText={touched && password === "" ? t("apple.signIn.passwordRequired") : undefined}
-          autoComplete="current-password"
+          autoComplete="off"
           slotProps={{ htmlInput: { maxLength: 512 } }}
           fullWidth
         />
@@ -149,7 +164,7 @@ export function SignInPanel({ status, onBusy, onRefetch }: Props) {
       onSubmit={(e) => {
         e.preventDefault();
         const parsed = appleCodeInputSchema.safeParse({ code: code.trim(), ...(phone && { phoneId: phone.id }) });
-        if (!parsed.success || busy) return setTouched(true);
+        if (!parsed.success || busy) return setCodeTouched(true);
         setCode("");
         submitCode.mutate(parsed.data);
       }}
@@ -169,8 +184,8 @@ export function SignInPanel({ status, onBusy, onRefetch }: Props) {
           label={t("apple.code.label")}
           value={code}
           onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-          error={touched && !/^\d{6}$/.test(code)}
-          helperText={touched && !/^\d{6}$/.test(code) ? t("apple.code.invalid") : undefined}
+          error={codeTouched && !/^\d{6}$/.test(code)}
+          helperText={codeTouched && !/^\d{6}$/.test(code) ? t("apple.code.invalid") : undefined}
           autoComplete="one-time-code"
           slotProps={{ htmlInput: { inputMode: "numeric", maxLength: 6, pattern: "[0-9]*" } }}
           fullWidth

@@ -19,6 +19,7 @@ import { contractError } from "../../bridge/errors.js";
 import type { BridgeRuntime, StoredLink } from "../../bridge/runtime.js";
 import { readChallenge, readServiceSync, readStatus } from "../../bridge/shapes.js";
 import { AppError } from "../../lib/errors.js";
+import { requireOwnerPassword } from "../auth/service.js";
 
 const toLink = (link: StoredLink): AppleBridgeLink => ({ url: link.url, updatedAt: link.updatedAt.toISOString() });
 
@@ -28,6 +29,8 @@ export async function getLink(bridge: BridgeRuntime): Promise<AppleBridgeLinkAns
 }
 
 export async function saveLink(bridge: BridgeRuntime, input: AppleBridgeLinkInput): Promise<AppleBridgeLink> {
+  // First: a wrong password stores nothing and contacts nothing.
+  await requireOwnerPassword(bridge.db, input.currentPassword);
   const stored = await bridge.saveLink(new URL(input.url).origin, input.token);
   bridge.log.info("bridge: link saved");
   return toLink(stored);
@@ -61,7 +64,7 @@ export async function status(bridge: BridgeRuntime): Promise<AppleStatus> {
   }
   let raw: unknown;
   try {
-    raw = await bridge.send({ method: "GET", path: "/status", timeoutMs: BRIDGE_LIMITS.readMs }, ctx);
+    raw = await bridge.send({ method: "GET", path: "/status", timeoutMs: BRIDGE_LIMITS.readMs, maxBytes: BRIDGE_LIMITS.smallMaxBytes }, ctx);
   } catch (error) {
     if (error instanceof BridgeError && !error.transport) {
       if (error.code === "bad_token") return answer("token_refused");
@@ -74,7 +77,7 @@ export async function status(bridge: BridgeRuntime): Promise<AppleStatus> {
   const result: AppleStatus = { ...answer(read.state), accountName: read.accountName, offered: read.offered, advancedProtection: read.advancedProtection };
   if (!SESSION_STATES.includes(read.state)) return { ...result, accountName: null, offered: { reminders: false, notes: false } };
   try {
-    const sync = await bridge.send({ method: "GET", path: "/sync/status", timeoutMs: BRIDGE_LIMITS.readMs }, ctx);
+    const sync = await bridge.send({ method: "GET", path: "/sync/status", timeoutMs: BRIDGE_LIMITS.readMs, maxBytes: BRIDGE_LIMITS.smallMaxBytes }, ctx);
     result.sync = { reminders: readServiceSync(sync, "reminders"), notes: readServiceSync(sync, "notes") };
   } catch {
     // The state stands; only the sync part is unknown.
@@ -83,7 +86,7 @@ export async function status(bridge: BridgeRuntime): Promise<AppleStatus> {
 }
 
 export async function signIn(bridge: BridgeRuntime, input: AppleSignInInput): Promise<AppleSignInResult> {
-  const raw = await bridge.ask({ method: "POST", path: "/login", body: { appleId: input.appleId, password: input.password }, timeoutMs: BRIDGE_LIMITS.signInMs });
+  const raw = await bridge.ask({ method: "POST", path: "/login", body: { appleId: input.appleId, password: input.password }, timeoutMs: BRIDGE_LIMITS.signInMs, maxBytes: BRIDGE_LIMITS.smallMaxBytes });
   bridge.lastSyncAt.clear();
   if ((raw as { state?: unknown })?.state === "alive") {
     bridge.log.info("bridge: signed in");
@@ -96,19 +99,21 @@ export async function signIn(bridge: BridgeRuntime, input: AppleSignInInput): Pr
 }
 
 export async function submitCode(bridge: BridgeRuntime, input: AppleCodeInput): Promise<{ state: "alive" }> {
-  await bridge.ask({ method: "POST", path: "/login/code", body: { code: input.code, ...(input.phoneId !== undefined ? { phoneId: input.phoneId } : {}) }, timeoutMs: BRIDGE_LIMITS.codeMs });
+  const raw = await bridge.ask({ method: "POST", path: "/login/code", body: { code: input.code, ...(input.phoneId !== undefined ? { phoneId: input.phoneId } : {}) }, timeoutMs: BRIDGE_LIMITS.codeMs, maxBytes: BRIDGE_LIMITS.smallMaxBytes });
+  // Only an answer that says so counts as signed in.
+  if ((raw as { state?: unknown })?.state !== "alive") throw contractError();
   bridge.log.info("bridge: signed in");
   return { state: "alive" };
 }
 
 export async function resendCode(bridge: BridgeRuntime, input: AppleResendInput): Promise<void> {
-  if (input.phoneId === undefined) await bridge.ask({ method: "POST", path: "/login/resend", timeoutMs: BRIDGE_LIMITS.codeMs });
-  else await bridge.ask({ method: "POST", path: "/login/sms", body: { phoneId: input.phoneId }, timeoutMs: BRIDGE_LIMITS.codeMs });
+  if (input.phoneId === undefined) await bridge.ask({ method: "POST", path: "/login/resend", timeoutMs: BRIDGE_LIMITS.codeMs, maxBytes: BRIDGE_LIMITS.smallMaxBytes });
+  else await bridge.ask({ method: "POST", path: "/login/sms", body: { phoneId: input.phoneId }, timeoutMs: BRIDGE_LIMITS.codeMs, maxBytes: BRIDGE_LIMITS.smallMaxBytes });
 }
 
 /** The bridge ends the session and deletes its local copy; nothing is deleted at Apple. */
 export async function signOut(bridge: BridgeRuntime): Promise<void> {
-  await bridge.ask({ method: "POST", path: "/logout", timeoutMs: BRIDGE_LIMITS.readMs });
+  await bridge.ask({ method: "POST", path: "/logout", timeoutMs: BRIDGE_LIMITS.readMs, maxBytes: BRIDGE_LIMITS.smallMaxBytes });
   bridge.lastSyncAt.clear();
   bridge.log.info("bridge: signed out");
 }
@@ -128,7 +133,7 @@ export async function requestSync(bridge: BridgeRuntime, service: AppleService):
   // Taken before the call: simultaneous beats forward one.
   bridge.lastSyncAt.set(service, now);
   try {
-    await bridge.send({ method: "POST", path: "/sync", body: { service }, timeoutMs: BRIDGE_LIMITS.readMs, allowEmpty: true }, ctx);
+    await bridge.send({ method: "POST", path: "/sync", body: { service }, timeoutMs: BRIDGE_LIMITS.readMs, maxBytes: BRIDGE_LIMITS.smallMaxBytes, allowEmpty: true }, ctx);
     return { forwarded: true };
   } catch (error) {
     if (error instanceof BridgeError) return { forwarded: false };

@@ -14,10 +14,13 @@ export function LinkDialog({ url: current, onClose }: { url: string | null; onCl
   const { t } = useTranslation();
   const [url, setUrl] = useState(current ?? "");
   const [token, setToken] = useState("");
+  // Asked every time and kept only while the dialog is open: the server checks it before it stores or contacts anything.
+  const [currentPassword, setCurrentPassword] = useState("");
   const [show, setShow] = useState(false);
   const [invalid, setInvalid] = useState<Partial<Record<string, true>>>({});
   const done = () => {
     setToken("");
+    setCurrentPassword("");
     onClose();
   };
   const save = useSaveAppleBridge(done);
@@ -31,13 +34,16 @@ export function LinkDialog({ url: current, onClose }: { url: string | null; onCl
       dirty={url !== (current ?? "") || token !== ""}
       error={save.error ? apiErrorMessage(t, save.error, "apple") : undefined}
       onSubmit={() => {
-        const parsed = appleBridgeLinkInputSchema.safeParse({ url, token });
+        const parsed = appleBridgeLinkInputSchema.safeParse({ url, token, currentPassword });
         if (!parsed.success) return setInvalid(invalidFields(parsed.error));
         setInvalid({});
+        // The password leaves the field as the request leaves.
+        setCurrentPassword("");
         save.mutate(parsed.data);
       }}
       onClose={() => {
         setToken("");
+        setCurrentPassword("");
         onClose();
       }}
     >
@@ -73,6 +79,17 @@ export function LinkDialog({ url: current, onClose }: { url: string | null; onCl
             ),
           },
         }}
+        fullWidth
+      />
+      <TextField
+        type="password"
+        label={t("apple.link.currentPassword")}
+        value={currentPassword}
+        onChange={(e) => setCurrentPassword(e.target.value)}
+        error={!!invalid.currentPassword}
+        helperText={t("apple.link.currentPasswordHelp")}
+        autoComplete="off"
+        slotProps={{ htmlInput: { maxLength: 200 } }}
         fullWidth
       />
     </FormDialog>

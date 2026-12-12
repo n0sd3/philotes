@@ -6,6 +6,7 @@ import { apiError, routeFetch } from "../icloud/routeFetch";
 import BridgeSection from "./BridgeSection";
 import { BRIDGE_URL, PASSWORD, status, syncOf, TOKEN } from "./fixtures";
 
+const OWNER_PASSWORD = "synthetic-owner-password";
 const CHALLENGE = { trustedDevices: 2, tooManyCodes: false, securityKey: false, phones: [{ id: 1, masked: "•• •••• ••42" }] };
 const bodies = (fetchMock: ReturnType<typeof routeFetch>, path: string) =>
   fetchMock.mock.calls.filter(([url]) => String(url) === `/api/v1${path}`).map(([, init]) => (init?.body ? (JSON.parse(String(init.body)) as unknown) : null));
@@ -26,11 +27,35 @@ describe("BridgeSection", () => {
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("Bridge address"), BRIDGE_URL);
     await user.type(within(dialog).getByLabelText("Token"), TOKEN);
+    // Without the owner's Philotes password nothing is sent.
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+    expect(within(dialog).getByLabelText("Your Philotes password")).toHaveAttribute("autocomplete", "off");
+    await user.type(within(dialog).getByLabelText("Your Philotes password"), OWNER_PASSWORD);
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(bodies(fetchMock, "/apple/bridge")[0]).toEqual({ url: BRIDGE_URL, token: TOKEN });
+    expect(bodies(fetchMock, "/apple/bridge")[0]).toEqual({ url: BRIDGE_URL, token: TOKEN, currentPassword: OWNER_PASSWORD });
     await waitFor(() => expect(queryClient.getMutationCache().getAll()).toHaveLength(0));
     expect(cached(queryClient)).not.toContain(TOKEN);
+    expect(cached(queryClient)).not.toContain(OWNER_PASSWORD);
+  });
+
+  it("says the Philotes password is wrong and empties that field, keeping the link text", async () => {
+    routeFetch([
+      { path: "/apple/status", reply: { body: status({ state: "not_linked", link: null, accountName: null }) } },
+      { method: "PUT", path: "/apple/bridge", reply: apiError(400, "WRONG_PASSWORD") },
+    ]);
+    renderPage(<BridgeSection />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Link the bridge" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Bridge address"), BRIDGE_URL);
+    await user.type(within(dialog).getByLabelText("Token"), TOKEN);
+    await user.type(within(dialog).getByLabelText("Your Philotes password"), "not-the-password");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(await within(dialog).findByText("The Philotes password is wrong.")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Your Philotes password")).toHaveValue("");
+    expect(within(dialog).getByLabelText("Bridge address")).toHaveValue(BRIDGE_URL);
   });
 
   it("refuses a public http address before sending anything", async () => {
@@ -41,6 +66,7 @@ describe("BridgeSection", () => {
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText("Bridge address"), "http://bridge.example.com");
     await user.type(within(dialog).getByLabelText("Token"), TOKEN);
+    await user.type(within(dialog).getByLabelText("Your Philotes password"), OWNER_PASSWORD);
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(await within(dialog).findByText(/https outside the private network/)).toBeInTheDocument();
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
@@ -119,6 +145,41 @@ describe("BridgeSection", () => {
     await waitFor(() => expect(bodies(fetchMock, "/apple/sign-in/code")).toEqual([{ code: "123456", phoneId: 1 }]));
     await waitFor(() => expect(queryClient.getMutationCache().getAll()).toHaveLength(0));
     expect(cached(queryClient)).not.toContain("123456");
+  });
+
+  it("starts the code step clean, and keeps the browser from offering to save the Apple password", async () => {
+    routeFetch([
+      { path: "/apple/status", reply: { body: status({ state: "signed_out", accountName: null }) } },
+      { method: "POST", path: "/apple/sign-in", reply: { body: { state: "awaiting_code", challenge: CHALLENGE } } },
+    ]);
+    renderPage(<BridgeSection />);
+    const user = userEvent.setup();
+    const email = await screen.findByLabelText("Apple Account (e-mail)");
+    expect(email).toHaveAttribute("autocomplete", "off");
+    expect(screen.getByLabelText("Apple Account password")).toHaveAttribute("autocomplete", "off");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Enter your Apple Account e-mail.")).toBeInTheDocument();
+    await user.type(email, "ana@example.com");
+    await user.type(screen.getByLabelText("Apple Account password"), PASSWORD);
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    const code = await screen.findByLabelText("6-digit code");
+    expect(code).toHaveAttribute("autocomplete", "one-time-code");
+    expect(code).toHaveAttribute("aria-invalid", "false");
+    expect(screen.queryByText("Enter the 6 digits.")).not.toBeInTheDocument();
+  });
+
+  it("offers no step form once the code was accepted, while the status catches up", async () => {
+    // The status keeps saying "awaiting_code" (a slow refetch): the old form must not come back.
+    routeFetch([
+      { path: "/apple/status", reply: { body: status({ state: "awaiting_code", accountName: null }) } },
+      { method: "POST", path: "/apple/sign-in/code", reply: { body: { state: "alive" } } },
+    ]);
+    renderPage(<BridgeSection />);
+    const user = userEvent.setup();
+    fireEvent.change(await screen.findByLabelText("6-digit code"), { target: { value: "123456" } });
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(screen.queryByLabelText("6-digit code")).not.toBeInTheDocument());
+    expect(screen.queryByLabelText("Apple Account password")).not.toBeInTheDocument();
   });
 
   it("keeps the code form after a wrong code, with the field emptied, and sends again to the devices", async () => {
