@@ -7,7 +7,7 @@ import type { Reminder, ReminderStatus } from "@philotes/shared";
 import { Box, Button, Chip, Link as MuiLink, List, ListItem, ListItemText, Paper, Tab, Tabs } from "@mui/material";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { apiErrorMessage } from "../../components/apiErrorMessage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
@@ -16,6 +16,8 @@ import { LoadingState } from "../../components/LoadingState";
 import { MainContainer } from "../../components/MainContainer";
 import { PageHeader } from "../../components/PageHeader";
 import { RowActionIconButton } from "../../components/RowActionIconButton";
+import { AppleRemindersPanel } from "../apple/AppleRemindersPanel";
+import { useAppleBridge } from "../apple/api";
 import { useReminderAction, useReminders } from "./api";
 import { formatDay } from "./format";
 import { ReminderFormDialog } from "./ReminderFormDialog";
@@ -29,6 +31,12 @@ export default function RemindersPage() {
   const remove = useReminderAction();
   const [editing, setEditing] = useState<Reminder | "new" | null>(null);
   const [deleting, setDeleting] = useState<Reminder | null>(null);
+  // Apple Reminders (through the iCloud bridge) get their own source, shown only once a bridge is linked.
+  const bridge = useAppleBridge();
+  const [search, setSearch] = useSearchParams();
+  const hasBridge = !!bridge.data?.link;
+  const source = hasBridge && search.get("source") === "apple" ? "apple" : "philotes";
+  const [creatingApple, setCreatingApple] = useState(false);
 
   const closeDelete = () => {
     setDeleting(null);
@@ -36,7 +44,7 @@ export default function RemindersPage() {
   };
 
   const newButton = (
-    <Button variant="contained" startIcon={<AddIcon />} onClick={() => setEditing("new")}>
+    <Button variant="contained" startIcon={<AddIcon />} onClick={() => (source === "apple" ? setCreatingApple(true) : setEditing("new"))}>
       {t("dates.reminders.new")}
     </Button>
   );
@@ -64,6 +72,28 @@ export default function RemindersPage() {
   return (
     <MainContainer>
       <PageHeader title={t("dates.reminders.title")} actions={newButton} />
+      {hasBridge && (
+        <Tabs
+          value={source}
+          onChange={(_, value: typeof source) =>
+            setSearch((old) => {
+              const next = new URLSearchParams(old);
+              if (value === "apple") next.set("source", "apple");
+              else next.delete("source");
+              return next;
+            })
+          }
+          aria-label={t("apple.source.label")}
+          sx={{ mb: 2 }}
+        >
+          <Tab value="philotes" label={t("apple.source.philotes")} />
+          <Tab value="apple" label={t("apple.source.apple")} />
+        </Tabs>
+      )}
+      {source === "apple" ? (
+        <AppleRemindersPanel creating={creatingApple} onCreateClose={() => setCreatingApple(false)} />
+      ) : (
+        <>
       <Tabs value={status} onChange={(_, value: typeof status) => setStatus(value)} aria-label={t("dates.reminders.tabs.label")} sx={{ mb: 2 }}>
         <Tab value="open" label={t("dates.reminders.tabs.open")} />
         <Tab value="done" label={t("dates.reminders.tabs.done")} />
@@ -126,6 +156,9 @@ export default function RemindersPage() {
             })}
           </List>
         </Paper>
+      )}
+
+        </>
       )}
 
       {editing && <ReminderFormDialog reminder={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}

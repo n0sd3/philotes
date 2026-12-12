@@ -2,7 +2,7 @@
 
 Philotes é um CRM pessoal: um lugar para cuidar das pessoas da sua vida, das conversas com elas e das datas que importam. Cada pessoa instala e administra a própria instância.
 
-**Estado:** v0.5. Já cuida de pessoas, grupos, relacionamentos, datas e lembretes, diário, busca, lixeira, duplicatas e importação/exportação (vCard e JSON). A v0.2 trouxe o visual definitivo (claro e escuro, celular e computador) e as conversas: conexões com aplicativos de mensagem, conversas ligadas às pessoas, envio de texto, arquivos e áudio, reações, edição e exclusão de mensagens, arquivar, silenciar e bloquear. A v0.3 acrescenta Instagram, Messenger, Discord e Telegram, por pontes opcionais que rodam à parte (seção "Instagram, Messenger, Discord e Telegram"). A v0.4 acrescenta o e-mail do iCloud e do Gmail (seção "E-mail"). A v0.5 acrescenta a agenda e a importação de contatos do iCloud (seção "Calendário e contatos do iCloud"). Ainda não foi posta à prova no uso diário, e nenhuma conexão (WhatsApp, as das pontes, as contas de e-mail ou a conta do iCloud) foi testada com uma conta de verdade.
+**Estado:** v0.6. Já cuida de pessoas, grupos, relacionamentos, datas e lembretes, diário, busca, lixeira, duplicatas e importação/exportação (vCard e JSON). A v0.2 trouxe o visual definitivo (claro e escuro, celular e computador) e as conversas: conexões com aplicativos de mensagem, conversas ligadas às pessoas, envio de texto, arquivos e áudio, reações, edição e exclusão de mensagens, arquivar, silenciar e bloquear. A v0.3 acrescenta Instagram, Messenger, Discord e Telegram, por pontes opcionais que rodam à parte (seção "Instagram, Messenger, Discord e Telegram"). A v0.4 acrescenta o e-mail do iCloud e do Gmail (seção "E-mail"). A v0.5 acrescenta a agenda e a importação de contatos do iCloud (seção "Calendário e contatos do iCloud"). A v0.6 acrescenta os Lembretes e as Notas da Apple por meio de um programa à parte (seção "Lembretes e Notas da Apple"). Ainda não foi posta à prova no uso diário, e nenhuma conexão (WhatsApp, as das pontes, as contas de e-mail, a conta do iCloud ou a ponte do iCloud) foi testada com uma conta de verdade.
 
 ## Princípios
 
@@ -105,7 +105,26 @@ O Philotes fala com o iCloud pelos protocolos oficiais (CalDAV e CardDAV), com u
 - **Contatos: só importação.** Em Importar e exportar, "Contatos do iCloud" lê seus cartões e mostra uma prévia (o que é novo, o que parece duplicado, o que mudou no iCloud desde a última importação); nada é criado antes de você confirmar. **Nada é gravado nem apagado nos seus contatos do iCloud.**
 - **Rede.** O servidor precisa alcançar `caldav.icloud.com`, `contacts.icloud.com` e os servidores `*.icloud.com` para onde eles encaminham. A senha só é enviada por HTTPS a endereços `icloud.com`.
 
-O que esta versão não faz: Google Agenda e outros servidores, calendários assinados, convites, alarmes dos eventos como notificações do Philotes, Lembretes da Apple, gravar contatos de volta no iCloud e iCloud da China continental. Notas, Lembretes, Arquivos e Fotos do iCloud não têm protocolo oficial e ainda não entraram.
+O que esta versão não faz: Google Agenda e outros servidores, calendários assinados, convites, alarmes dos eventos como notificações do Philotes, Lembretes da Apple, gravar contatos de volta no iCloud e iCloud da China continental. Notas e Lembretes não têm protocolo oficial e estão na seção seguinte; Arquivos e Fotos ainda não entraram.
+
+## Lembretes e Notas da Apple
+
+A Apple não oferece protocolo oficial para Lembretes e Notas. O Philotes só chega a eles por meio da **ponte do iCloud**: um programa separado, em contêiner próprio e com licença própria (GPL-3.0), que **não faz parte do Philotes, não vem com ele e ainda não está publicado**. Esta parte só serve a quem já tem essa ponte instalada; sem ela, o resto do Philotes funciona igual e nada disto aparece.
+
+Leia antes de usar:
+
+- **É um acesso não oficial, com a senha principal da Conta Apple.** Diferente da agenda (senha de app, protocolo oficial), a ponte entra no iCloud como o site icloud.com faria: com o e-mail, a senha da Conta Apple e o código de dois fatores. A Apple pode mudar ou bloquear esse acesso a qualquer momento.
+- **A senha não fica no Philotes.** Ela passa pelo Philotes até a ponte só no pedido de login; não é gravada no banco, nos logs nem no navegador. Sirva o Philotes por HTTPS se o acessar de fora da sua máquina, senão a senha viaja em texto puro até ele.
+- **A sessão expira** depois de alguns dias, e é preciso entrar de novo (em geral sem novo código). Contas com Proteção Avançada de Dados não são suportadas.
+
+Como ligar: em Conexões, "Lembretes e Notas da Apple", informe o endereço da ponte e o token dela (o `BRIDGE_TOKEN`), depois entre com a Conta Apple. O Philotes precisa alcançar o contêiner da ponte pela rede do Docker; `http` simples só é aceito para endereço de rede privada ou nome de contêiner, e fora disso só `https`. Use uma ponte só para o Philotes: se a sessão da ponte pertencer a outro programa, o Philotes mostra "pertence a outro programa" e não mexe nela. Uma sessão criada pela linha de comando da ponte só é aceita se a ponte tiver sido iniciada com `BRIDGE_OWNER=999999`.
+
+- **Lembretes** (página Lembretes, aba "Lembretes da Apple"): ver as listas, criar, editar, concluir, reabrir e excluir. Excluir manda para os Apagados Recentemente da Apple e pede confirmação. As alterações são entregues à Apple pela ponte logo depois; se a Apple recusar alguma, a tela mostra quantas.
+- **Notas** (menu Mais): pastas, busca e leitura; criar nota em texto simples, mover de pasta, mandar para os Apagados Recentemente e restaurar. Notas bloqueadas ou compartilhadas são só para leitura.
+- **Nada é guardado no banco do Philotes** (só o endereço e o token da ponte) e **nada é apagado em definitivo** na Apple.
+- **Sair da Apple** pela tela faz a ponte apagar a cópia local dela; alterações que ainda não chegaram à Apple se perdem, e a tela avisa quantas são.
+
+O que esta versão não faz: editar o texto de uma nota existente, anexos, criar ou renomear pastas, mudar subtarefas e a sinalização de um lembrete, sincronizar os Lembretes da Apple com os lembretes do próprio Philotes, Arquivos (iCloud Drive) e Fotos.
 
 ## Instagram, Messenger, Discord e Telegram
 

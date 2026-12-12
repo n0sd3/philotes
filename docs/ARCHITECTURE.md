@@ -43,6 +43,7 @@ server/src/
   channels/matrix/      built-in Matrix client: Instagram, Messenger, Discord, Telegram through mautrix bridges (v0.3)
   mail/                 IMAP and SMTP for the owner's mailboxes: providers, sessions, reading, sanitiser, sending (v0.4)
   dav/                  CalDAV and CardDAV for the owner's iCloud: host rule, discovery, iCalendar, recurrences, vCards (v0.5)
+  bridge/               client of the iCloud bridge (a separate program): requests, error mapping, allow-list shapes, note HTML (v0.6)
   lib/                  errors, auth guard, pagination, text normalization, phone matching, media files, events bus, secretBox
   modules/<name>/       routes.ts, service.ts, <name>.test.ts
   modules/index.ts      registers every module (one line per module)
@@ -123,6 +124,7 @@ Deleting a person is a soft delete (`deleted_at`). Every query that lists or sea
 | `media`, `events` (v0.2) | `GET /media/:id`; SSE stream | used by `conversations` |
 | `mail` (v0.4) | mail accounts, folders, messages, actions, send, the person's e-mail, unread count, new-mail job; protocol code in `server/src/mail/` | E-mail page (`/email`), accounts section of the Connections page, Person page section |
 | `icloud` (v0.5) | iCloud accounts, calendar choices, the events of a month, event create/edit/delete, contacts import; protocol code in `server/src/dav/` | accounts section of the Connections page, iCloud events and dialogs on the Calendar page, contacts section of the Import page |
+| `apple` (v0.6) | the link to the iCloud bridge, Apple sign-in through it, Apple Reminders and Notes read and changed live; protocol code in `server/src/bridge/` | bridge section of the Connections page, Apple source of the Reminders page, Notes page (`/notes`) |
 
 The Person page is composed of sections exported by features: `web/src/features/<name>/PersonSection.tsx` exports `default function PersonSection({ personId }: { personId: string })`. The `people` feature owns the page shell and renders the sections of `relationships`, `dates` and `journal`.
 
@@ -2061,8 +2063,646 @@ Rules:
 - Any background mirroring or job; no self-heal of an `auth_error` account.
 - iCloud events in the global search, on the Today page and on the Person page.
 
+## v0.6 contract: Apple Reminders and Notes through the iCloud bridge
+
+The owner's **Apple Reminders** and **Apple Notes**. Apple offers no official protocol for them, so Philotes is a **client of the iCloud bridge**: a separate program the owner installs and runs in its own container, under its own licence (GPL-3.0). It is never bundled with Philotes. The bridge signs in to iCloud with the Apple Account password and a two-factor code, keeps its own synced copy, and answers an HTTP API protected by a bearer token.
+
+- **Live, nothing stored.** No reminder, list, note or folder is stored in Philotes. Every read asks the bridge, and the bridge answers from its own copy. The only stored value is the **link**: the bridge's URL and its sealed token.
+- **No job.** There is no background job and no SSE event in Philotes. The bridge syncs by itself. While a page is visible, the web asks it to sync every 30 s.
+- **The password.** The Apple Account password crosses Philotes once, in the sign-in request. It is stored nowhere: not in the database, not in logs, not in any client cache.
+
+This stage ports the owner's earlier private client of the bridge, cut down to one owner. **(kept)** marks behaviour learned in daily use.
+
+Dropped from that client:
+- companies, permissions and the owner-company gate;
+- queues;
+- the two-way sync of reminders with its own task table;
+- AI tools;
+- the rich note editor;
+- Drive and Photos.
+
+**Engineers own these paths.**
+
+- **Server:**
+  - `server/src/bridge/**` (protocol code), `server/src/modules/apple/**`, `server/src/test/bridgeStub.ts` and `server/scripts/bridge-dev.mjs`.
+  - Small edits to `server/src/app.ts` (the `bridgeFetch` option and the runtime) and `server/src/modules/index.ts` (one line).
+  - Small edits to `server/src/modules/auth/auth.test.ts` (the route walk) and `server/src/test/helpers.ts` (if `useTestApp` needs the option).
+  - **No migration**: the link lives in the existing `settings` table.
+- **Screens:**
+  - `web/src/features/apple/**` and `web/src/i18n/locales/*/apple.json`.
+  - Small edits to `web/src/features/connections/ConnectionsPage.tsx` (one section), `web/src/features/dates/RemindersPage.tsx` (the source tabs), `web/src/app/navigation.tsx` (one item), `web/src/routes.tsx` (one lazy page) and `docs/DESIGN.md` (below).
+- **Types:** the contract's types are already in `shared/src/apple.ts`, exported from the index. Every export starts with `apple`/`Apple`/`APPLE_`, so none clashes with v0.5's `icloud*`.
+- **Lead:** compose file, Dockerfile, README.
+
+### Dependencies
+
+**None.** Requests use Node's built-in `fetch`. The note's HTML goes through the mail module's existing sanitiser (`sanitizeMailHtml`). Due dates use `dav/zones.ts` (`ianaZone`, `wallToInstant`, `instantToWall`, `dayOfInstant`): import those functions; do not copy them.
+
+### The link (stored in `settings`)
+
+- **One row** of the existing `settings` table:
+  - key `apple_bridge`;
+  - value `{ "url": "<origin>", "secret": "<secretBox.seal(token)>" }`.
+
+  URL and sealed token sit in **one row** and are written in one statement, so a read can never pair an old URL with a new token **(kept)**. `settings.updated_at` is the link's `updatedAt`.
+- **At most one bridge.** `PUT /apple/bridge` upserts the row; `DELETE /apple/bridge` removes it.
+- **The token is never returned and never logged.**
+  - Every `PUT` carries the token again. A new URL never inherits the stored token **(kept)**, and the token never comes back to the screen, so the form always asks for both.
+- **The URL rule** (`appleBridgeUrlSchema`, checked again before every request) **(kept)**:
+  - `http:` or `https:` only;
+  - no user, no path (other than `/`), no query and no fragment.
+  - Plain `http:` only for a host on the private network: a single-label name (a container on the Docker network, e.g. `icloud-bridge`), `localhost`, or an IPv4 address in 10/8, 127/8, 172.16/12 or 192.168/16. Anything else must be `https:`, because the token and the Apple password travel there.
+  - The stored value is `new URL(url).origin`.
+- **Never exported.** No code reads the `settings` table today. Any future reader that lists, exports or backs up its rows leaves out `apple_bridge`.
+- **Unreadable secret.** If the sealed token cannot be opened (`SECRET_KEY` changed), the status is `link_unreadable` and every other route answers 409 `APPLE_LINK_UNREADABLE`. The owner saves the link again.
+- **Removing the link** sends nothing to the bridge. The bridge keeps its Apple session; the screen says so, and offers Sign out first.
+
+### Files under `server/src/bridge/`
+
+Pure protocol code, no Fastify.
+
+| File | Holds |
+|---|---|
+| `client.ts` | `BRIDGE_OWNER_ID`, `BRIDGE_LIMITS` (the one mutable object of times and sizes that tests lower), `bridgeCall(ctx, {method, path, query?, body?, timeoutMs})` → parsed JSON (object or array), and `BridgeError {code: string, status: number \| null}` |
+| `errors.ts` | `toAppError(error, context)`: a bridge error code → the Philotes `AppError` (the table below) |
+| `shapes.ts` | The allow-list readers: bridge JSON → shared types. Every field is checked by type and length; unknown fields are dropped; an item without a valid `id` is dropped, and the number dropped is logged **(kept)** |
+| `reminderIds.ts` | `toReminderId(bridgeId)` / `fromReminderId(id)`: base64url of the UTF-8 bridge id. A decoded id that is empty, over 128 characters, or holds a control character or a comma is 404 `APPLE_NOT_FOUND` |
+| `noteHtml.ts` | `noteHtml(body, runs)` → `{html, attachmentCount}` (below) |
+| `runtime.ts` | `class BridgeRuntime({db, secrets, log, fetch?, now?})`: reads the link row, opens the secret, runs `bridgeCall` with the link, and holds the live-sync memory (`lastSyncAt` per service). `buildApp` decorates it as `app.bridge` |
+
+`server/src/modules/apple/` holds `routes.ts` (every route below), the services `link.ts` (link, status, sign-in), `reminders.ts` and `notes.ts`, and the tests.
+
+### Requests to the bridge
+
+- **Address.** `new URL(path, origin)`. The path is built only from constants and from ids already validated by the shared schemas and passed through `encodeURIComponent`. Query values go through `URLSearchParams`. Before sending, the request's `origin` must equal the stored origin.
+- **Headers:** `Authorization: Bearer <token>`, `X-Company-Id: <BRIDGE_OWNER_ID>`, `Accept: application/json`, and `Content-Type: application/json` with a body.
+- **`X-Company-Id`.** The bridge is a leftover of a multi-company product. Its first client to sign in becomes the "owner" of its Apple session, and any other value gets 403 `not_owner`.
+  - Philotes sends one fixed value, `BRIDGE_OWNER_ID = "999999"` in `server/src/bridge/client.ts`, and nothing else ever.
+  - The bridge accepts 1 to 18 digits.
+  - The value decides whether Philotes can share a bridge with another client: with a different value it cannot take over (or sign out) a session that another client made.
+  - A session the bridge holds without an owner (one made by its command line) answers `owner_unknown` until the bridge is started with `BRIDGE_OWNER=999999`. The README says so.
+- **Redirects** are never followed: `redirect: "manual"`, and any 3xx is `protocol`.
+- **Deadline:** `AbortSignal.timeout(ms)`, which bounds the whole request, body included.
+- **Body cap:** the body is read through the stream and counted.
+  - Past `responseMaxBytes` the request is aborted (`too_large`).
+  - Error bodies are capped at `errorBodyMaxBytes`.
+- **Success** = 2xx **and** a JSON body without an `error` key **(kept)**. A 202 without a body counts as success only for `POST /sync`.
+- **Bridge errors are mapped by their `error` code, never by the HTTP status.** One 401 means `bad_token`; another means `bad_credentials`. The bridge's `detail` (it may carry Apple's own words) is **never** read into a message, a log or an answer.
+- **A 404 without an `error` code** means the bridge lacks the route (an older bridge): 502 `APPLE_BRIDGE_ERROR` with `details.reason: "outdated"`.
+- **Logs** carry the method, a path with every id replaced by `:id` and the query removed, the HTTP status and the bridge's error code. Never a URL with its host, the token, the Apple ID, the account name, a title, a note's text, a search, or a reminder's notes **(kept)**.
+
+**`BRIDGE_LIMITS`** (`bridge/client.ts`):
+
+| Key | Value | Used by |
+|---|---|---|
+| `readMs` | 15000 | status, sync status, lists, reads, sign-out **(kept)** |
+| `signInMs` | 45000 | `POST /login` (the whole SRP exchange with Apple) **(kept)** |
+| `codeMs` | 30000 | `/login/code`, `/login/resend`, `/login/sms` **(kept)** |
+| `noteWriteMs` | 60000 | note create, move, trash, restore. The bridge cuts its own work at 50 s and answers first **(kept)** |
+| `reminderWriteMs` | 30000 | reminder create, update, delete (the bridge only writes its local copy) |
+| `responseMaxBytes` | 32 MiB | any answer. A note's text (300,000 units) plus its formatting runs is the largest |
+| `errorBodyMaxBytes` | 64 KiB | error answers **(kept)** |
+| `pageSize` | 50 | `limit` sent on every list |
+| `liveSyncGapMs` | 25000 | the heartbeat's in-memory dedupe per service **(kept)**. The bridge itself refuses a second ask within 25 s |
+| `noteHtmlMaxRuns` | 100000 | more runs: the note is shown as plain text |
+
+### Error codes
+
+Every route that calls the bridge can answer:
+- 409 `APPLE_NOT_LINKED`, 409 `APPLE_LINK_UNREADABLE`;
+- 502 `APPLE_BRIDGE_UNREACHABLE` (`details.reason`: `network`, `timeout`, `too_large`, `protocol`);
+- 409 `APPLE_BRIDGE_TOKEN_REFUSED`, 409 `APPLE_BRIDGE_OWNED`;
+- 502 `APPLE_BRIDGE_ERROR` (`details.reason`: `outdated` or `contract`).
+
+The bridge's codes map as follows. Each Philotes code has a message in both locales under `apple.errors.<CODE>`.
+
+| Bridge `error` | Philotes | Meaning for the owner |
+|---|---|---|
+| `bad_token` | 409 `APPLE_BRIDGE_TOKEN_REFUSED` | The token does not match the bridge's |
+| `not_owner`, `owner_unknown` | 409 `APPLE_BRIDGE_OWNED` | The bridge's Apple session belongs to another client |
+| `bad_credentials` | 400 `APPLE_BAD_CREDENTIALS` | Wrong Apple Account or password |
+| `account_locked` | 400 `APPLE_ACCOUNT_LOCKED` | Apple locked the account: unlock it at Apple |
+| `bad_code`, `bad_code_format` | 400 `APPLE_BAD_CODE` | Wrong code: type it again |
+| `code_again` | 409 `APPLE_CODE_AGAIN` | Apple wants a new code: ask for one |
+| `cooling_down`, `rate_limited` | 429 `APPLE_COOLING_DOWN` | Apple is limiting attempts: wait some minutes |
+| `repair_needed` | 409 `APPLE_REPAIR_NEEDED` | Apple asks to fix the account on an Apple device |
+| `already_signed_in` | 409 `APPLE_ALREADY_SIGNED_IN` | Sign out first |
+| `no_login` | 409 `APPLE_NO_SIGN_IN` | The code form is stale: the sign-in starts again |
+| `not_connected` | 409 `APPLE_SIGNED_OUT` | No live session: sign in |
+| `paused` | 409 `APPLE_PAUSED` | Apple waits for an approval on a device (Advanced Data Protection) |
+| `not_offered` | 409 `APPLE_NOT_OFFERED` | The account does not offer the service |
+| `not_synced` | 409 `APPLE_NOT_SYNCED` | The bridge's first copy is not ready yet |
+| `not_found` | 404 `APPLE_NOT_FOUND` (`details.what`: `reminder`, `note`) | Gone, or not in the bridge's copy yet |
+| `list_not_found` | 404 `APPLE_NOT_FOUND` (`what: "list"`) | |
+| `bad_folder` | 404 `APPLE_NOT_FOUND` (`what: "folder"`) | Unknown folder (or Recently Deleted as a target) |
+| `conflict` | 409 `APPLE_REMINDER_CHANGED` | The reminder changed since he saw it: nothing was written |
+| `gone` | 409 `APPLE_REMINDER_GONE` | This create already happened and that reminder was deleted since |
+| `shared` | 409 `APPLE_NOTE_READ_ONLY` (`details.reason: "shared"`) | |
+| `in_trash` | 409 `APPLE_NOTE_READ_ONLY` (`reason: "in_trash"`) | Restore it first |
+| `not_in_trash` | 409 `APPLE_NOTE_NOT_IN_TRASH` | |
+| `note_refused` | 502 `APPLE_REFUSED` | Apple refused; nothing changed |
+| `note_unconfirmed` | 504 `APPLE_UNCONFIRMED` | No answer from Apple, and the bridge's reread did not show the change. It may or may not have happened |
+| `notes_busy`, `apple_busy`, `store_failed`, `apple_error`, `apple_unreachable`, `apple_unavailable`, `apple_timeout` | 503 `APPLE_UNAVAILABLE` | Apple or the bridge could not do it now. Nothing was changed: try again |
+| `bad_cursor` | 400 `VALIDATION_ERROR` (path `cursor`) | A stale page cursor: the list reloads from the top |
+| any other code (`bad_body`, `bad_query`, `bad_id`, `bad_title`, `bad_due`, `missing_company`, `internal`, …) | 502 `APPLE_BRIDGE_ERROR` (`reason: "contract"`) | Philotes validated first, so the bridge disagreeing is a mismatch between the two programs |
+
+### Routes (v0.6)
+
+All below `/api/v1`, behind the session. Writes need `X-Philotes-Request: 1`. The route walk in `auth.test.ts` covers them. Bodies and queries are parsed with the schemas of `shared/src/apple.ts`. A malformed `:id` is 404 `NOT_FOUND`.
+
+| Method and path | Request | Response | Bridge call(s) | Other errors |
+|---|---|---|---|---|
+| `GET /apple/bridge` | | `AppleBridgeLinkAnswer` | none | |
+| `PUT /apple/bridge` | `appleBridgeLinkInputSchema` | `AppleBridgeLink` | none | 400 |
+| `DELETE /apple/bridge` | | 204 | none | |
+| `GET /apple/status` | | `AppleStatus` (always 200) | `GET /status`, then `GET /sync/status` when a session exists | |
+| `POST /apple/sign-in` | `appleSignInInputSchema` | `AppleSignInResult` | `POST /login {appleId, password}` | 400 `APPLE_BAD_CREDENTIALS`, `APPLE_ACCOUNT_LOCKED`; 409 `APPLE_ALREADY_SIGNED_IN`, `APPLE_REPAIR_NEEDED`; 429 |
+| `POST /apple/sign-in/code` | `appleCodeInputSchema` | `{state: "alive"}` | `POST /login/code {code, phoneId?}` | 400 `APPLE_BAD_CODE`; 409 `APPLE_CODE_AGAIN`, `APPLE_NO_SIGN_IN`; 429 |
+| `POST /apple/sign-in/resend` | `appleResendInputSchema` | 204 | `POST /login/resend`, or `POST /login/sms {phoneId}` | 409 `APPLE_NO_SIGN_IN`; 429 |
+| `POST /apple/sign-out` | | 204 | `POST /logout` | |
+| `POST /apple/sync` | `appleSyncInputSchema` | `AppleSyncResult` (always 200) | `POST /sync {service}`, at most once per service per 25 s | 400 only |
+| `GET /apple/reminders/lists` | | `AppleReminderListAnswer` | `GET /reminders/lists` | |
+| `GET /apple/reminders` | `appleReminderParamsSchema` (query) | `AppleReminderPage` | `GET /reminders?view&list&q&limit=50&cursor`, then `GET /reminders/batch?ids=` with the page's top-level ids | 400 |
+| `GET /apple/reminders/:id` | | `AppleReminderDetail` | `GET /reminders/{id}` and `GET /reminders/batch?ids={id}` | 404 |
+| `POST /apple/reminders` | `appleReminderCreateInputSchema` | 201 `AppleReminderRef` (also for a repeated `clientRef`: the bridge answers it like a new one) | `POST /reminders {listId, title, notes?, dueAt?, allDay?, priority?, clientRef}` | 404 (`list`; a smart list too), 409 `APPLE_REMINDER_GONE`, 504 |
+| `PATCH /apple/reminders/:id` | `appleReminderUpdateInputSchema` | `AppleReminderUpdateResult` | `PATCH /reminders/{id} {…, baseEtag}` | 404, 409 `APPLE_REMINDER_CHANGED`, 504 |
+| `DELETE /apple/reminders/:id` | `appleReminderDeleteParamsSchema` `?etag=` | 204 | `GET /reminders/batch?ids={id}`, then `DELETE /reminders/{id}` | 404, 409 `APPLE_REMINDER_CHANGED`, 504 |
+| `GET /apple/notes/folders` | | `AppleNoteFolderAnswer` | `GET /notes/folders` | |
+| `GET /apple/notes` | `appleNoteParamsSchema` (query) | `AppleNotePage` | `GET /notes?folder&q&limit=50&cursor` | 400 |
+| `GET /apple/notes/:id` | | `AppleNote` | `GET /notes/{id}` and `GET /notes/folders` (in parallel, for `inTrash`) | 404 |
+| `POST /apple/notes` | `appleNoteCreateInputSchema` | 201 `AppleNote` (also for a repeated id: the bridge answers it like a new one) | `POST /notes {id, folder?, body}` | 404 (`folder`), 502 `APPLE_REFUSED`, 503, 504 `APPLE_UNCONFIRMED` |
+| `POST /apple/notes/:id/move` | `appleNoteMoveInputSchema` | `AppleNoteFiled` | `GET /notes/{id}`, then `POST /notes/{id}/move {folder}` | 404, 409 `APPLE_NOTE_READ_ONLY`, 502, 503, 504 |
+| `POST /apple/notes/:id/trash` | | `AppleNoteFiled` | `GET /notes/{id}`, then `POST /notes/{id}/trash` | 404, 409, 502, 503, 504 |
+| `POST /apple/notes/:id/restore` | `appleNoteRestoreInputSchema` | `AppleNoteFiled` | `GET /notes/{id}`, then `POST /notes/{id}/restore {folder?}` | 404, 409 `APPLE_NOTE_NOT_IN_TRASH`, 502, 503, 504 |
+
+- **New error codes** (400/404/409/429/502/503/504 as in the tables): `APPLE_NOT_LINKED`, `APPLE_LINK_UNREADABLE`, `APPLE_BRIDGE_UNREACHABLE`, `APPLE_BRIDGE_TOKEN_REFUSED`, `APPLE_BRIDGE_OWNED`, `APPLE_BRIDGE_ERROR`, `APPLE_BAD_CREDENTIALS`, `APPLE_ACCOUNT_LOCKED`, `APPLE_BAD_CODE`, `APPLE_CODE_AGAIN`, `APPLE_COOLING_DOWN`, `APPLE_REPAIR_NEEDED`, `APPLE_ALREADY_SIGNED_IN`, `APPLE_NO_SIGN_IN`, `APPLE_SIGNED_OUT`, `APPLE_PAUSED`, `APPLE_NOT_OFFERED`, `APPLE_NOT_SYNCED`, `APPLE_NOT_FOUND`, `APPLE_REMINDER_CHANGED`, `APPLE_REMINDER_GONE`, `APPLE_NOTE_READ_ONLY`, `APPLE_NOTE_NOT_IN_TRASH`, `APPLE_REFUSED`, `APPLE_UNCONFIRMED`, `APPLE_UNAVAILABLE`.
+- `Retry-After` is not sent with `APPLE_COOLING_DOWN`: Apple does not say how long.
+- **No SSE event.** The web invalidates its own `["apple", …]` queries after each mutation and on the heartbeat. `invalidationsFor` is unchanged.
+
+### Status and states
+
+`GET /apple/status` never fails because of the bridge.
+
+1. **No row:** `not_linked`, with no network.
+2. **Secret cannot be opened:** `link_unreadable`.
+3. **Otherwise `GET /status`:**
+   - `bad_token` → `token_refused`.
+   - `not_owner` or `owner_unknown` → `owned_elsewhere`.
+   - No usable answer (network, deadline, cap, redirect, not JSON, any other error) → `unreachable`.
+   - Otherwise the bridge's `state` word, when it is one of `signed_out`, `awaiting_code`, `alive`, `away`, `needs_code`, `needs_sign_in`. Any other word is `unreachable`.
+4. **The rest of the answer:**
+   - `accountName` (trimmed, at most 120 characters, or null);
+   - `offered.reminders` and `offered.notes` (the bridge's `services.reminders` and `services.notes` are `true`);
+   - `advancedProtection` (`advancedProtectionWaiting` is a non-empty array).
+5. **With a session** (`alive`, `away`, `needs_code`, `needs_sign_in`), `GET /sync/status` fills `sync`. For each of `reminders` and `notes`:
+   - `phase`: `first_sync` when `lastOkAt` is null, `syncing` when `running`, else `ready`;
+   - `lastError`: one of `appleSyncErrors` (an unknown word becomes `failed`), or null;
+   - `pending` and `refused`: the reminders `outbox.pending` and `outbox.refusedCount`; 0 for notes. The refused items' `reason` texts are never read: they may hold Apple's words.
+
+   A failure of this second call leaves `sync` null and does not change `state`.
+
+**What the screens make of it** (the owner's words; exact texts in the locale files):
+
+| State | Shown | Actions |
+|---|---|---|
+| `not_linked` | "Link Philotes to your iCloud bridge to see Apple Reminders and Notes." | Link |
+| `link_unreadable` | "The bridge's token can no longer be read. Enter it again." | Edit link |
+| `unreachable` | "The iCloud bridge does not answer at <url>." | Retry, Edit link |
+| `token_refused` | "The bridge refused the token." | Edit link |
+| `owned_elsewhere` | "This bridge's Apple session belongs to another program. Sign out there, or use another bridge." | Edit link |
+| `signed_out` | "No Apple Account signed in." | Sign in |
+| `awaiting_code` | the code form (a sign-in waits for its code; after a reload the challenge is unknown: one device, no phones) | Confirm, Resend, Start again |
+| `alive` | "Signed in as <accountName>"; per service: "Copying from iCloud for the first time…" (`first_sync`), "Syncing…", or "Up to date, <lastOkAt>"; `lastError` as a warning line; "<n> changes waiting to reach Apple", "Apple refused <n> changes made here" | Sign out |
+| `away` | "Apple did not answer just now. The session is kept." | Retry, Sign out |
+| `needs_sign_in` | "The Apple session expired. Sign in again (usually without a new code)." The data pages still show the bridge's last copy, marked as such | Sign in, Sign out |
+| `needs_code` | "Apple wants to confirm this access again. Sign in again to receive a code." The data pages still show the bridge's last copy | Sign in, Sign out |
+| `advancedProtection` | "Apple waits for an approval on one of your devices (Advanced Data Protection). Philotes does not support this yet." | |
+| `offered.<service>` false while `alive` | "This Apple Account does not offer <service> on iCloud." | |
+
+### Sign-in
+
+The step machine (the web's `useTransientMutation` for every step: no password, code or Apple ID is left in a mutation cache):
+
+```
+signed_out | needs_code | needs_sign_in
+  └─ POST /apple/sign-in {appleId, password} ─┬─ {state: "alive"} ─────────────────────────────► alive
+                                               └─ {state: "awaiting_code", challenge} ──► code form
+code form
+  ├─ POST /apple/sign-in/code {code, phoneId?} ─► alive      (phoneId when the code came by SMS)
+  ├─ POST /apple/sign-in/resend {}               ─► same form ("Sent again to your devices")
+  ├─ POST /apple/sign-in/resend {phoneId}        ─► same form, later codes carry that phoneId
+  ├─ APPLE_BAD_CODE                               ─► same form, field emptied
+  ├─ APPLE_NO_SIGN_IN (expired after 15 min)      ─► back to the sign-in form
+  └─ Start again                                  ─► back to the sign-in form (the next /login replaces the pending one)
+alive | away | needs_code | needs_sign_in | awaiting_code
+  └─ POST /apple/sign-out (asks first)            ─► signed_out
+```
+
+- **The password** is read from the body, sent in the one `POST /login`, and dropped. It is never logged, never put in an error, and never stored. The web empties the field as the request leaves **(kept)**. The bridge erases it from its own files after the sign-in **(kept)**.
+- **The challenge** passes through the allow-list:
+  - `trustedDevices` (≥ 0);
+  - `tooManyCodes` and `securityKey` (booleans);
+  - at most 10 `phones` `{id: safe integer ≥ 0, masked: ≤ 40 characters}`.
+
+  A `/login` answer that is neither `alive` nor a readable challenge is 502 `APPLE_BRIDGE_ERROR`.
+- **Phone ids** are integers only. `true`, `"1e3"` and `"0x10"` are refused, or an SMS could go to the wrong phone **(kept)**.
+- **Signing out:**
+  - the bridge ends the session;
+  - the bridge forgets its owner;
+  - the bridge **deletes its local copy** of Notes and Reminders.
+
+  Nothing is deleted at Apple. The confirmation says so.
+
+### Reminders
+
+**Lists** (`GET /apple/reminders/lists`): the bridge's lists, read through the allow-list.
+- `color`: the bridge's colour lower-cased when it is `#rrggbb` (an `#rrggbbaa` is cut to 7), else null.
+- `openCount` comes from `count`.
+- `smart` and `isDefault` are booleans.
+- `sections` are dropped.
+
+**The page** (`GET /apple/reminders`):
+1. `GET /reminders` with `view`, `list`, `q`, `limit=50` and `cursor`.
+2. One `GET /reminders/batch?ids=` with the top-level ids of the page (those without `parentId`, at most 50). It adds `etag` and `recurring`.
+   - A top-level id that the batch lists in `missing` gets `etag: null` (it changed meanwhile; the next heartbeat brings it back).
+   - Subtasks keep `etag: null`: the bridge writes only top-level reminders.
+3. Each item becomes an `AppleReminder`:
+   - `id`, `parentId` = `toReminderId(…)` (base64url). An item whose id is not a string is dropped.
+   - `listId` = the bridge's `listId` when it passes `appleReminderListIdSchema`, else null.
+   - `title` and `notes`: strings (empty when absent).
+   - **Due:**
+     - `allDay` true: `dueDate` = the UTC date of `due` (Apple stores an all-day date as midnight UTC of that date, whatever the zone **(kept)**), and `dueTime` = null.
+     - Timed: `dueDate` and `dueTime` = the wall day and minute of `due` in the **account time zone**.
+     - No `due`: both null.
+   - `overdue`: not completed, and (all-day: `dueDate` < today in the account zone; timed: `due` < now).
+   - `priority`: 0 → `none`, 1–4 → `high`, 5 → `medium`, 6–9 → `low`. Anything else is `none` **(kept)**.
+   - `flagged`, `completed`, `hasSubtasks`, `recurring`: booleans. `completedAt`: ISO or null.
+   - `editable` = `etag !== null`.
+
+   Dropped: `sectionId`, the raw `due`, `allDay`.
+4. `nextCursor` is passed through when it passes `appleCursorSchema`, else null.
+
+**The detail** (`GET /apple/reminders/:id`): `GET /reminders/{id}` (subtasks included) plus the batch for its etag, read the same way.
+
+**Writing.** The bridge writes its **local copy** and queues the change. Its scheduler sends the queue to Apple right after, outside the request.
+- So for reminders there is no "no answer from Apple" at write time. A change Apple refuses later shows only as a count (`sync.reminders.refused`).
+- A deleted reminder goes to Apple's Recently Deleted.
+
+| Action | Philotes sends | Outcome |
+|---|---|---|
+| **Create** | `{listId, title, notes?, dueAt?, allDay?, priority?, clientRef}` | `{id, etag}` → 201 `AppleReminderRef`, for a new reminder and for a repeated `clientRef` alike (the bridge answers both the same way) |
+| **Update** | only the fields present, plus `baseEtag` (always) | `{etag, advanced?}` → `{etag, advanced: advanced === true}` |
+| **Complete / reopen** | `PATCH {completed: true \| false, baseEtag}` | the same. Completing a repeating reminder **advances** it to its next date; it stays open, and `advanced` is true **(kept)** |
+| **Delete** | `?etag=` from the web. The bridge's DELETE takes no version, so Philotes first reads `GET /reminders/batch?ids={id}`: in `missing` → 404 `APPLE_NOT_FOUND` (a subtask is always "missing": the bridge deletes only top-level reminders, and a false "deleted" must never be reported); another etag → 409 `APPLE_REMINDER_CHANGED`, nothing deleted. Then `DELETE /reminders/{id}` | 204. A 404 from the DELETE itself (deleted meanwhile) → 404. Its subtasks go with it, to Recently Deleted |
+
+- **Mapping:**
+  - `title` is trimmed.
+  - `notes`: empty or null → `null` (removes them).
+  - `priority`: `none` 0, `high` 1, `medium` 5, `low` 9.
+  - `due: {date, time: null}` → `dueAt: "YYYY-MM-DD"`, `allDay: true`.
+  - `due: {date, time: "HH:mm"}` → `dueAt` = that wall time in the account zone as an ISO instant (`wallToInstant`; a time in the spring gap moves forward by the gap), `allDay: false`.
+  - `due: null` → `dueAt: null`.
+  - Absent fields are not sent.
+- **Create into a smart list** is refused by the bridge (`list_not_found`, it knows only real lists) → 404 `APPLE_NOT_FOUND` (`list`). The dialog offers only real lists.
+- **Idempotent create.** The web makes `clientRef` (`crypto.randomUUID()`) when the dialog opens and reuses it for every retry. The bridge never creates twice for one `clientRef` **(kept)**. A `clientRef` whose reminder was deleted since is 409 `APPLE_REMINDER_GONE`; the dialog then makes a new `clientRef` if the owner saves again.
+- **Conflict.** The bridge's 409 `conflict` → 409 `APPLE_REMINDER_CHANGED`. Nothing was written. The web rereads the detail, puts the new values in the form, and says "This reminder changed on another device. Check it and save again."
+- **No answer within `reminderWriteMs`** → 504 `APPLE_UNCONFIRMED`.
+  - **Create:** saving again with the same `clientRef` is safe.
+  - **Update:** the web rereads the detail and shows what is there now.
+  - **Delete:** deleting again is safe; when the first one went through it answers 404, which the web shows as "no longer exists".
+- **Subtasks** are shown, never written. The bridge answers 404 for them; the web never offers the actions.
+- **Flags** are shown, never written. The bridge takes no `flagged`.
+
+### Notes
+
+**Folders** (`GET /apple/notes/folders`): `{id, name, parentId, count, isTrash}` through the allow-list. A folder with an id that fails `appleNoteFolderIdSchema` is dropped. Apple's default folder (`DefaultFolder-CloudKit`, named by Apple) is listed like any other.
+
+**List** (`GET /apple/notes`): `GET /notes` with `folder`, `q`, `limit=50` and `cursor`. Items:
+- `id`, `title`, `snippet` (empty when absent), `folderId`, `pinned`, `locked`, `modifiedAt`, `hasAttachments`.
+- Order: pinned first, then the most recently changed.
+- Without `folder`, every note outside Recently Deleted; `q` too. The bridge's cursor is an offset: a sync between two pages can repeat or skip a note, and reloading from the top fixes it.
+
+**Reading** (`GET /apple/notes/:id`): `GET /notes/{id}`, then:
+- `createdAt` comes from the bridge.
+- `inTrash`: the note's `folderId` is the folder with `isTrash` in `GET /notes/folders`, asked in parallel.
+- `html` and `attachmentCount` come from `noteHtml(body, runs)`. A locked note (`body` null) gives `html: null` and `attachmentCount: 0`.
+- **The bridge sends no HTML.** It sends the plain text (`body`, `\n` between lines; each attachment is one U+FFFC) and, when it could read them, the formatting **runs** in canonical form: `[{length, style, indent, checked, start, quote, bold, italic, underline, strike, link, attachment, emphasis}]`, where `length` counts UTF-16 units.
+
+**`noteHtml(body, runs)`** (`bridge/noteHtml.ts`) builds HTML from those, then passes it through `sanitizeMailHtml`. It never passes any markup from the bridge.
+
+1. **Runs and plain text.** Runs are used only when they are an array of at most `noteHtmlMaxRuns` objects whose lengths add up to `body.length`. Otherwise the note is plain text: one `<div>` per line, with every character escaped.
+2. **A line's paragraph setting** comes from the run that covers its last unit (the `\n`, or the last character) **(kept)**: `style`, `indent` (0–8 used), `checked`, `start` and `quote`.
+3. **Line by style:**
+
+   | `style` | HTML |
+   |---|---|
+   | 0 (title) | `<h1>` |
+   | 1 (heading) | `<h2>` |
+   | 2 (subheading) | `<h3>` |
+   | 4 (monospaced) | consecutive lines in one `<pre>` |
+   | 100 (bullet) | `<div>` starting with "• " |
+   | 101 (dash) | `<div>` starting with "– " |
+   | 102 (numbered) | `<div>` starting with "<n>. ". `n` counts the consecutive numbered lines at the same indent, from `start` (default 1) |
+   | 103 (checklist) | `<div>` starting with "☑ " when `checked`, "☐ " otherwise |
+   | none or any other | `<div>` (an empty line: `<div><br></div>`) |
+
+   - No `<ol>`, `<ul>` or `<input>`: the sanitiser keeps neither `start` nor form controls, and the text prefixes need neither.
+   - `indent` n > 0 adds `style="margin: 0 0 0 <24·n>px"`.
+   - Consecutive lines with `quote` sit in one `<blockquote>`.
+4. **Inside a line:**
+   - `bold` → `<strong>`, `italic` → `<em>`, `underline` → `<u>`, `strike` → `<s>`;
+   - `link` → `<a href>`, only when it starts with `http:`, `https:`, `mailto:` or `tel:`; otherwise the text alone;
+   - `emphasis` (Apple's highlight colours) is dropped.
+5. **Attachments.** Each U+FFFC becomes the text "📎" and counts in `attachmentCount`. The bridge gives only ids, never names or contents. The reader says how many attachments the note has, to see on an Apple device.
+6. **Sanitising.** `sanitizeMailHtml(html).html` is the answer: the mail module's sanitiser is the last barrier. Its `truncated` (the input cap, `MAIL_LIMITS.sanitizerInputMaxChars`, can be reached by a long, heavily formatted note) becomes `AppleNote.truncated`.
+
+The web shows it in `features/mail/MessageFrame` (a sandboxed frame without scripts; links open in a new tab), with `loadImages` false. That adds no new HTML sink.
+
+**Writing.** The bridge writes **at Apple**, within the request: one note write at a time, rereading the note first, never a permanent delete **(kept)**.
+
+| Action | Philotes sends | Rules |
+|---|---|---|
+| **Create** | `POST /notes {id, folder?, body}` | `body` = `text` with `\r\n`/`\r` turned into `\n` and every U+FFFC removed; blank after that → 400 `VALIDATION_ERROR` (path `text`). `folder` absent → Apple's default folder. Recently Deleted or an unknown folder → the bridge's `bad_folder` → 404 `APPLE_NOT_FOUND` (`folder`). The answer is the note as Apple now has it, read like `GET /apple/notes/:id` → `AppleNote` |
+| **Move** | `POST /notes/{id}/move {folder}` | Recently Deleted as a target → the bridge's `bad_folder` → 404 (`folder`). A note already there answers success without writing **(kept)** |
+| **Trash** | `POST /notes/{id}/trash` | To Recently Deleted, where Apple keeps it 30 days. **Never** a permanent delete (Philotes has no route for it) |
+| **Restore** | `POST /notes/{id}/restore {folder?}` | From Recently Deleted to `folder`, or Apple's default folder. A note not in Recently Deleted → 409 `APPLE_NOTE_NOT_IN_TRASH` |
+
+- **Read-only notes.** Before move, trash or restore, Philotes reads `GET /notes/{id}` (the bridge's copy: fast, no Apple call):
+  - unknown → 404;
+  - `locked` → 409 `APPLE_NOTE_READ_ONLY` (`locked`), before any write.
+  - A note in Recently Deleted can only be restored: the bridge answers `in_trash` to a move, → 409 `APPLE_NOTE_READ_ONLY` (`in_trash`).
+  - **Shared** notes cannot be seen on reading (the bridge's copy does not know). The bridge finds out when it writes and answers `shared` → 409 `APPLE_NOTE_READ_ONLY` (`shared`). Nothing changes.
+- **Idempotent create.** The web makes the id (`crypto.randomUUID().toUpperCase()`, the form Apple uses) when the dialog opens and reuses it for every retry. The bridge never creates two notes with one id **(kept)**.
+- **No answer from Apple:**
+  - The bridge itself rereads the note at Apple before it answers. If the change is not visible there, it answers `note_unconfirmed` → 504 `APPLE_UNCONFIRMED` **(kept)**.
+  - When **Philotes'** deadline (`noteWriteMs`) passes first, Philotes rereads once through `GET /notes/{id}`:
+    - **create:** the note exists → 201 with it;
+    - **move, trash, restore:** its `folderId` is the target (for trash, a folder with `isTrash`) → success.
+    - Otherwise → 504 `APPLE_UNCONFIRMED`.
+  - The web says "It may have been done; it will show after the next sync." Trying again is safe: the same id cannot create twice, and filing a note where it already is writes nothing.
+- `APPLE_REFUSED` (Apple said no) and `APPLE_UNAVAILABLE` (busy, or Apple unreachable before writing) mean nothing changed.
+
+### The heartbeat
+
+- **The web.** `useAppleLiveRefresh(service)` runs while a page of that service is mounted, the tab is visible, and the status is `alive`. **(kept)**
+  - On mount, and every 30 s, it posts `POST /apple/sync {service}`, then invalidates `["apple", service]` and `["apple", "status"]`.
+  - It stops when the tab is hidden. When the tab shows again, it beats at once.
+  - One beat at a time; errors are silent.
+- **The server.** It forwards a beat only when the last forward for that service is 25 s old or more. The slot is taken **before** the call, so simultaneous beats forward one.
+  - It answers `{forwarded}` and never fails because of the bridge (unlinked, unreachable, `rate_limited`, `not_connected`: `forwarded: false`).
+  - The memory is lost on restart; the bridge's own 429 covers that **(kept)**.
+
+### Screens
+
+**Query keys.** All start with `"apple"`:
+- `["apple", "bridge"]`, `["apple", "status"]`;
+- `["apple", "reminders", "lists"]`, `["apple", "reminders", "page", params]` (`useInfiniteQuery`), `["apple", "reminders", "item", id]`;
+- `["apple", "notes", "folders"]`, `["apple", "notes", "page", params]` (`useInfiniteQuery`), `["apple", "notes", "item", id]`.
+
+**Rules:**
+- `retry: false` everywhere: every error state has its own Retry.
+- A link change, sign-in or sign-out invalidates `["apple"]`.
+- A reminder write invalidates `["apple", "reminders"]` and `["apple", "status"]`.
+- A note write invalidates `["apple", "notes"]`.
+- Every write is a `useTransientMutation`, and the item queries have `gcTime: 0`.
+- After `APPLE_SIGNED_OUT`, `APPLE_BRIDGE_TOKEN_REFUSED`, `APPLE_BRIDGE_OWNED` or `APPLE_BRIDGE_UNREACHABLE`, the page refetches `["apple", "status"]`.
+
+**The states every data page shows** (above its content; `GET /apple/bridge` first, then `GET /apple/status`):
+
+| Condition | What shows |
+|---|---|
+| no link | `EmptyState` "Apple Reminders and Notes need the iCloud bridge", with a link to `/connections#apple` |
+| status loading | `LoadingState` |
+| `unreachable`, `token_refused`, `owned_elsewhere`, `link_unreadable`, `signed_out`, `awaiting_code` | `EmptyState` with the state's sentence and a link to `/connections#apple` (no data call is made) |
+| `needs_code`, `needs_sign_in`, `away` | a warning `Alert` with the state's sentence (and the link). The data still loads: the bridge answers from its last copy. On the reminders page: "Changes wait until you sign in again" |
+| `alive`, service not offered | `EmptyState` "This Apple Account does not offer <service>" |
+| `alive`, `sync.<service>.phase === "first_sync"`, or a data call answering `APPLE_NOT_SYNCED` | `EmptyState` "Copying your <service> from iCloud for the first time. This page fills in by itself." (`aria-live="polite"`); the heartbeat keeps going |
+| `sync.reminders.pending > 0` | a `caption` line "<n> changes waiting to reach Apple" |
+| `sync.reminders.refused > 0` | a warning `Alert` "Apple refused <n> changes made here; they are not on your devices." |
+| data call failed | `ErrorState` with Retry and `apiErrorMessage(t, error, "apple")` |
+
+**Connections page** (`ConnectionsPage` renders `features/apple/BridgeSection` after the iCloud accounts section; anchor `id="apple"`). The section is "Apple Reminders and Notes" (`h2`).
+
+1. **The link:**
+   - Not linked: the text "Philotes reads and changes your Apple Reminders and Notes through the iCloud bridge, a separate program you install yourself." and a "Link the bridge" button.
+   - Linked: the URL, the state line, and the row actions Edit link and Remove link. Remove asks first: "Philotes forgets the bridge. The bridge stays signed in to Apple; sign out first if you want that too."
+2. **The link dialog** (`FormDialog`):
+   - **URL**, with placeholder `http://icloud-bridge:8080`;
+   - **Token**: masked, with show/hide, never prefilled. Helper: "The bridge's BRIDGE_TOKEN. Once saved it is never shown again.";
+   - validated with `appleBridgeLinkInputSchema`. Saving invalidates `["apple"]`.
+3. **Apple sign-in**, under the link, by state (the table in "Status and states"):
+   - **Before the form, always visible, the honest explanation** (`Alert` severity info), in the locale files:
+     - "Unlike the calendar, which uses an app-specific password and Apple's official protocol, Reminders and Notes have no official way in. The iCloud bridge, a separate program you installed, signs in the way the iCloud website does, with your Apple Account's own password."
+     - "Your password goes through Philotes to the bridge for this sign-in only. Philotes stores it nowhere, and the bridge erases it once you are signed in."
+     - "Apple ends this session after some days. Then you sign in here again, usually without a new code."
+     - "Accounts with Advanced Data Protection are not supported."
+   - **Sign-in form** (`signed_out`, `needs_code`, `needs_sign_in`):
+     - Apple Account (e-mail) (`autoComplete="username"`);
+     - Password (masked, `autoComplete="current-password"`, emptied when the request leaves);
+     - Sign in (`loading`, up to about 45 s).
+   - **Code form** (`awaiting_code`, or a challenge from the sign-in):
+     - the line "Apple sent a code to <n> device(s)", or "No device got the code: ask for an SMS";
+     - warnings for `tooManyCodes` and `securityKey`;
+     - the 6-digit field (`inputMode="numeric"`, `autoComplete="one-time-code"`);
+     - Confirm; Start again;
+     - "Didn't get it?": "Send again to my devices" and one "SMS to <masked>" button per phone, each on its own line. After an SMS, the line says where the code went, and Confirm sends that `phoneId`.
+   - **Signed in:** "Signed in as <accountName>", the per-service lines, and Sign out. Sign out asks first: "Sign out of Apple in the bridge? The bridge deletes its copy of your Notes and Reminders. Nothing is deleted on your devices or in iCloud." When `sync.reminders.pending > 0` it adds, as a warning: "<n> changes made here have not reached Apple yet and will be lost." (The bridge's sign-out deletes its local copy, and the send queue lives there.)
+   - While a sign-in step is in flight, the section does not refetch the status: the bridge holds its lock for the whole exchange with Apple, and a status read meanwhile would time out and show `unreachable`.
+4. **Errors** show inside the form as an error `Alert` (`apiErrorMessage(t, error, "apple")`).
+   - `APPLE_NO_SIGN_IN` returns to the sign-in form.
+   - `APPLE_ALREADY_SIGNED_IN` refetches the status.
+
+**Reminders page** (`/reminders`, `RemindersPage`):
+- **Source tabs.** When `GET /apple/bridge` has a link, a first `Tabs` row offers "Philotes" and "Apple Reminders". The choice is in the URL (`?source=apple`), so it can be linked and Back works.
+  - Without a link the page renders exactly as before, with no tabs and no other call.
+  - The "Philotes" source is today's page unchanged: its Open/Done tabs and dialog.
+  - The two never mix: no Apple reminder appears among Philotes' own, and the reverse.
+- **"New reminder"** in the header acts on the visible source.
+- **The Apple source** (`features/apple/AppleRemindersPanel`):
+  - **Controls row:** a "Show" select (views: All, Today, Scheduled, Flagged, Completed; then the lists, each with its colour dot and open count; then the smart lists) and a search field (debounced). The default is All.
+  - **States:** the table above.
+  - **List** (`Paper` + `List`, like the Philotes source). Each row shows:
+    - a Complete (or Reopen) `RowActionIconButton` for `editable` rows;
+    - the title, and "(No title)" when empty;
+    - secondary text: the due date (`formatDay` for all-day, plus `dueTime`; red with an "Overdue" chip when `overdue`), the list's name (in views), "Repeats" when `recurring`, priority as "!", "!!", "!!!" with an accessible name, a flag icon with an accessible name, and the notes' first line;
+    - Edit and Delete row actions for `editable` rows.
+  - **Subtasks.** A subtask whose parent is loaded sits under it, indented. One whose parent is not loaded shows alone with "Subtask". Subtasks have no actions.
+  - **Paging and empty.** "Load more" while `nextCursor`. Empty: "Nothing here", or "No reminders match" with a search.
+- **Reminder dialog** (`features/apple/AppleReminderDialog`, `FormDialog`):
+  - **Create:** List (a select of real lists; the default list first), Title, Notes (multiline), Due date (optional), Time (optional, needs a date), Priority (None/Low/Medium/High). Validated with `appleReminderCreateInputSchema`.
+  - **Edit:** opening fetches the detail (`LoadingState` meanwhile, `ErrorState` with Retry). The same fields without List; the flag read-only when set; the subtasks listed read-only. Only the changed fields are sent, with `baseEtag`.
+  - **Delete** (`startAction`, outlined, destructive) asks first: "Delete this reminder? It goes to Recently Deleted on your Apple devices." When `hasSubtasks`, it adds "Its subtasks go with it." It sends `?etag=` of the detail; the row's Delete sends the row's etag.
+  - **Errors:**
+
+    | Error | Behaviour |
+    |---|---|
+    | `APPLE_REMINDER_CHANGED` | the detail refetches, the form remounts on the new values, and a warning says "This reminder changed on another device. Check it and save again." |
+    | `APPLE_NOT_FOUND` | the dialog closes, the page shows "The reminder no longer exists", and the list refetches |
+    | `APPLE_UNCONFIRMED` on create | "It may have been saved. Saving again is safe." (same `clientRef`) |
+    | `APPLE_REMINDER_GONE` | "This reminder was created and deleted since." The next save uses a new `clientRef` |
+    | anything else | an error `Alert` in the dialog |
+
+  - **Complete and reopen** from the row are `PATCH {completed, baseEtag}`. On `APPLE_REMINDER_CHANGED` the list refetches and a warning says the reminder changed. A repeating reminder simply shows its next date after the refetch.
+
+**Notes page** (`/notes`, `features/apple/NotesPage`, lazy; `/notes/:noteId` is the same component with a note open):
+- **Navigation.** One `NAV_ITEMS` entry `{ to: "/notes", labelKey: "apple.notes.title", shows: [] }` right after Journal. It sits in "More" on every surface; the top bar is full.
+- **Header:**
+  - a search field (`searchFirst`; `q` in the URL);
+  - a Folder select (`folder` in the URL): "All notes" (default), then the folders indented by `parentId`, each with its count, then Recently Deleted;
+  - "New note" (contained, last), disabled in Recently Deleted.
+- **Layout.**
+  - From 900 px: list and reader side by side (list 360 px, reader the rest), like Conversations.
+  - Below 900 px: the list, then the reader as the whole page with a Back button.
+- **List** (`List` of `ListItemButton`, the selected one `selected`):
+  - the title, or "(No title)";
+  - a pin icon when pinned, a lock icon when locked, a clip icon when it has attachments, each with an accessible name;
+  - the snippet (two lines at most) and the modified date.
+  - "Load more" while `nextCursor`.
+  - Empty states: "No notes in this folder", "No notes match", "Recently Deleted is empty".
+- **Reader:**
+  - the title (`h2`); the folder's name; the modified date;
+  - chips "Locked", "Pinned", "In Recently Deleted";
+  - the body in `MessageFrame`. A locked note shows instead "This note is locked. Open it on an Apple device."
+  - With `attachmentCount > 0`: "This note has <n> attachment(s). Open it on an Apple device to see them."
+  - With `truncated`: "This note is too long to show in full here."
+  - The reader states that editing notes is not possible in Philotes yet.
+  - **Actions** (header of the reader):
+    - **Move** opens a `BaseModal` with a folder list (no Recently Deleted, not the current folder).
+    - **Delete** asks first: "Move this note to Recently Deleted? Apple keeps it there for 30 days."
+    - **Restore** (only in Recently Deleted) opens the folder list, with "Notes" first.
+
+    Locked notes have no actions; notes in Recently Deleted have only Restore.
+- **New note** (`FormDialog`):
+  - Folder (the current folder unless it is Recently Deleted or "All notes", then Apple's default);
+  - Text (multiline), with the helper "The first line becomes the title".
+  - Validated with `appleNoteCreateInputSchema`; the id is made when the dialog opens.
+  - On success the new note opens.
+  - `APPLE_UNCONFIRMED`: "It may have been created; it will show after the next sync. Saving again is safe."
+- **Errors** of move, trash and restore show as an error `Alert` in the reader. `APPLE_NOTE_READ_ONLY` uses `apple.readOnly.<reason>`.
+
+**DESIGN.md.** The screens engineer adds the Notes item to the "More" list of the Navigation section, and an "Apple Reminders and Notes" heading that records:
+- the reminder list's colour dot (like calendars);
+- the source tabs of the reminders page;
+- the notes layout.
+
+### Tests
+
+`S` = `tools/check.sh test-server`, with `server/src/test/bridgeStub.ts` and the real database. `W` = `tools/check.sh test-web`.
+
+**The stub.** `createBridgeStub(options?)` returns `{ fetch, state, calls }`:
+- `fetch` is an in-memory fake that speaks the bridge's HTTP API: token, `X-Company-Id` owner, states, sign-in with one fixed code, lists, reminders with subtasks and etags, folders, notes with runs, `not_synced`, the outbox counts, and every error code above.
+- `calls` records each request: method, path, query, headers and body.
+- Switches cover: a hung answer (for deadlines), an oversized body, a redirect, a non-JSON body, and a network error.
+
+`buildApp` gains `bridgeFetch?: typeof fetch` (default: the global `fetch`), and `main.ts` passes nothing. Tests set the link through `PUT /apple/bridge` with `http://icloud-bridge:8080` and the stub's token.
+
+| # | Trap | Required behaviour | Test |
+|---|---|---|---|
+| 1 | Token and password leaving the bridge | Every request goes to the stored origin; no redirect is followed; a public `http:` URL is refused by the schema; no request is sent when the URL in the row fails the rule | S |
+| 2 | Secrets | No answer carries the token or the sealed value. Captured logs of a sign-in, a failed sign-in, a note read, a reminder write and a search carry neither the password, the token, the Apple ID, the account name, a title, a note's text nor the search | S |
+| 3 | Owner header | Every request carries `X-Company-Id: <BRIDGE_OWNER_ID>`; `not_owner` → `owned_elsewhere` / 409 `APPLE_BRIDGE_OWNED` | S |
+| 4 | Error mapping | Each row of the table, by code: two 401s (`bad_token`, `bad_credentials`) map differently; `detail` never shows up | S (table) |
+| 5 | Hostile bridge | A body over the cap, a trickling body, a 3xx, non-JSON, a 2xx with `error` → `APPLE_BRIDGE_UNREACHABLE` with the right reason; status never fails | S |
+| 6 | Sign-in machine | alive at once; code by device; resend; SMS then code with `phoneId`; wrong code keeps the form; `no_login`; `already_signed_in`; phone id `"1e3"` refused | S + W |
+| 7 | Not synced | Data routes before the first pass → 409 `APPLE_NOT_SYNCED`; status `first_sync` | S |
+| 8 | Reminder etags | The page carries etags from one batch call; a subtask has `etag: null` and `editable: false`; a stale `baseEtag` → 409 `APPLE_REMINDER_CHANGED` and nothing changes in the stub; DELETE with a stale etag → 409 and no DELETE sent; DELETE of a subtask → 404 and no DELETE sent | S |
+| 9 | Idempotent create | The same `clientRef` twice → one reminder in the stub; `gone` → 409 `APPLE_REMINDER_GONE`; the same note id twice → one note | S |
+| 10 | Dates | All-day at UTC midnight shows its own date in a zone west of UTC; a timed due in the account zone round-trips; a spring-gap time moves forward; priority 0/1/3/5/7/9 read and none/low/medium/high written | S (table) |
+| 11 | Recurring complete | `advanced: true` passes through; the reminder stays open | S |
+| 12 | Note HTML | Headings, mono, bullet, dash, numbered from `start`, checklist, indent, quote, bold/italic/underline/strike, `javascript:` and `data:` links dropped, `<script>` in the text shown as text, U+FFFC counted, runs that do not add up → plain text, locked → null | S (table) |
+| 13 | Note filing | Trash, move and restore send the right bridge route; locked → 409 before any write; Recently Deleted as a move target → 404; `shared` → 409; a Philotes deadline followed by a reread that shows the note in place → success, otherwise 504 | S |
+| 14 | No permanent delete, no bulk | The stub fails the test on any request to a route Philotes must never call (`/notes/{id}/save`, `/notes/{id}/attach`, `/notes/folders` POST, `/notes/folders/{id}/rename`, `/drive/*`, `/photos/*`) | S |
+| 15 | Heartbeat | Two beats within 25 s forward once; a bridge error answers `forwarded: false` | S |
+| 16 | Screens | The connections section in every state; the honest explanation shown before the password field; the reminders source tabs only with a link; the notes reader with a locked note and a note in Recently Deleted; conflict handling in the reminder dialog | W |
+
+**The development fake bridge.** `server/scripts/bridge-dev.mjs` is plain Node with no dependency. The lead runs it for screen captures.
+- **Listening:** on `0.0.0.0:${BRIDGE_DEV_PORT:-8787}`.
+- **Token:** fixed, `philotes-dev-bridge-token-0123456789abcdef`.
+- **Sign-in:**
+  - any Apple ID with the password `wrong` → `bad_credentials`;
+  - any other password → `awaiting_code`, with 2 devices and one phone `•• •••• ••42`;
+  - the code `123456` → `alive`.
+- **Data:** in memory and synthetic. Three lists (one smart) and a dozen reminders (overdue, all-day, timed, recurring, flagged, with subtasks). Folders "Notes", "Recipes", "Travel" (one nested) and Recently Deleted. Notes with headings, lists, a checklist, a link, a locked note, and one with an attachment.
+- **First sync:** the data routes answer `not_synced` for the first 10 seconds after a sign-in.
+- **Switches** by `POST /_dev/mode {"mode": "normal" | "expired" | "unreachable" | "not_synced"}`:
+  - `expired`: `/status` says `needs_sign_in`;
+  - `unreachable`: every other route closes the connection;
+  - `not_synced`: as after a sign-in.
+
+  The mode route needs no token.
+
+### Decisions made for v0.6
+
+- **A client, not a copy.** Philotes reads and writes through the bridge and stores only the link. No memo, job, SSE event or migration.
+- **The link lives in `settings`** (key `apple_bridge`), as one row holding the URL and the sealed token. It is set on screen, never by an environment variable.
+- **HTML for notes is built by Philotes** from text and runs, and the mail sanitiser runs over it. The bridge sends no HTML. Attachments are counted placeholders, because the bridge does not give their names.
+- **Reminder ids go base64url in paths**, because they carry a slash. Note and folder ids are path-safe as they are.
+- **Etags come from one batch call per page.** The bridge's list does not carry them.
+- **Delete checks the etag first.** The bridge's DELETE takes no version and answers 404 for a subtask; Philotes reads the batch before deleting, so a changed reminder is never deleted and a subtask is never reported as deleted.
+- **Sign-out warns about queued reminder changes,** which the bridge's sign-out discards with its copy.
+- **Reminder writes are queued by the bridge.** Philotes reports what is waiting and how many changes Apple refused, never the refusal texts.
+- **Shared notes are refused at write time,** because only the bridge's write learns that a note is shared.
+- **Locked notes are refused by Philotes** before any write.
+- **Plain http only to private hosts.** It is the earlier client's rule, and it fits the "container on a private network" case K1 describes.
+- **`BRIDGE_OWNER_ID` is a value of Philotes' own,** so Philotes never takes over another client's session on a shared bridge. The lead confirms the value.
+
+### Gaps of v0.6
+
+- **Drive and Photos** (next stage).
+- **Notes:**
+  - editing a note's text or formatting, which needs a rich editor and paragraph-level conflicts;
+  - attachments: names, contents, adding them;
+  - creating, renaming or deleting folders;
+  - pinning; locked notes; Apple's highlight colours.
+- **Reminders:**
+  - sync with Philotes' own reminders;
+  - writing subtasks;
+  - changing the flag (the bridge cannot);
+  - moving a reminder to another list;
+  - sections of a list;
+  - alarms, locations, URLs, images and tags of reminders.
+  - The bridge's "Today" view follows the bridge's time zone, not the account's.
+- Advanced Data Protection. More than one Apple Account, or more than one bridge.
+- Installing, building, starting or updating the bridge from Philotes; any self-check of the bridge's version.
+- Showing Apple's reasons for a refused reminder change (only the count is shown).
+- Reminders and Notes in the global search, on the Today page and on the Person page.
+- Any bulk action, and any permanent delete on Apple's side.
+
+### Decisions made while building v0.6
+
+Screens (web):
+
+- **Data pages ask `GET /apple/status` only.** It already carries the link and answers `not_linked` without network, so the Reminders panel and the Notes page do not also call `GET /apple/bridge`. Only the Reminders page calls `GET /apple/bridge`, to decide whether the source tabs exist; while that call is loading or has failed, the page renders exactly as before, with no tabs.
+- **Status polling on the Connections page.** While a service's sync phase is not `ready`, the section asks the status again every 5 s (a first copy takes a while); it never asks while a sign-in step is in flight, and never refetches on window focus then (the bridge's lock would make the read look `unreachable`). The data pages share that same status query, so they too ask every 5 s while a first copy runs, and every 30 s through the heartbeat otherwise.
+- **The heartbeat refreshes lists, not the item being edited.** It invalidates `["apple", service, "page"]`, the list of reminder lists or note folders, and the status, but not `["apple", "reminders", "item", id]`: a form must not change under the owner's hands. A conflict rereads the item on purpose.
+- **Edit link and Remove link are text buttons** under the bridge's address (not row icons), so each name exists once.
+- **Complete shows at once and can be undone.** The row switches to its done look while the PATCH runs; the snackbar offers Undo, which sends the new etag the PATCH answered with. A repeating reminder (`advanced`) says it moved to its next date and offers no Undo.
+- **Ids made in the browser** (`clientRef`, note id) use `crypto.randomUUID` and fall back to `getRandomValues` (a UUID v4), because a plain-HTTP LAN address is not a secure context and has no `randomUUID`.
+- **"Notes" as the default folder.** The note pickers list Apple's default folder (`DefaultFolder-CloudKit`) once, as "Notes", meaning "send no `folder`"; the folder is not repeated further down the list.
+- **Notes page header.** Search, the folder select and "New note" sit at the top of the list pane (as the Mail page puts its search in the list pane), not above both panes.
+- **The header's "New reminder" while the Apple source is blocked** (signed out, unreachable) opens nothing: the panel that owns the dialog renders only when the bridge can answer. The state sentence and its link to the Connections page are what the owner sees.
+- **Reminder views and lists** are one "Show" select: Apple's five views, then the owner's lists (a list shows its open reminders; completed ones are the "Completed" view).
+
+Server:
+
+- **No migration.** The stage's task asked for a `bridge` migration; the contract keeps the link in the existing `settings` table, so `schema.ts` is unchanged and no migration was generated. Nothing reads `settings` generically today (the transfer export does not walk it).
+- **`BridgeError` has a third field, `transport`.** True for `network`, `timeout`, `too_large`, `protocol` and `outdated`, so a bridge that answered `{"error":"timeout"}` is never mistaken for Philotes' own deadline. A bridge `error` value counts only when it matches `^[a-z][a-z0-9_]{0,63}$`; any other non-2xx without a usable code is `protocol` (a 404 is `outdated`).
+- **A stored URL that fails the URL rule** (written by hand, or under an older rule) is treated like an unreadable token: status `link_unreadable`, every route 409 `APPLE_LINK_UNREADABLE`, and no request is sent.
+- **Malformed ids.** A `:id` that fails the shared schema is 404 `NOT_FOUND`, like every route. A reminder id that is well-formed base64url but is not the canonical spelling, or decodes to an id the bridge cannot take back (empty, over 128, control character, comma), is 404 `APPLE_NOT_FOUND` (`what: "reminder"`). A reminder the bridge lists with such an id is dropped by the allow-list.
+- **An empty reminder page asks no batch.** The bridge answers 400 `bad_query` to an empty `ids`.
+- **Strings are cut, not refused.** Titles (reminders 2,000, notes 1,000), names (500), snippets (1,000), reminder notes (100,000) and the account name (120) are truncated; only an item without a usable id is dropped.
+- **Reminder create body.** `priority` is always sent (`none` → 0); `notes` only when not empty; `dueAt`/`allDay` only with a due.
+- **Delete timeouts.** A deadline on the batch read before a delete is `APPLE_BRIDGE_UNREACHABLE` (nothing was asked to change); a deadline on the `DELETE` itself is 504 `APPLE_UNCONFIRMED`.
+- **Note HTML lines.** A final `\n` in a body opens no new, empty line. Numbered lines count per indent level from the run's `start` (default 1); any line that is not numbered resets every counter.
+- **Note filing bodies.** Trash sends no body; restore without a folder sends `{}`. After Philotes' deadline, a restore without a folder counts as done when the note is in `DefaultFolder-CloudKit`; a trash, when its folder is the one with `isTrash` (one more `GET /notes/folders`).
+- **A created note is never `inTrash`** (a create cannot target Recently Deleted), so the create answer does not ask for the folders.
+- **The heartbeat** answers `forwarded: false` without taking a slot when no link is stored or it cannot be opened. Saving or removing the link, signing in and signing out clear the slots.
+- **`POST /login/resend` sends no body**; `/login/sms` sends `{phoneId}`.
+- **Logs.** A failed request logs one warning (`bridge: request failed`, with method, path with ids as `:id`, status and code); writes and sign-in steps log one line without content; the allow-list logs `{what, dropped}`. Nothing else.
+- **Development fake bridge** (`server/scripts/bridge-dev.mjs`): `GET /health` is open; while signed out or waiting for a code its data routes answer `not_synced`; `POST /_dev/mode {"mode":"not_synced"}` restarts the 10 s first copy; `expired` reports `needs_sign_in` until the next sign-in.
+
 ## Not built yet
 
-Tasks, cloud notes/files/photos, assistant, automation, Pix, voice calls, external integrations, two-way CardDAV sync, network graph, map, gifts and loans, API tokens, two-factor authentication, PWA offline mode. The data model leaves room for them; do not build stubs for them.
+Tasks, cloud files and photos (Drive and Photos through the iCloud bridge), assistant, automation, Pix, voice calls, external integrations, two-way CardDAV sync, network graph, map, gifts and loans, API tokens, two-factor authentication, PWA offline mode. The data model leaves room for them; do not build stubs for them.
 
 Gaps of v0.2 conversations: typing indicators and read receipts sent to the channel (no routes; the drivers have `sendTyping`/`markRead`), thumbnails, archive/mute/block state coming from the device (no host method), paging newer messages after an `around` jump (`after`), mute durations, retrying a failed media send, downloading media of the initial history sync, a check for the same account linked on two connections, a watchdog for a silent socket, poll votes. A file of a deleted message stays on disk until its connection is deleted. Deletes by group admins of other participants' messages are ignored (only the author's edit or delete applies). A send that answers after its 60 s limit stays uncertain unless the channel's echo brings its id. Order inside a second assumes our clock and the channel's agree within that second. A start that never resolves is not timed out (it only no longer delays the other connections). Logging out a WhatsApp connection that is not running clears its credentials but cannot unlink the device on the phone (remove it there under linked devices); its stored keys are cleared at the next start.

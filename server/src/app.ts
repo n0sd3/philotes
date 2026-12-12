@@ -5,6 +5,7 @@ import { registerDriver } from "./channels/registry.js";
 import { ChannelRuntime } from "./channels/runtime.js";
 import type { MatrixConfig } from "./config.js";
 import type { Db } from "./db/client.js";
+import { BridgeRuntime } from "./bridge/runtime.js";
 import { requireOwner } from "./lib/auth.js";
 import { requireRequestHeader } from "./lib/csrf.js";
 import { errorHandler } from "./lib/error-handler.js";
@@ -29,6 +30,8 @@ declare module "fastify" {
     mail: MailRuntime;
     /** The owner's iCloud calendar and contacts: the gate, the memos and the pending contact previews. */
     dav: DavRuntime;
+    /** The link to the iCloud bridge (Apple Reminders and Notes) and the heartbeat's memory. */
+    bridge: BridgeRuntime;
   }
   interface FastifyRequest {
     /** Id of the owner's current session; set by `requireOwner`. */
@@ -39,6 +42,11 @@ declare module "fastify" {
     public?: boolean;
   }
 }
+
+/** How a request appears in the logs. No query strings: they can carry search terms (personal data). */
+export const logSerializers = {
+  req: (req: { method: string; url: string; id: string }) => ({ method: req.method, url: req.url.split("?")[0], reqId: req.id }),
+};
 
 export type AppOptions = {
   db: Db;
@@ -64,6 +72,8 @@ export type AppOptions = {
   davDev?: DavEndpoints | null;
   /** Unit tests only: a stub that plays iCloud's answers. */
   davFetch?: typeof fetch;
+  /** Unit tests only: a stub that plays the iCloud bridge's answers. */
+  bridgeFetch?: typeof fetch;
 };
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -73,8 +83,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     logger: options.logLevel
       ? {
           level: options.logLevel,
-          // No query strings in logs: they can carry search terms (personal data).
-          serializers: { req: (req) => ({ method: req.method, url: req.url.split("?")[0], reqId: req.id }) },
+          serializers: logSerializers,
         }
       : false,
   });
@@ -100,6 +109,9 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const dav = new DavRuntime({ db: options.db, secrets, log: app.log, davDev: options.davDev ?? null, fetch: options.davFetch });
   app.decorate("dav", dav);
   app.addHook("onClose", async () => dav.closeAll());
+  const bridge = new BridgeRuntime({ db: options.db, secrets, log: app.log, fetch: options.bridgeFetch });
+  app.decorate("bridge", bridge);
+  app.addHook("onClose", async () => bridge.closeAll());
   app.decorateRequest("sessionId", "");
   await app.register(cookie);
   app.setErrorHandler(errorHandler);

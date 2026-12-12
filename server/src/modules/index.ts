@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import apple from "./apple/routes.js";
 import auth from "./auth/routes.js";
 import connections from "./connections/routes.js";
 import conversations from "./conversations/routes.js";
@@ -37,5 +38,6 @@ export async function registerModules(app: FastifyInstance): Promise<void> {
   await app.register(media);
   await app.register(mail);
   await app.register(icloud);
+  await app.register(apple);
   await app.register(events);
 }

@@ -152,7 +152,7 @@ and `shows` (the surfaces where it is a direct link). A feature adds its page th
   and popovers it opens (More, account, notifications, search suggestions) are dark too, in both modes: they
   belong to the bar and use its dark tokens. Menus opened from the page follow the page.
 - **1100 px and wider** (`TOPBAR_WIDE`): the top bar holds the links marked `topbar` (Home, Conversations,
-  E-mail, People, Calendar, Reminders, Journal) and a "More" menu with the rest (Groups, Connections, Duplicates,
+  E-mail, People, Calendar, Reminders, Journal) and a "More" menu with the rest (Notes, Groups, Connections, Duplicates,
   Import and export, Trash, Settings).
 - **900 to 1099 px:** the items marked `wideOnly` (E-mail, Reminders, Journal) move into "More", so the bar shows
   Home, Conversations, People and Calendar. The unread badge of E-mail shows only on the link, so there it is
@@ -202,6 +202,26 @@ header with a toolbar of `RowActionIconButton`s.
   destructive colour; it asks first). The four date and time fields are two rows of two (start date + time, end date +
   time) at every width. A read-only event is a view with a single Close. A repeating event always says that
   changes apply to every occurrence.
+
+## Apple Reminders and Notes
+
+`features/apple`, reached through the iCloud bridge (a separate program). Nothing is stored in Philotes; every page shows the
+bridge's state first (`AppleGate`): not linked, signed out, expired session, first copy still running, unreachable.
+
+- **Reminder list colour.** An Apple list's colour is the owner's own data, like a calendar's: only the 6 px `CalendarDot`
+  next to the list's name in the "Show" select, never text, a fill or an outline.
+- **Source tabs (Reminders page).** When a bridge is linked, a first `Tabs` row offers "Philotes" and "Apple Reminders"
+  (`?source=apple`). The two never mix. Without a link there are no tabs and the page is unchanged. "New reminder" in the header
+  acts on the visible source.
+- **Apple reminder row.** Complete or Reopen first, then the title (struck through when done, "Overdue" chip), the secondary line
+  (due date, list, repeat, priority as "!" marks with an accessible name, flag, first line of the notes), then Edit and Delete.
+  A subtask sits indented under its parent and has no actions. Completing is shown at once and can be undone from the snackbar.
+- **Notes layout.** `/notes` follows Mail: from 900 px the list (360 px) and the reader side by side; below 900 px the list, then
+  the reader as the whole page with a Back button. The list header holds search, the folder select and "New note". The note's
+  body is the sanitised HTML in the mail module's sandboxed frame (white paper in both modes, as e-mail); long content scrolls
+  inside the page, never sideways. Locked, shared and trashed notes are read only and the reader says why.
+- **Sign-in through the bridge.** The explanation (an info `Alert`) is always above the password field. The password and the code
+  fields are emptied as the request leaves; the token is never shown back.
 
 ## Responsive targets
 

@@ -17,6 +17,7 @@ import { LoadingState } from "../../components/LoadingState";
 import { MainContainer } from "../../components/MainContainer";
 import { PageHeader } from "../../components/PageHeader";
 import { RowActionIconButton } from "../../components/RowActionIconButton";
+import BridgeSection from "../apple/BridgeSection";
 import IcloudAccountsSection from "../icloud/AccountsSection";
 import AccountsSection from "../mail/AccountsSection";
 import { ChannelMark, useChannelLabel } from "../conversations/ConversationAvatar";
@@ -192,6 +193,7 @@ export default function ConnectionsPage() {
 
       <AccountsSection />
       <IcloudAccountsSection />
+      <BridgeSection />
 
       {adding && (
         <AddConnectionDialog
