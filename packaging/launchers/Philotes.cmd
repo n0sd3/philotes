@@ -22,7 +22,7 @@ set "NODE_OPTIONS="
 set "TRUST_PROXY="
 set "WEB_DIST="
 set "DATA_DIR=%CD%\data"
-set "PHILOTES_OPEN_BROWSER=1"
+if not defined PHILOTES_OPEN_BROWSER set "PHILOTES_OPEN_BROWSER=1"
 "runtime\node.exe" "app\server\dist\main.js"
 if errorlevel 1 (
   echo.

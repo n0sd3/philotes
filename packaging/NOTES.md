@@ -1,8 +1,10 @@
 # Portable builds: notes for maintainers
 
 End users get ONE folder (`Philotes/`) they unzip and double-click. It ships the official, unmodified
-Node.js binary of the platform plus the built JavaScript. It does NOT ship the WhatsApp connector or
-its dependencies (GPL-3.0 code); the server treats a missing connector as "channel not offered".
+Node.js binary of the platform plus the built JavaScript. It does NOT ship the WhatsApp connector's
+dependencies (GPL-3.0 code): only the connector's own code and a manifest of its packages, which the app
+downloads when the owner installs the connector from Configurações → Componentes (v0.9). Without them the
+server treats the connector as "channel not offered".
 
 ## Producing the archives
 
@@ -17,11 +19,18 @@ Output (git-ignored) in `dist-portable/`: `Philotes-<version>-<platform>/` (the 
 root `package.json` if it has `version`, else `server/package.json`. Everything heavy runs through
 `tools/check.sh run` (`packaging/build-inner.sh`, then `packaging/assemble.py`).
 
-Steps: build shared, server, web; `npm ci --omit=dev --ignore-scripts -w @philotes/shared -w @philotes/server`
+Steps: build shared, server, web and the WhatsApp connector; run `packaging/connector-manifest.test.py`; `npm ci --omit=dev --ignore-scripts -w @philotes/shared -w @philotes/server`
 in `.cache/portable/stage` (only workspace package.json files, so no connector deps are fetched); workspace
 symlinks become real copies; download the Node archive (cached in `.cache/portable/`), verify its pinned SHA-256,
 keep only the node binary and Node's LICENSE; write the folder; archive with sorted entries, fixed mtimes,
 numeric owner 0 (tar) and explicit modes. `.bin` shim folders of node_modules are left out (symlinks, unused).
+The connector's `package.json`, `README.md`, `LICENSE`, `dist/` and `scripts/patch-lib.mjs` go to
+`app/connectors/whatsapp/`, with `component-manifest.json` from `python3 -I packaging/connector-manifest.py
+package-lock.json <out>`: the connector's production dependency closure walked the way Node resolves, one entry per
+lockfile location (`path`, `version`, `resolved`, `integrity`, `license`, `hasInstallScript`). It exits 1 on a
+non-https `resolved`, an integrity that is not sha512, or two packages landing on one path; its `version` (12 hex
+digits of the SHA-256 of the compact `packages` JSON followed by `patch-lib.mjs`) names the component's folder.
+Today: 189 packages; install scripts (never run) in `libzapitu-rf` and both `protobufjs`; no native code.
 
 ## Layout
 
@@ -30,7 +39,8 @@ Philotes/
   Philotes.cmd | Philotes.command | philotes.sh   launcher (sources: packaging/launchers/)
   LEIA-ME.txt, README.txt                         pt-BR and English (sources: packaging/text/)
   runtime/node(.exe), NODE-LICENSE
-  app/  package.json  node_modules/  server/dist/main.js  shared/  web/dist/  LICENSE  THIRD_PARTY_LICENSES.md
+  app/  node_modules/  server/dist/main.js  shared/  web/dist/  LICENSE  THIRD_PARTY_LICENSES.md
+        connectors/whatsapp/  package.json  dist/  scripts/patch-lib.mjs  component-manifest.json  README.md  LICENSE
   data/                                            NOT in the archive; created on first run
 ```
 
@@ -52,6 +62,10 @@ and deletes the bad download. Pins now: v24.22.3, copied 2026-12-14.
   Mach-O x86-64 / ELF x86-64; `.cmd` is CRLF ASCII; shell launchers LF + exec bit; runtime holds only node + licence.
 - `verify-archives.py` also requires the licences (PostgreSQL's included), the migrations and the embedded
   database's `.wasm`, and refuses a build-only `package.json` in `app/`.
+- `verify-archives.py` requires the connector's `dist/index.js`, `package.json`, `scripts/patch-lib.mjs`,
+  `LICENSE` and a `component-manifest.json` that names libsignal and libzapitu-rf, and refuses any
+  `node_modules/` under `app/connectors/` (libzapitu-rf and libsignal stay refused everywhere). It checks every
+  archive in `dist-portable/`, so build all four of one version before running it.
 - `verify-linux.sh`: the linux `.tar.gz`, unpacked, in `debian:bookworm-slim` (no Node, `--network none`): health
   200, `/` is the web app, second start says "already running" and exits 0, nothing written elsewhere inside the
   folder than `data/` (the rest of the machine is not watched), a database under `data/db`, SIGTERM exits 0,

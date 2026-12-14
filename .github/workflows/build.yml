@@ -1,0 +1,127 @@
+# Checks the code, builds the four portable archives and starts each one on the system it is for.
+# Action versions read on 2026-12-14: actions/checkout v7, actions/setup-node v7, actions/upload-artifact v7,
+# actions/download-artifact v8. Runner labels: ubuntu-24.04, windows-latest, macos-latest (arm64),
+# macos-15-intel (https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
+# No third-party actions and no build cache on purpose: there is nothing here to audit but this file.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18.7-alpine
+        env:
+          POSTGRES_USER: philotes
+          POSTGRES_PASSWORD: philotes-ci-only
+          POSTGRES_DB: philotes_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U philotes -d philotes_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      SECRET_KEY: philotes-ci-only-secret-key-not-for-real-data
+      DATA_DIR: /tmp
+      CI: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.3
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run build
+      - name: Server tests on PostgreSQL
+        run: npm run test -w server
+        env:
+          TEST_DATABASE_URL: postgres://philotes:philotes-ci-only@127.0.0.1:5432/philotes_test
+      - name: Server tests on the embedded database
+        run: npm run test -w server
+        env:
+          PHILOTES_TEST_DB: embedded
+      - name: WhatsApp connector tests
+        run: npm run test -w @philotes/connector-whatsapp
+        env:
+          TEST_DATABASE_URL: postgres://philotes:philotes-ci-only@127.0.0.1:5432/philotes_test
+      - run: npm run test -w web
+
+  portable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.3
+      - run: npm ci
+      # The same script tools/portable.sh runs inside its container; it also builds shared, server and web.
+      - name: Build the four archives
+        run: sh packaging/build-inner.sh "$(node -p "require('./server/package.json').version")" win-x64 macos-arm64 macos-x64 linux-x64
+      - run: python3 -I packaging/verify-archives.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: portable
+          path: |
+            dist-portable/*.zip
+            dist-portable/*.tar.gz
+            dist-portable/SHA256SUMS.txt
+          if-no-files-found: error
+
+  # Each archive, unpacked and started on the system it was built for, with its own bundled Node.
+  # What this does NOT see: SmartScreen and Gatekeeper (a file fetched by a runner carries no download mark).
+  smoke:
+    needs: portable
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, platform: linux-x64 }
+          - { os: windows-latest, platform: win-x64 }
+          - { os: macos-latest, platform: macos-arm64 }
+          - { os: macos-15-intel, platform: macos-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: portable
+          path: dist-portable
+      - name: Unpack (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Expand-Archive -Path (Get-ChildItem dist-portable\*-win-x64.zip).FullName -DestinationPath unpacked
+      - name: Unpack
+        if: runner.os != 'Windows'
+        run: mkdir unpacked && tar -xzf dist-portable/*-${{ matrix.platform }}.tar.gz -C unpacked
+      - name: Start it, use it, kill it, start it again
+        shell: bash
+        run: unpacked/Philotes/runtime/node packaging/smoke.mjs unpacked/Philotes
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, portable, smoke]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: portable
+          path: dist
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

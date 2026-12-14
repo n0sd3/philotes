@@ -399,6 +399,8 @@ export const mediaFiles = pgTable(
     durationMs: integer("duration_ms"),
     thumbPath: text("thumb_path"),
     state: text("state").notNull().default("ready"),
+    /** The transcription (audio) or description (image) made by local AI (v0.9). */
+    aiText: text("ai_text"),
     ...timestamps(),
   },
   (t) => [

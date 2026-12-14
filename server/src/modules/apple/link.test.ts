@@ -21,7 +21,7 @@ describe("the link", () => {
     expect((await call({ method: "GET", url: "/api/v1/apple/bridge" })).json()).toEqual({ link: null });
     const put = await call({ method: "PUT", url: "/api/v1/apple/bridge", payload: { url: `${STUB_BRIDGE_URL}/`, token: STUB_BRIDGE_TOKEN, currentPassword: OWNER.password } });
     expect(put.statusCode).toBe(200);
-    expect(Object.keys(put.json()).sort()).toEqual(["updatedAt", "url"]);
+    expect(put.json()).toEqual({ url: expect.any(String), updatedAt: expect.any(String), managed: false });
     expect(put.json().url).toBe(STUB_BRIDGE_URL);
     const [row] = await t.ctx.db.select().from(settings);
     expect(row!.key).toBe("apple_bridge");
@@ -131,7 +131,7 @@ describe("status", () => {
     const s = await status();
     expect(s).toEqual({
       state: "alive",
-      link: { url: STUB_BRIDGE_URL, updatedAt: expect.any(String) },
+      link: { url: STUB_BRIDGE_URL, updatedAt: expect.any(String), managed: false },
       accountName: "Synthetic Owner Name",
       offered: { reminders: true, notes: true, drive: true, photos: true },
       advancedProtection: true,

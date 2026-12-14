@@ -9,6 +9,7 @@ import { useEffect, useMemo, useReducer, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next";
 import { useAccountTimeZone } from "../../app/auth";
 import tokens from "../../theme/tokens.json";
+import { MessageAiText } from "../ai/MessageAiText";
 import { AckMark } from "./AckMark";
 import { mediaUrl } from "./api";
 import { REACTIONS } from "./emoji";
@@ -150,6 +151,7 @@ function Content({ message }: { message: Message }) {
       return (
         <Stack spacing={0.5} sx={{ minWidth: 0 }}>
           <Media message={message} />
+          {(message.kind === "audio" || message.kind === "image") && <MessageAiText message={message} />}
           {text}
         </Stack>
       );

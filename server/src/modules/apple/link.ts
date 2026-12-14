@@ -21,7 +21,7 @@ import { readChallenge, readServiceSync, readStatus } from "../../bridge/shapes.
 import { AppError } from "../../lib/errors.js";
 import { requireOwnerPassword } from "../auth/service.js";
 
-const toLink = (link: StoredLink): AppleBridgeLink => ({ url: link.url, updatedAt: link.updatedAt.toISOString() });
+const toLink = (link: StoredLink): AppleBridgeLink => ({ url: link.url, updatedAt: link.updatedAt.toISOString(), managed: link.managed });
 
 export async function getLink(bridge: BridgeRuntime): Promise<AppleBridgeLinkAnswer> {
   const link = await bridge.readLink();
@@ -31,7 +31,8 @@ export async function getLink(bridge: BridgeRuntime): Promise<AppleBridgeLinkAns
 export async function saveLink(bridge: BridgeRuntime, input: AppleBridgeLinkInput): Promise<AppleBridgeLink> {
   // First: a wrong password stores nothing and contacts nothing.
   await requireOwnerPassword(bridge.db, input.currentPassword);
-  const stored = await bridge.saveLink(new URL(input.url).origin, input.token);
+  // Without the managed flag: a link the owner types takes over from the bridge component for good.
+  const stored = (await bridge.saveLink(new URL(input.url).origin, input.token))!;
   bridge.log.info("bridge: link saved");
   return toLink(stored);
 }
@@ -47,7 +48,12 @@ const NOTHING_OFFERED = { reminders: false, notes: false, drive: false, photos: 
 
 /** Always answers: the bridge's failures are states, never errors. */
 export async function status(bridge: BridgeRuntime): Promise<AppleStatus> {
-  const link = await bridge.readLink();
+  let link = await bridge.readLink();
+  // The bridge component's link (or none yet): its process gets one more start when it is not running (v0.9).
+  if (bridge.revive && (!link || link.managed)) {
+    await bridge.revive();
+    link = await bridge.readLink();
+  }
   const answer = (state: AppleState): AppleStatus => ({
     state,
     link: link ? toLink(link) : null,

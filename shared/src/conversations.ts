@@ -115,6 +115,8 @@ export const messageMediaSchema = z.object({
   height: z.number().int().nullable(),
   durationMs: z.number().int().nullable(),
   state: mediaStateSchema,
+  /** The transcription (audio) or description (image) made by local AI, or null (v0.9). Optional only so v0.8 code compiles; the server always sets it. */
+  aiText: z.string().nullable().optional(),
 });
 export type MessageMedia = z.infer<typeof messageMediaSchema>;
 

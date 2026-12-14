@@ -1,14 +1,104 @@
 # Philotes
 
-Philotes é um CRM pessoal: um lugar para cuidar das pessoas da sua vida, das conversas com elas e das datas que importam. Cada pessoa instala e administra a própria instância.
+Philotes é um CRM pessoal: um lugar para cuidar das pessoas da sua vida, das conversas com elas e das datas que importam. Cada pessoa instala e administra a própria instância, no próprio computador ou servidor. Não tem empresa, equipe nem atendimento: é um dono só.
 
-**Estado:** v0.7. Já cuida de pessoas, grupos, relacionamentos, datas e lembretes, diário, busca, lixeira, duplicatas e importação/exportação (vCard e JSON). A v0.2 trouxe o visual definitivo (claro e escuro, celular e computador) e as conversas: conexões com aplicativos de mensagem, conversas ligadas às pessoas, envio de texto, arquivos e áudio, reações, edição e exclusão de mensagens, arquivar, silenciar e bloquear. A v0.3 acrescenta Instagram, Messenger, Discord e Telegram, por pontes opcionais que rodam à parte (seção "Instagram, Messenger, Discord e Telegram"). A v0.4 acrescenta o e-mail do iCloud e do Gmail (seção "E-mail"). A v0.5 acrescenta a agenda e a importação de contatos do iCloud (seção "Calendário e contatos do iCloud"). A v0.6 acrescenta os Lembretes e as Notas da Apple por meio de um programa à parte, e a v0.7 acrescenta por ele os Arquivos (iCloud Drive) e as Fotos (seção "Lembretes, Notas, Arquivos e Fotos da Apple"). Ainda não foi posta à prova no uso diário, e nenhuma conexão (WhatsApp, as das pontes, as contas de e-mail, a conta do iCloud ou a ponte do iCloud) foi testada com uma conta de verdade.
+O código é aberto à leitura (**source available**), sob uma licença de uso pessoal; não é software livre no sentido da OSI. Veja [Licença](#licença).
+
+![Página Hoje: aniversários chegando, lembretes e diário recente](docs/screenshots/hoje.png)
+
+| Conversas | Uma pessoa | No celular |
+|---|---|---|
+| ![Conversa com um áudio transcrito e uma imagem descrita pela IA local](docs/screenshots/conversa.png) | ![Página de uma pessoa](docs/screenshots/pessoa.png) | ![Conversa no celular](docs/screenshots/celular-conversa.png) |
+
+| Componentes | IA local | Modo escuro |
+|---|---|---|
+| ![Componentes](docs/screenshots/componentes.png) | ![IA local](docs/screenshots/ia.png) | ![Pessoas no modo escuro](docs/screenshots/escuro-pessoas.png) |
+
+As capturas usam dados inventados.
+
+## Estado
+
+**v0.9.** O que existe está descrito abaixo e no [`ROADMAP.md`](ROADMAP.md). Leia isto antes de confiar seus dados a ele:
+
+- Ainda não foi posto à prova no uso diário.
+- Nenhuma conexão (WhatsApp, as pontes do Instagram, Messenger, Discord e Telegram, as contas de e-mail, a agenda do iCloud ou a ponte do iCloud) foi testada com uma conta de verdade.
+- A pasta portátil é iniciada por teste automático em Linux, Windows e macOS a cada versão, mas nenhuma pessoa a usou ainda em Windows ou macOS.
+- A IA local foi testada em Linux, sem placa de vídeo, com o modelo "Leve". As demais opções aparecem na tela como "não testado".
+
+## O que ele faz
+
+- **Pessoas:** contatos, grupos, relacionamentos, datas, lembretes de manter contato, diário, busca, duplicatas, lixeira, importação e exportação (vCard e JSON).
+- **Conversas:** WhatsApp, Instagram, Messenger, Discord e Telegram, ligadas às pessoas. Texto, arquivos, áudio, reações, edição e exclusão. Não existe "atendimento": a conversa simplesmente existe, por conexão.
+- **E-mail** do iCloud e do Gmail, por senha de app.
+- **iCloud:** agenda e importação de contatos pelos protocolos oficiais; Lembretes, Notas, Arquivos e Fotos por uma ponte à parte.
+- **IA local (opcional):** transcrever áudios e descrever imagens das conversas, no seu computador, sem enviar nada para fora.
+
+## Como usar
+
+Há dois jeitos. Os dois guardam tudo na sua máquina.
+
+### 1. Pasta portátil (Windows, macOS e Linux)
+
+Não instala nada no sistema e não precisa de Docker.
+
+1. Baixe o arquivo do seu sistema em [Releases](https://github.com/n0sd3/philotes/releases/latest): `win-x64.zip`, `macos-arm64.tar.gz` (Apple Silicon), `macos-x64.tar.gz` (Intel) ou `linux-x64.tar.gz`.
+2. Descompacte em uma pasta sua (não use uma pasta sincronizada, como OneDrive ou iCloud Drive).
+3. Abra o iniciador: `Philotes.cmd` no Windows, `Philotes.command` no macOS, `philotes.sh` no Linux. O navegador abre em `http://127.0.0.1:3777` e pede para criar a sua conta.
+
+O arquivo `LEIA-ME.txt` dentro da pasta explica os avisos que o Windows e o macOS mostram na primeira vez (os executáveis não são assinados) e os requisitos: Windows 10 ou mais novo, macOS 13.5 ou mais novo.
+
+- **Seus dados** ficam na subpasta `data`. Para ter cópia de segurança, copie essa pasta com o Philotes fechado (a subpasta `data/components` pode ficar de fora: é baixada de novo).
+- **Para encerrar:** Configurações → Sistema → "Encerrar o Philotes", ou feche a janela do iniciador.
+- **Para remover:** apague a pasta. Nada mais fica no computador.
+- **Só neste computador:** a pasta portátil atende apenas o próprio computador. Para usar de outros aparelhos, use o Docker.
+- **O que não vem nela:** Instagram, Messenger, Discord e Telegram (pedem Docker) e as partes opcionais abaixo, que você instala pela tela.
+
+### 2. Docker (servidor ou computador que fica ligado)
+
+Dois contêineres: o aplicativo e o PostgreSQL. Os passos estão em [Instalação com Docker](#instalação-com-docker).
+
+## Partes opcionais
+
+Em **Configurações → Componentes** ficam as partes que o Philotes não traz de saída. Cada uma se instala e se remove por um botão, sem nenhum passo à mão. Nada é baixado sem você pedir aquele item; cada download tem endereço, tamanho e SHA-256 fixados no código, é conferido antes de ser usado e fica na pasta de dados. Remover apaga a pasta do componente.
+
+| Componente | Para quê | Tamanho | Windows | macOS | Linux |
+|---|---|---|---|---|---|
+| Motor de IA (llama.cpp) | roda os modelos | 13 a 26 MB | sim | sim | sim |
+| Modelo "Leve" (Gemma 4 E2B) | texto, imagem e transcrição; usa cerca de 4 GB de memória | 3,4 GB | sim | sim | sim |
+| Modelo "Padrão" (Gemma 4 E4B) | o mesmo, com mais qualidade | 6,0 GB | sim | sim | sim |
+| "Igual à instalação do autor" (Bonsai 27B + Whisper) | texto e imagem pelo Bonsai, transcrição pelo Whisper; pede placa de vídeo com 8 GB | 7,2 GB | sim | só o Bonsai | sim |
+| Embeddings (EmbeddingGemma) | base para a busca por significado, que ainda é plano | 310 MB | sim | sim | sim |
+| `ffmpeg` | converter áudio e vídeo | 56 a 171 MB | sim | não | sim |
+| Conector do WhatsApp | o canal WhatsApp (na imagem Docker já vem incluído) | cerca de 190 pacotes | sim | sim | sim |
+| Ponte do iCloud | Lembretes, Notas, Arquivos e Fotos | 13 a 16 MB | sim | sim | sim |
+
+- "Sim" quer dizer que existe download para aquele sistema, não que foi testado nele. Tudo foi executado só em Linux x64; nos outros sistemas a tela marca cada item como "não testado".
+- No macOS não há `ffmpeg` nem Whisper no catálogo. Áudios do WhatsApp são transcritos mesmo assim (o Philotes os decodifica sozinho); outros formatos pedem um `ffmpeg` instalado no sistema. Veja o [plano](docs/plans/audio-and-video-tools-on-macos.md).
+- No Linux, o motor de IA precisa da biblioteca `libgomp` e a ponte do iCloud, da `libdbus-1` (as distribuições de mesa costumam trazê-las). Se faltar, a tela mostra a mensagem do próprio programa.
+- O conector do WhatsApp mostra as licenças das bibliotecas dele (entre elas a `libsignal`, GPL-3.0) antes de instalar.
+- A ponte do iCloud é outro projeto, com licença própria (GPL-3.0): [n0sd3/philotes-icloud-bridge](https://github.com/n0sd3/philotes-icloud-bridge). O Philotes baixa o binário publicado lá, inicia-o só neste computador e se liga a ele sozinho.
+
+## IA local
+
+Em **Configurações → IA** você escolhe entre desligada, **neste computador** ou **outro servidor**.
+
+- **Neste computador:** escolha um dos três níveis ("Leve", "Padrão" ou "Igual à instalação do autor"); o Philotes instala o que falta e inicia o modelo quando é usado, parando-o depois de 10 minutos sem uso. Cada capacidade tem um botão "Testar".
+- **Outro servidor:** o endereço de um servidor compatível com a API da OpenAI que você já tenha (Ollama, llama.cpp, LM Studio) e os nomes dos modelos. Nesse caso os áudios e as imagens que você mandar transcrever ou descrever são enviados a esse servidor.
+- **Nas conversas:** uma mensagem de áudio ganha "Transcrever" e uma imagem ganha "Descrever". O texto fica guardado junto da mensagem.
+
+Sem IA instalada, nada muda no resto do Philotes.
 
 ## Princípios
 
-- **Privacidade.** Os dados ficam na instância de quem os possui.
+- **Privacidade.** Os dados ficam na instância de quem os possui. Não há telemetria.
 - **Soberania dos dados.** Cada usuário administra a própria instância e mantém controle exclusivo sobre os próprios dados pessoais.
 - **Uso exclusivamente individual.** O Philotes não é um produto, não é vendido e não é oferecido como serviço.
+
+## Ajudar
+
+O que falta está no [`ROADMAP.md`](ROADMAP.md), e cada item tem um plano pronto em [`docs/plans/`](docs/plans/README.md). Como contribuir: [`CONTRIBUTING.md`](CONTRIBUTING.md). Quem rodar a pasta portátil em Windows ou macOS e contar o que viu já ajuda muito.
+
+Como o código é organizado: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). O visual: [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## Licença
 
@@ -51,9 +141,9 @@ Vale também para as conexões opcionais com Instagram, Messenger, Discord e Tel
 
 Onde um campo de licença for exigido (por exemplo, em `package.json`), o valor é `SEE LICENSE IN LICENSE`. O identificador usado em cabeçalhos e ferramentas é `LicenseRef-Personal-Use-Only-Source-Available-1.0`.
 
-## Instalação
+## Instalação com Docker
 
-Você precisa de um computador ou servidor com Docker e Docker Compose. O Philotes roda em dois contêineres: o aplicativo e o banco de dados PostgreSQL.
+Você precisa de um computador ou servidor com Docker e Docker Compose. O Philotes roda em dois contêineres: o aplicativo e o banco de dados PostgreSQL. (Para usar sem Docker, veja "Pasta portátil" acima.)
 
 1. **Configure.** Copie o arquivo de exemplo e defina a senha do banco de dados e a chave dos segredos:
 
@@ -79,7 +169,7 @@ Por padrão, o aplicativo só aceita conexões da própria máquina. Para acess�
 
 **WhatsApp (opcional).** A imagem já traz o conector do WhatsApp e o `ffmpeg` (para mensagens de voz). Em Conexões, crie uma conexão do WhatsApp, inicie-a e pareie pelo QR code ou pelo código de 8 dígitos, como no WhatsApp Web. O conector ainda não foi testado com um celular de verdade: antes de depender dele, siga os passos de `connectors/whatsapp/README.md`. Ele instala bibliotecas sob GPL-3.0 e LGPL-3.0 (veja "Aviso sobre dependências com outras licenças").
 
-**Remover o conector do WhatsApp.** Apague a pasta `connectors/whatsapp`; tire `connectors/whatsapp` e `@philotes/connector-whatsapp` dos scripts `typecheck`, `build` e `test` e a entrada `libsignal` de `overrides` no `package.json` da raiz; tire de `docker/Dockerfile` as linhas do conector e a do `ffmpeg`; rode `tools/check.sh install` para atualizar o `package-lock.json` e reconstrua a imagem. O Philotes continua funcionando, só sem esse canal.
+**Partes opcionais.** A imagem Docker já traz o conector do WhatsApp e o `ffmpeg`. A IA local e a ponte do iCloud se instalam em Configurações → Componentes, como na pasta portátil, e ficam no volume `app-data`. Quem não quiser as bibliotecas GPL e LGPL do conector na própria imagem encontra em `connectors/whatsapp/README.md` como construí-la sem ele.
 
 **Canal de demonstração.** Para conhecer as telas de conversa sem uma conta de verdade, defina `ENABLE_DEMO_CHANNEL=true` no `.env`: aparece o canal "demo", que responde cada texto com o mesmo texto. Comece uma conversa com o endereço `echo` para ver a resposta na mesma conversa. Deixe `false` no uso normal.
 
@@ -105,11 +195,11 @@ O Philotes fala com o iCloud pelos protocolos oficiais (CalDAV e CardDAV), com u
 - **Contatos: só importação.** Em Importar e exportar, "Contatos do iCloud" lê seus cartões e mostra uma prévia (o que é novo, o que parece duplicado, o que mudou no iCloud desde a última importação); nada é criado antes de você confirmar. **Nada é gravado nem apagado nos seus contatos do iCloud.**
 - **Rede.** O servidor precisa alcançar `caldav.icloud.com`, `contacts.icloud.com` e os servidores `*.icloud.com` para onde eles encaminham. A senha só é enviada por HTTPS a endereços `icloud.com`.
 
-O que esta versão não faz: Google Agenda e outros servidores, calendários assinados, convites, alarmes dos eventos como notificações do Philotes, Lembretes da Apple, gravar contatos de volta no iCloud e iCloud da China continental. Notas e Lembretes não têm protocolo oficial e estão na seção seguinte; Arquivos e Fotos ainda não entraram.
+O que esta versão não faz: Google Agenda e outros servidores, calendários assinados, convites, alarmes dos eventos como notificações do Philotes, gravar contatos de volta no iCloud e iCloud da China continental. Lembretes, Notas, Arquivos e Fotos não têm protocolo oficial e estão na seção seguinte.
 
 ## Lembretes, Notas, Arquivos e Fotos da Apple
 
-A Apple não oferece protocolo oficial para Lembretes, Notas, iCloud Drive e Fotos. O Philotes só chega a eles por meio da **ponte do iCloud**: um programa separado, em contêiner próprio e com licença própria (GPL-3.0), que **não faz parte do Philotes, não vem com ele e ainda não está publicado**. Esta parte só serve a quem já tem essa ponte instalada; sem ela, o resto do Philotes funciona igual, e as páginas Notas, Arquivos e Fotos e essa parte de Conexões só explicam que é preciso ligar uma ponte.
+A Apple não oferece protocolo oficial para Lembretes, Notas, iCloud Drive e Fotos. O Philotes só chega a eles por meio da **ponte do iCloud**: um programa separado, com licença própria (GPL-3.0), que **não faz parte do Philotes nem vem com ele** ([n0sd3/philotes-icloud-bridge](https://github.com/n0sd3/philotes-icloud-bridge)). Desde a v0.9 ela pode ser instalada em Configurações → Componentes: o Philotes baixa o binário publicado da ponte, inicia-o só neste computador e se liga a ele sozinho, sem que você digite endereço nem token (uma ligação digitada à mão para uma ponte à parte continua valendo e nunca é substituída). Sem a ponte, o resto do Philotes funciona igual, e as páginas Notas, Arquivos e Fotos e essa parte de Conexões só explicam que é preciso ligar uma ponte.
 
 Leia antes de usar:
 
@@ -117,7 +207,7 @@ Leia antes de usar:
 - **A senha não fica no Philotes.** Ela passa pelo Philotes até a ponte só no pedido de login; o Philotes não a grava no banco, nos logs nem no armazenamento do navegador. O gerenciador de senhas do seu navegador é outra coisa: se ele oferecer para salvar essa senha, recuse. Sirva o Philotes por HTTPS se o acessar de fora da sua máquina, senão a senha viaja em texto puro até ele.
 - **A sessão expira** depois de alguns dias, e é preciso entrar de novo (em geral sem novo código). Contas com Proteção Avançada de Dados não são suportadas.
 
-Como ligar: em Conexões, "Lembretes, Notas, Arquivos e Fotos da Apple", informe o endereço da ponte, o token dela (o `BRIDGE_TOKEN`) e a sua senha do Philotes, depois entre com a Conta Apple. A senha do Philotes é pedida toda vez que a ligação é gravada, para que ninguém com uma sessão roubada consiga apontar o login da Apple para outro servidor. O Philotes precisa alcançar o contêiner da ponte pela rede do Docker; `http` simples só é aceito para endereço de rede privada ou nome de contêiner, e fora disso só `https`. Use uma ponte só para o Philotes: se a sessão da ponte pertencer a outro programa, o Philotes mostra "pertence a outro programa" e não mexe nela. Uma sessão criada pela linha de comando da ponte só é aceita se a ponte tiver sido iniciada com `BRIDGE_OWNER=999999`.
+Como ligar: se você instalou a ponte em Configurações → Componentes, ela já está ligada; em Conexões, "Lembretes, Notas, Arquivos e Fotos da Apple", só falta entrar com a Conta Apple. Se você roda a ponte à parte (em outro computador ou em contêiner próprio), informe ali o endereço da ponte, o token dela (o `BRIDGE_TOKEN`) e a sua senha do Philotes, depois entre com a Conta Apple. A senha do Philotes é pedida toda vez que a ligação é gravada, para que ninguém com uma sessão roubada consiga apontar o login da Apple para outro servidor. O Philotes precisa alcançar a ponte pela rede; `http` simples só é aceito para endereço de rede privada ou nome de contêiner, e fora disso só `https`. Use uma ponte só para o Philotes: se a sessão da ponte pertencer a outro programa, o Philotes mostra "pertence a outro programa" e não mexe nela. Uma sessão criada pela linha de comando da ponte só é aceita se a ponte tiver sido iniciada com `BRIDGE_OWNER=999999`.
 
 - **Lembretes** (página Lembretes, aba "Lembretes da Apple"): ver as listas, criar, editar, concluir, reabrir e excluir. Excluir manda para os Apagados Recentemente da Apple e pede confirmação. Antes de excluir, o Philotes confere se o lembrete mudou em outro aparelho; uma mudança que chegue no instante entre a conferência e a exclusão não é percebida (a ponte não aceita versão na exclusão), e o lembrete continua recuperável nos Apagados. As alterações são entregues à Apple pela ponte logo depois; se a Apple recusar alguma, a tela mostra quantas.
 - **Notas** (menu Mais): pastas, busca e leitura; criar nota em texto simples, mover de pasta, mandar para os Apagados Recentemente e restaurar. Notas bloqueadas ou compartilhadas são só para leitura.
@@ -160,7 +250,7 @@ As pontes são **clientes não oficiais**. A Meta (Instagram e Messenger) não p
 
 ### Instalar
 
-Antes, faça a instalação básica (seção "Instalação"): o `.env` precisa ter `DB_PASSWORD` e `SECRET_KEY`.
+Antes, faça a instalação básica (seção "Instalação com Docker"): o `.env` precisa ter `DB_PASSWORD` e `SECRET_KEY`.
 
 1. **Para o Telegram (só se for usar):** entre em [my.telegram.org](https://my.telegram.org), abra "API development tools" e crie um aplicativo (qualquer nome). Copie o `api_id` e o `api_hash` para o `.env`:
 

@@ -6,6 +6,7 @@ import QrCode2Icon from "@mui/icons-material/QrCode2";
 import StopIcon from "@mui/icons-material/Stop";
 import type { Connection, ConnectionChannel, ConnectionStatus } from "@philotes/shared";
 import { Alert, Box, Button, List, ListItem, ListItemText, MenuItem, Paper, TextField, Typography } from "@mui/material";
+import { Link } from "react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiErrorMessage } from "../../components/apiErrorMessage";
@@ -119,6 +120,11 @@ export default function ConnectionsPage() {
           </Button>
         }
       />
+      {connections.data && !channels.some((c) => c.channel === "whatsapp" && isAvailable(c)) && (
+        <Alert severity="info" sx={{ mb: 2 }} action={<Button component={Link} to="/settings#components" color="inherit" size="small">{t("connections.whatsappMissing.action")}</Button>}>
+          {t("connections.whatsappMissing.message")}
+        </Alert>
+      )}
       {action.isError && confirm === null && (
         <Alert severity="error" onClose={() => action.reset()} sx={{ mb: 2 }}>
           {apiErrorMessage(t, action.error, "connections")}

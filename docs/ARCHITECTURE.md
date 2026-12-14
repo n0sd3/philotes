@@ -45,6 +45,9 @@ server/src/
   dav/                  CalDAV and CardDAV for the owner's iCloud: host rule, discovery, iCalendar, recurrences, vCards (v0.5)
   bridge/               client of the iCloud bridge (a separate program): requests, error mapping, allow-list shapes, note HTML (v0.6)
   embedded/             the embedded mode's desktop side: lock file, secret.key, port fallback, browser (v0.8)
+  components/           optional parts installed from the app: catalog, downloads, install and remove, hooks (v0.9)
+  supervisor.ts         processes started from components, on 127.0.0.1 (v0.9)
+  ai/                   local AI: chat, describe, transcribe, embed; engines and the audio conversion (v0.9)
   lib/                  errors, auth guard, pagination, text normalization, phone matching, media files, events bus, secretBox
   modules/<name>/       routes.ts, service.ts, <name>.test.ts
   modules/index.ts      registers every module (one line per module)
@@ -126,6 +129,8 @@ Deleting a person is a soft delete (`deleted_at`). Every query that lists or sea
 | `mail` (v0.4) | mail accounts, folders, messages, actions, send, the person's e-mail, unread count, new-mail job; protocol code in `server/src/mail/` | E-mail page (`/email`), accounts section of the Connections page, Person page section |
 | `icloud` (v0.5) | iCloud accounts, calendar choices, the events of a month, event create/edit/delete, contacts import; protocol code in `server/src/dav/` | accounts section of the Connections page, iCloud events and dialogs on the Calendar page, contacts section of the Import page |
 | `apple` (v0.6, v0.7) | the link to the iCloud bridge, Apple sign-in through it, Apple Reminders and Notes read and changed live; iCloud Drive browsed and changed and iCloud Photos read live, bytes streamed through (v0.7); protocol code in `server/src/bridge/` | bridge section of the Connections page, Apple source of the Reminders page, Notes page (`/notes`), Files page (`/files`), Photos page (`/photos`) |
+| `components` (v0.9) | catalog, install, cancel, remove; the supervisor of the processes started from components; code in `server/src/components/` and `server/src/supervisor.ts` | Componentes section of the Settings page |
+| `ai` (v0.9) | settings, test, transcribe and describe a stored message; code in `server/src/ai/` | IA and Sistema sections of the Settings page, Transcrever/Descrever in a conversation |
 
 The Person page is composed of sections exported by features: `web/src/features/<name>/PersonSection.tsx` exports `default function PersonSection({ personId }: { personId: string })`. The `people` feature owns the page shell and renders the sections of `relationships`, `dates` and `journal`.
 
@@ -3274,7 +3279,602 @@ In embedded mode on a loopback `HOST` (`loopbackOnly`, `app.ts`) every request, 
 - No upgrade path tested yet for PGlite's on-disk format.
 - The resident memory (about 0.5 GB idle) was not tuned.
 - The tests that need a homeserver (`test-matrix`) were run only on PostgreSQL. The mail, DAV and WhatsApp connector suites pass in both modes (run by hand with `PHILOTES_TEST_DB=embedded`; `check.sh` has no command for them).
-- The screens do not use `/system/info` or `/system/shutdown` yet (the portable folder's text files already mention a quit button).
+- (Closed in v0.9: the Sistema section of the settings page uses `/system/info` and `/system/shutdown`.)
+
+## v0.9 contract: components and local AI
+
+Optional parts that the owner installs from the app and removes from it, with no manual step:
+- local AI: llama.cpp, whisper.cpp and models;
+- the WhatsApp connector, in the portable folder;
+- the iCloud bridge;
+- ffmpeg.
+
+The catalog is static, typed and in the repository, and nothing in it is downloaded unless the owner asks for that item. Each part works in both install modes, or the screen says "not available on this system" and gives the reason. On top of the components sits a small AI module: four functions served by a local process or by an external OpenAI-compatible server. In this version they are used by "Transcrever"/"Descrever" on a stored message and by the settings screen's "Testar". Semantic search, summaries and the assistant are not part of it (`docs/plans/`).
+
+The types are already in `shared/src/components.ts` and `shared/src/ai.ts`, exported from the index, plus small additions to existing files:
+- the `component` event in `events.ts`;
+- `messageMediaSchema.aiText` in `conversations.ts`;
+- `appleBridgeLinkSchema.managed` and the exported `isServiceOrigin` in `apple.ts`.
+
+A field marked *optional* there is optional only so v0.8 code compiles. The engineer who owns the producing code sets it everywhere. Nobody but the lead edits `shared/`.
+
+### Dependencies
+
+- **`opus-decoder` 0.7.12** (MIT), server only, pinned exactly. It decodes WhatsApp voice notes (Ogg/Opus) in the process, so transcription works where no ffmpeg exists: macOS has no LGPL build. Its dependencies are already in the lockfile: `@wasm-audio-decoders/common` 9.0.7 (MIT), `simple-yenc` 1.0.4 (MIT) and `@eshaz/web-worker` 1.2.2 (Apache-2.0). Only the main-thread `OpusDecoder` is used. The architect ran a probe through `tools/check.sh run` on Node 24.22.3: a 20 ms silence packet decoded to 960 samples at 48 kHz. All four go into `THIRD_PARTY_LICENSES.md`.
+- `ogg-opus-decoder` is **not** allowed: it depends on `codec-parser`, which is LGPL-3.0-or-later. The Ogg container is read by our own code (`server/src/ai/ogg.ts`).
+- Nothing else. Downloads use Node's `fetch` and `node:crypto`, the free-space check `fs.statfs`, the processes `node:child_process`, unpacking the system's `tar`, and multipart requests `FormData`/`Blob`.
+
+### Files
+
+| File | Holds | Owner |
+|---|---|---|
+| `server/src/components/catalog.ts` | `CATALOG: Record<ComponentId, ComponentCatalogEntry>`, values only from the fact sheet | core |
+| `server/src/components/platform.ts` | `platformKey()`, `tarCommand()`, `componentsDir(dataDir)` | core |
+| `server/src/components/download.ts` | one artifact: redirects, Range, hash, size, stall | core |
+| `server/src/components/manager.ts` | `ComponentManager`: state, the job, install, cancel, remove, boot; `app.components` | core |
+| `server/src/components/hooks.ts` | `createComponentHooks(ctx)`: what is particular to the connector, the bridge and ffmpeg | integrations, after a hand-over: core creates it on day one with only the `ComponentHooks`/ctx types of this section and `createComponentHooks = () => ({})`, and never edits it again |
+| `server/src/supervisor.ts` | `Supervisor`: child processes; `app.supervisor` | core |
+| `server/src/ai/` | `index.ts` (`createAi`, the four functions, `app.ai`), `engines.ts` (llama-server, whisper-server, external), `audio.ts` (the conversion rule), `ogg.ts` (Ogg pages → Opus packets → WAV), `samples.ts` (the test's built-in PNG, WAV and texts) | core |
+| `server/src/modules/components/routes.ts`, `server/src/modules/ai/{routes,service}.ts` | the routes below | core |
+| `server/src/channels/registry.ts` | loading the installed connector, `unregisterDriver` | integrations |
+| `packaging/connector-manifest.py` | writes the connector's manifest from `package-lock.json` (its test: `packaging/connector-manifest.test.py`, run by `build-inner.sh`) | integrations |
+
+### The data folder
+
+The layout is the same in both modes (Docker: the `app-data` volume at `/data`; the read-only image and the 256 MiB `/tmp` are never used for components):
+
+```
+<DATA_DIR>/components/
+  .downloads/<hex>.part      a download under way or cut off (resumed by the next install)
+  .downloads/<hex>           a verified download waiting to be placed
+  .staging/<id>-<version>/   the folder being assembled; wiped at every start
+  <id>/<version>/            an installed component (it exists only once complete: a rename puts it there)
+<DATA_DIR>/icloud-bridge/    the bridge's own state (BRIDGE_STATE): its Apple session
+```
+
+`<hex>` is the artifact's SHA-256, or the hex of its npm sha512 integrity. **Installed means that `<id>/<catalog version>/` exists**, and nothing else is stored about it. The WhatsApp connector's version is its manifest's `version`. A folder of another version is ignored, and the next install of that component deletes it.
+
+### The catalog
+
+`ComponentCatalogEntry` (`shared/src/components.ts`), in catalog order, which is `componentIds`:
+
+| Id | Kind, group | Needs | Notes |
+|---|---|---|---|
+| `llama` | runtime, ai | | llama.cpp `b13171` (MIT): win-cpu-x64.zip, macos-arm64.tar.gz, macos-x64.tar.gz, ubuntu-x64.tar.gz. Executable `llama-server(.exe)`: at the zip's root, and under `llama-b13171/` in the tarballs (verified on the `b13171` archives themselves: the zips' central directories read by Range requests, the tarballs downloaded, hashed and listed) |
+| `llama-vulkan` | runtime, ai | | `gpuBuildOf: "llama"`, win32-x64 and linux-x64 only, `untested` |
+| `llama-prism` | runtime, ai | | the PrismML fork `prism-b12368-cefef7c`, cpu builds for the four platforms, `untested`. `llama-server.exe` at the zips' root, `llama-prism-b12368-cefef7c/llama-server` in the tarballs (listed) |
+| `llama-prism-vulkan` | runtime, ai | | `gpuBuildOf: "llama-prism"`, win32-x64 and linux-x64, `untested` |
+| `whisper` | runtime, ai | | whisper.cpp `b5907`: win32-x64 `whisper-bin-x64.zip` (`Release/whisper-server.exe`) and linux-x64 tarball (`whisper-bin-ubuntu-x64/whisper-server`). darwin: `no_macos_build`. `untested` |
+| `gemma-4-e2b` | model, ai | `llama` | "Leve": text, image, audio. ggml-org Q4_0 + mmproj Q8_0 (the files the lead tried). `ramBytes` ≈ 3.66 GB measured |
+| `gemma-4-e4b` | model, ai | `llama` | "Padrão": text, image, audio. unsloth Q4_K_M + mmproj-F16, `untested` |
+| `bonsai-27b` | model, ai | `llama-prism` | "Igual à instalação do autor": text, image. `Ternary-Bonsai-2.5-27B-PTQ1_0.gguf` + mmproj-Q8_0, `args: ["--min-p", "0"]`, `untested`. Its description says it needs a GPU with 8 GB; nothing checks the GPU |
+| `whisper-large-v3-turbo` | model, ai | `whisper` | audio. `ggml-large-v3-turbo-q5_0.bin`. darwin unavailable (`needs_unavailable`). `untested` |
+| `embeddinggemma-2` | model, ai | `llama` | embed, 768 dims. ggml-org Q8_0 (tried by the lead) |
+| `ffmpeg` | tool, tools | | BtbN LGPL, pinned to the month-end build `autobuild-2026-11-30-12-45` (sizes and SHA-256 from the release's asset digests): win32-x64 zip, linux-x64 tar.xz (`<top>/bin/ffmpeg`). darwin: `no_lgpl_macos_build`. The Windows zip's inner path, read from its central directory with Range requests: `ffmpeg-n8.1.3-1018-g945159fc5b-win64-lgpl-8.1/bin/ffmpeg.exe`. BtbN deletes a dated daily build after 14 days and keeps the last build of each month, so the pin is always a month-end build |
+| `whatsapp-connector` | connector, whatsapp | | `artifacts: "manifest"` (below) |
+| `icloud-bridge` | service, apple | | the bridge's release `v0.1.0`, one `file` artifact per platform, saved as `icloud-bridge` / `icloud-bridge.exe`, `executable: true`. Hashes from the release's `.sha256` assets (all four present, each equal to the release API's digest), so no platform is `no_checksum` today |
+
+- **Models are the same files on every platform** (`artifacts: { any: [...] }`), and their `ai.model`/`ai.mmproj` name those artifacts' `path`. Their URLs are pinned to the Hugging Face revision read on 2026-12-14 (`/resolve/<commit>/<file>`), not `main`; the sizes and SHA-256 at that revision were read again from the tree API and equal the sheet's. A model's platform availability is its `needs`' availability.
+- Licence: one `{name, url}` per entry. The WhatsApp connector's licences come from its manifest, grouped by the `license` field: libsignal GPL-3.0, codec-parser LGPL-3.0-or-later, sax BlueOak-1.0.0, pako "(MIT AND Zlib)", exif-parser none ("unknown"), and the rest permissive. Each licence lists its packages.
+- **Availability** on this system:
+  1. `platformKey()` is null → `unsupported_platform`.
+  2. No artifacts for the platform → the entry's `unavailable[platform]`, or `no_build`.
+  3. An artifact with `sha256: null` → `no_checksum`.
+  4. A `needs` entry unavailable → `needs_unavailable`.
+  5. The connector: no readable manifest → `not_packaged`.
+- `size` = the sum of the artifacts' sizes, and null for the connector: the lockfile has no sizes. A null size counts as 200 MiB in the free-space check (`shortcut:` comment).
+
+### States
+
+Every state is computed when the list is read, from the disk, the job and the hooks:
+
+```
+unavailable                                 (catalog + platform + needs)
+included                                    (hooks.included(): the connector resolves from the app itself)
+queued ──► installing ──► installed | restart_needed
+   │            ├── fails ──► failed (failure.reason, in memory until the next attempt or a restart)
+   └── cancel ──┴──────────► not_installed
+installed ── DELETE ──► not_installed
+```
+
+`neededBy` lists the installed components whose `needs` contain this one. `process` comes from the supervisor, keyed by component id: a model's server or the bridge. `bridgeLink` is described under "The iCloud bridge as a component". A restart forgets `failed`: the component reads as `not_installed`, and its `.part` file is resumed.
+
+### Install, step by step
+
+`POST /components/:id/install`:
+
+1. Validate:
+   - an unknown id → 404 `NOT_FOUND`;
+   - `included` → 409 `COMPONENT_INCLUDED`;
+   - `unavailable` → 409 `COMPONENT_UNAVAILABLE` (`details.reason`);
+   - already installed, `restart_needed`, queued or installing → 202 with the list unchanged.
+2. **Plan.** List the missing `needs`, depth-first in catalog order, then the component itself. Anything already installed or already in the job is skipped.
+3. **Free space.** Read `fs.statfs(<DATA_DIR>/components)` (`bavail × bsize`). It must be at least 2 × the bytes still to download: the plan plus what the job already holds, minus the bytes already in `.part` files. A component of unknown size counts 200 MiB once, not once per artifact (the connector's 189 tarballs would otherwise ask for 2 × 189 × 200 MiB ≈ 79 GB). Otherwise 507 `COMPONENT_NO_SPACE` (`details: {neededBytes, freeBytes}`) and nothing is queued.
+4. Append the plan to the job (one job, processed one component at a time) and answer **202** `ComponentsAnswer`. Posting several ids in a row is how the screen installs a tier.
+
+The runner, for each component in turn:
+
+1. **Downloads.** Delete the files in `.downloads/` that belong to no artifact of the job. Then download each artifact the component does not yet have verified in `.downloads/<hex>` (rules below).
+2. **Staging.** Recreate `.staging/<id>-<version>/` empty, then place each artifact:
+   - `file`: renamed into `staging/<path>`; chmod 0755 when `executable` (POSIX).
+   - archive: `tar -xf <file> -C <staging>`, then the downloaded file is deleted. `path` must then exist inside the staging folder (chmod 0755 on POSIX), otherwise `unpack_failed`.
+   - `npm`: `mkdir -p staging/<path>`, then `tar -xzf <file> --strip-components=1 -C staging/<path>` (plus `--delay-directory-restore` on Linux), then the modes npm gives a package: directories 0755, files `| 0644` (POSIX). Some tarballs store directories without the x bit (`pngjs`: `drw-rw-rw-`), which GNU tar otherwise refuses to write into. A downloaded file is deleted after its last use: one tarball can sit at several paths (16 nested copies of one `zod`).
+3. `hooks[id].setup?(stagingDir)`. A throw is `setup_failed`.
+4. Delete `<id>/<version>` if a stale one exists, `mkdir <id>`, and **rename** the staging folder to `<id>/<version>`. Delete the other version folders of `<id>` and this component's `.downloads/` files.
+5. `hooks[id].afterInstall?(dir)`, then the event.
+
+**On failure:**
+- Remove the staging folder and record `failure`.
+- `.part` files are kept after `network`, `stalled`, `http_status` and `no_space`, and deleted after a `size_mismatch` or `hash_mismatch`.
+- The job goes on with the next component, minus every queued component that needs the failed one (those go back to `not_installed`).
+- **A restart** in the middle leaves `.part` and verified files, and a staging folder that the next start wipes. The next install resumes from there.
+
+**Cancel** (`POST /components/:id/cancel`):
+- for the component being installed: abort its download or tar, delete its `.part` and its staging folder, and drop the queued components that need it;
+- for a queued one: drop it and the queued ones that need it.
+
+The answer is 200 `ComponentsAnswer`, also when there was nothing to cancel.
+
+**One download** (`download.ts`):
+- **https only**, `fetch(url, { redirect: "manual", signal, headers: {"user-agent": "Philotes", range?} })`. Each 3xx `Location` is resolved against the current URL and must be `https:` (`not_https`); more than 5 hops is `too_many_redirects`. `fetch`'s own follow mode is never used: it would follow https → http.
+- **Resume.** A `.part` of `s` bytes (0 < s < size):
+  1. re-read and hash it first (phase `verify`, counted in the progress);
+  2. send `Range: bytes=s-`;
+  3. on `206`, the `Content-Range` start must equal `s`, and the body is appended; a `206` that starts elsewhere is answered by asking again without `Range` (start over);
+  4. on `200`, truncate and start over;
+  5. on `416`, delete the file and start over once;
+  6. any other status is `http_status`.
+- Every hop sends `accept-encoding: identity` (fetch would undo a `Content-Encoding`, and the bytes counted and hashed would not be the file's) and repeats the `Range` header. GitHub's and Hugging Face's CDNs both answered `Range: bytes=100-` with a `206` and the right `Content-Range` (checked with curl on 2026-12-14); GitHub's refuses a suffix range (`bytes=-n`, 501), which is never sent.
+- The body is streamed into the hash and the file and counted. Passing `size` aborts with `size_mismatch`; `COMPONENT_LIMITS.stallMs` (60 s, a mutable object the tests lower) without a chunk is `stalled`; `ENOSPC` is `no_space`.
+- At the end, a count other than `size` is `size_mismatch` and a digest other than the pinned one is `hash_mismatch`. Then `.part` is renamed to `<hex>`.
+- npm tarballs have no size: a cap of 64 MiB each, and `integrity` compared as sha512.
+- Progress is the component's own bytes (`receivedBytes` of all its files, `totalBytes` = `size`).
+
+**The system `tar`** (`tarCommand()`):
+- win32: `%SystemRoot%\System32\tar.exe` by its full path (bsdtar reads zip and tar.gz; a GNU tar first on `PATH`, from Git, would read neither the zip nor a `C:\` path);
+- darwin: `/usr/bin/tar`;
+- linux: `tar` from `PATH` (GNU tar; tar.xz needs `xz`).
+
+Windows artifacts are zip, the others tar.gz or tar.xz. tar's stderr is never logged (it carries paths); its exit code is. Archives are trusted only because their hash is pinned.
+
+**What tar lets through, and the guard.** Tried on GNU tar 1.35 with hand-made archives: an entry with `..` is skipped and tar exits 2 (`unpack_failed`); a leading `/` is stripped, so the entry lands inside; a write *through* a symlink fails (exit 2); but a symlink entry that points outside (`../../..`, `/etc`) is still created. So after unpacking, the manager walks the staging folder and refuses the archive (`unpack_failed`, staging wiped) when any symlink resolves outside it; the versioned library links of the real llama.cpp tarballs (`libggml.so → libggml.so.1`) point inside and pass. The executable `path` must then be a regular file (`lstat`, not a link) before its `chmod`. `manager.test.ts` covers `..`, a relative and an absolute link out, a write through a link and an executable that is a link.
+
+### Remove
+
+`DELETE /components/:id?deleteData=` (`componentRemoveParamsSchema`):
+- unknown → 404;
+- `included` → 409 `COMPONENT_INCLUDED`;
+- queued or installing → 409 `COMPONENT_BUSY` (cancel first);
+- `neededBy` not empty → 409 `COMPONENT_NEEDED` (`details.neededBy`), and nothing changes;
+- otherwise:
+  1. `supervisor.stop(id)`;
+  2. `hooks[id].beforeRemove?({ deleteData })`;
+  3. `rm -rf <id>/`, plus its `.downloads/` files and its `failure`;
+  4. the event, and 200 `ComponentsAnswer`.
+
+Removing something not installed is 200 too. A model being removed stops its server first: on Windows a running `.exe` and its DLLs cannot be deleted.
+
+### Hooks between the manager and the integrations
+
+`server/src/components/hooks.ts` exports `createComponentHooks(ctx): Partial<Record<ComponentId, ComponentHooks>>`. The `ctx` is `{ db, secrets, log, dataDir, supervisor, channels, bridge }`, all of them the app's own objects.
+
+```ts
+type ComponentHooks = {
+  /** The connector: artifacts from its manifest; null = `not_packaged`. Also gives the version (manifest.version). */
+  artifacts?: () => { version: string; artifacts: ComponentArtifact[]; licences: ComponentLicence[] } | null;
+  /** The connector: true when "@philotes/connector-whatsapp" resolves from the app itself (Docker, repository). */
+  included?: () => boolean;
+  /** After the downloads are placed, before the staging folder is renamed. */
+  setup?: (stagingDir: string) => Promise<void>;
+  /** After the folder is in place. `restartNeeded`: the change waits for a restart. */
+  afterInstall?: (dir: string) => Promise<{ restartNeeded: boolean } | void>;
+  /** Before the folder is deleted (the process is already stopped). */
+  beforeRemove?: (options: { deleteData: boolean }) => Promise<void>;
+  /** At start, when installed (main.ts, after listen, in the background). */
+  boot?: (dir: string) => Promise<void>;
+  /** icloud-bridge: the `bridgeLink` field. */
+  bridgeLink?: () => Promise<"managed" | "manual" | "none">;
+};
+```
+
+`ComponentManager.boot()`:
+1. wipe `.staging/`;
+2. run every installed component's `boot` hook.
+
+It is called by `main.ts` right after `loadConnectors`.
+
+### The supervisor (`server/src/supervisor.ts`)
+
+```ts
+type ChildSpec = {
+  command: string;                 // absolute path of the executable
+  args: string[];                  // "{port}" and "{secret}" are replaced
+  env: Record<string, string>;     // added to process.env; "{port}" and "{secret}" replaced
+  cwd: string;                     // the executable's folder
+  port: "pick" | { fromStderr: RegExp };   // RegExp group 1 = the port
+  health: string | null;           // a path: GET http://127.0.0.1:<port><health> until 200
+  readyMs: number;
+};
+class Supervisor {
+  start(key: string, spec: ChildSpec): Promise<{ port: number; secret: string }>; // running: returns it; else starts once
+  stop(key: string): Promise<void>;
+  stopAll(): Promise<void>;        // app.close (onClose)
+  state(key: string): ComponentProcess | null;
+  onChange(listener: (key: string) => void): () => void;
+}
+```
+
+- **Port.** `"pick"`: listen on `127.0.0.1:0` with `net`, read the port, close, pass it. The other form reads the port from a stderr line. Every child listens on 127.0.0.1 only.
+- **The secret** is 32 random bytes in base64url, new at every start. It goes in the environment, never on the command line: other users can read the process list. So `{secret}` is replaced only in `env`; in `args` only `{port}` is (`ChildSpec` above allowed both).
+- **Ready** = the health URL answers 200 (polled every 250 ms), or, without one, the stderr port line was seen (a `"pick"` port with no health URL is ready once spawned). A spawn error (`ENOENT`, `EACCES`), an exit, or `readyMs` passing is a failed start: the state is `failed` and `start` rejects.
+- **stderr** is kept as a ring of the last 20 lines, each cut to 300 characters, shown only to the owner on the Componentes screen. It is never logged. The log gets the key, the exit code or signal, and the duration. The exit is taken from the `close` event, so the crash's last lines are in the tail. A stopped child is forgotten: `state(key)` is null and the list shows `stopped`; a failed one keeps its tail until the next start.
+- **Library path.** Linux: the executable's folder is prepended to `LD_LIBRARY_PATH`. macOS: nothing (`@rpath` beside the binary). Windows: nothing (the DLLs sit beside the `.exe`, `cwd` is that folder).
+- **Stop:** `SIGTERM`, then `SIGKILL` after 3 s. On Windows the first call already ends the process. `stopAll` runs inside `app.close`, so it stays within the shutdown sequence's 7 s.
+- **A child that exits** after it was ready is `failed`, with its stderr tail. There is **no automatic restart**: the next use calls `start` once more.
+- Each state change publishes `{type: "component", id: key}` when the key is a component id.
+
+### The AI module (`server/src/ai/`)
+
+`app.ai`, built in `buildApp`:
+
+```ts
+chat(messages: Array<{ role: "system" | "user" | "assistant"; content: string }>): Promise<string>;
+describeImage(bytes: Buffer, mime: string, prompt?: string): Promise<string>;
+transcribe(bytes: Buffer, mime: string): Promise<string>;
+embed(texts: string[]): Promise<number[][]>;
+```
+
+**Routing (local mode).** For a capability, the module picks a model, a runtime and a process:
+1. The model is the stored choice when it is installed. Otherwise it is the first installed model, in catalog order, that declares the capability. None → 409 `AI_CAPABILITY_UNAVAILABLE` (`details: {capability, reason: "no_model"}`).
+2. The runtime is `ai.runtime`. With the setting `build: "vulkan"`, the component whose `gpuBuildOf` is that runtime is used when it is installed.
+3. **One process per model** (supervisor key = the model's id). A model that serves text, image and audio is one process, and the embeddings model is another.
+
+**Start lines:**
+- llama-server, chat models: `-m <dir>/<model> [--mmproj <dir>/<mmproj>] --host 127.0.0.1 --port {port} -c 4096 -np 1 --reasoning off [ai.args]`, with env `LLAMA_API_KEY={secret}` and health `/health`.
+- llama-server, the embeddings model: `-m <dir>/<model> --embedding --host 127.0.0.1 --port {port} -np 1`, with the same env and health.
+- whisper-server: `-m <dir>/<model> --host 127.0.0.1 --port {port}`, health `/health`. `shortcut:` whisper-server takes no key, so any local process may use it while it runs. Upgrade when whisper.cpp offers one.
+
+**Requests:**
+
+| Function | llama-server (`Authorization: Bearer <secret>`) | whisper-server | external (`<origin>/v1/...`, `Authorization: Bearer <key>` when a key is set) |
+|---|---|---|---|
+| chat | `POST /v1/chat/completions {model, messages, stream: false}` → `choices[0].message.content` | | same, `model` = configured name |
+| describeImage | same, user content `[{type:"text",text:prompt},{type:"image_url",image_url:{url:"data:<mime>;base64,…"}}]` | | same |
+| transcribe | `POST /v1/audio/transcriptions` multipart `file` (`audio.<ext>`), `language` (account locale: `pt` or `en`) → `text` | `POST /inference` multipart `file`, `language=auto`, `response_format=json` → `text` | `POST /v1/audio/transcriptions` multipart `file`, `model` |
+| embed | `POST /v1/embeddings {model, input}` → `data[].embedding` ordered by `index` | | same |
+
+- **Common to every engine:**
+  - `redirect: "manual"`, and a 3xx is `refused`;
+  - the answer is capped at 16 MiB (`contract` past it);
+  - a non-2xx is 502 `AI_ENGINE_ERROR` (`reason: "refused"`, `details.status`);
+  - an answer that is not the expected JSON is `contract`;
+  - no answer within the deadline is `timeout`;
+  - a local process that ends during the request is `exited`;
+  - a local start that fails is `start_failed`;
+  - an external network failure is `unreachable`.
+- The engine's error text is never put in an answer or a log: it may echo the prompt.
+- `AI_LIMITS` (one mutable object, which tests lower): `readyMs` 180000, `chatMs` 120000, `describeMs` 120000, `transcribeMs` 300000, `embedMs` 60000, `idleMs` 600000, `answerMaxBytes` 16 MiB, `audioMaxBytes` 25 MiB, `imageMaxBytes` 20 MiB.
+- **Lifetime.** A local process starts on first use and stays running. It stops after `idleMs` without a request (the timer restarts at the end of each request), on shutdown (`supervisor.stopAll`), when its component is removed, and at every `PUT /ai/settings`: every model process is stopped then (simpler than working out which ones the change left unused or moved to another build; the next use starts again).
+- **Off.** Every function is 409 `AI_OFF` and no process runs.
+- **External.** No process is started. Each capability needs a model name (`not_configured`). A sealed key that cannot be opened is 409 `AI_KEY_UNREADABLE`.
+- **Prompts** are in the account's language:
+  - describe: "Descreva esta imagem em poucas frases." / "Describe this image in a few sentences.";
+  - the test's text: "Qual é a capital do Ceará? Responda em uma frase." / "What is the capital of Ceará? Answer in one sentence.";
+  - the test's image: a built-in 2-colour PNG with "Quais cores aparecem nesta imagem?";
+  - the test's audio: a 1 s 440 Hz tone, 16 kHz mono WAV, made in code (an empty text is a success);
+  - the test's embed: "O gato dorme no sofá." / "Um gato está dormindo no sofá.", answering `dims` and the cosine.
+- **No network call and no AI call inside a database transaction**: the result is written by one statement afterwards.
+
+### Audio and images in
+
+**Audio**, by the type's essence (and the `OggS` magic for Ogg):
+1. **Sent as they are:**
+   - `audio/wav`, `audio/x-wav`, `audio/wave`, `audio/vnd.wave` as `.wav`;
+   - `audio/mpeg`, `audio/mp3` as `.mp3`;
+   - `audio/flac`, `audio/x-flac` as `.flac`.
+2. **Ogg whose first packet is `OpusHead`** (`audio/ogg`, `audio/opus`, `application/ogg`):
+   1. `ogg.ts` reads the pages and joins packets across pages, skipping `OpusHead` and `OpusTags`;
+   2. `opus-decoder` decodes them at 16 kHz (`new OpusDecoder({ channels, preSkip, sampleRate: 16000 })`, both read from `OpusHead`; libopus resamples itself);
+   3. the code mixes the channels down to mono;
+   4. the result is written as a 16-bit PCM WAV.
+
+   No ffmpeg is involved. A broken file is 409 `AI_MEDIA_NOT_SUITABLE` (`reason: "unreadable"`).
+3. **Anything else** (m4a, aac, amr, webm, Ogg Vorbis): `ffmpeg -hide_banner -loglevel error -y -i <in> -vn -ac 1 -ar 16000 -f wav <out>`, with both files under `os.tmpdir()`, random names, removed afterwards.
+   - `ENOENT` → 409 `AI_NEEDS_FFMPEG`;
+   - a non-zero exit → 409 `AI_MEDIA_NOT_SUITABLE` (`unreadable`).
+
+**Images:** `image/jpeg`, `png`, `gif` and `bmp` are sent as they are. Others go through `ffmpeg -i <in> -frames:v 1 <out>.png`, with the same errors.
+
+**Caps:** larger than `audioMaxBytes`/`imageMaxBytes` is 413 `PAYLOAD_TOO_LARGE` (`details.max`).
+
+The rule is the same in local and external mode.
+
+### ffmpeg
+
+The `ffmpeg` hooks (`boot`, `afterInstall`) prepend the component's `bin` folder to `process.env.PATH`, and `beforeRemove` takes it out again. Every existing `spawn("ffmpeg" | "ffprobe")` keeps working unchanged: the Matrix audio conversion, the WhatsApp connector's media, and the AI conversion above. Each uses the installed component when present, and otherwise the one on `PATH`, as today. On Windows, `process.env` is case-insensitive, so this also sets `Path`.
+
+### Settings keys (table `settings`)
+
+| Key | Value | Notes |
+|---|---|---|
+| `ai` | `{ mode, local: { models: AiModelChoice, build }, external: { url, secret: string \| null, models: AiExternalModels } \| null }` | Absent = `{mode: "off", local: {models: all null, build: "cpu"}, external: null}`. `secret` = `secretBox.seal(key)` |
+| `icloud_bridge_token` | `{ secret }` | The bridge's `BRIDGE_TOKEN`, sealed: 48 random bytes in base64url (64 characters), created at the bridge's first start and deleted only when the component is removed with `deleteData=true` (together with the bridge's state) |
+| `apple_bridge` (v0.6) | adds `managed: true` | Only when the component wrote it |
+
+None of these is ever exported, listed or backed up (the same rule as `apple_bridge`). Keys are never logged.
+
+### Data (migration `0008_media_ai_text.sql`)
+
+- `media_files.ai_text text` (nullable): the transcription of an audio file, or the description of an image, cut to `AI_TEXT_MAX_CHARS` (100,000).
+- Generated by drizzle-kit (`tools/check.sh run "npm run db:generate -w server -- --name media_ai_text"`; without `--name` drizzle-kit picks a random name). A plain `ADD COLUMN` is valid on PostgreSQL 18 and on PGlite.
+- `messageMediaSchema.aiText` exposes it: `conversations/queries.ts` maps `ai_text`, and the message search ignores it.
+- Running again overwrites it. Deleting the file's conversation deletes it, as before.
+
+### Routes (v0.9)
+
+All are below `/api/v1` and behind the owner's session, and writes need `X-Philotes-Request: 1`. The route walk in `auth.test.ts` covers them. A `:id` that is not in `componentIds` is 404 `NOT_FOUND`, and so is a malformed `:conversationId`.
+
+| Method and path | Request | Response | Errors |
+|---|---|---|---|
+| `GET /components` | | `ComponentsAnswer` | |
+| `POST /components/:id/install` | | 202 `ComponentsAnswer` | 404; 409 `COMPONENT_UNAVAILABLE` (`reason`), `COMPONENT_INCLUDED`; 507 `COMPONENT_NO_SPACE` (`neededBytes`, `freeBytes`) |
+| `POST /components/:id/cancel` | | `ComponentsAnswer` | 404 |
+| `DELETE /components/:id` | `componentRemoveParamsSchema` (query) | `ComponentsAnswer` | 404; 409 `COMPONENT_INCLUDED`, `COMPONENT_BUSY`, `COMPONENT_NEEDED` (`neededBy`) |
+| `GET /ai/settings` | | `AiSettings` | |
+| `PUT /ai/settings` | `aiSettingsInputSchema` | `AiSettings` | 400 (`local.models.<capability>` not declared by that model) |
+| `POST /ai/test` | `aiTestInputSchema` | `AiTestResult` | 409 `AI_OFF`, `AI_CAPABILITY_UNAVAILABLE`, `AI_KEY_UNREADABLE`; 502 `AI_ENGINE_ERROR` |
+| `POST /ai/transcribe/:conversationId/:messageId` | | `AiMessageResult` | 404 (also a deleted message); 409 `AI_OFF`, `AI_CAPABILITY_UNAVAILABLE`, `AI_MEDIA_NOT_SUITABLE`, `AI_NEEDS_FFMPEG`, `AI_KEY_UNREADABLE`; 413; 502 |
+| `POST /ai/describe/:conversationId/:messageId` | | `AiMessageResult` | the same |
+
+- **The message is addressed by its conversation too.** A channel's message id repeats across conversations (v0.2), so `/ai/transcribe/:messageId` alone could not name one. `:messageId` is parsed with `messageIdSchema`.
+- `transcribe` needs `kind = "audio"` and `describe` needs `kind = "image"`. A sticker or a video is `kind`. The message's file must be `ready`.
+- After saving, the route publishes `{type: "message", conversationId, id}`, so the bubble refreshes everywhere.
+- **The calls are synchronous** (up to 5 minutes for transcription). A reverse proxy that cuts requests at 60 s cuts long ones: not promised.
+- `PUT /ai/settings` does not ask for the owner's password. Its URL is where the owner's audio and images go, but a session already reads them directly.
+- `GET /system/info` and `POST /system/shutdown` are unchanged (v0.8).
+
+**New error codes**, each with a message in both locales (`components.errors.<CODE>` or `ai.errors.<CODE>`):
+
+| Code | Status | Details |
+|---|---|---|
+| `COMPONENT_UNAVAILABLE` | 409 | `reason` (`componentUnavailableReasons`) |
+| `COMPONENT_INCLUDED` | 409 | |
+| `COMPONENT_BUSY` | 409 | |
+| `COMPONENT_NEEDED` | 409 | `neededBy` |
+| `COMPONENT_NO_SPACE` | 507 | `neededBytes`, `freeBytes` |
+| `AI_OFF` | 409 | |
+| `AI_CAPABILITY_UNAVAILABLE` | 409 | `capability`, `reason` (`aiUnavailableReasons`) |
+| `AI_NEEDS_FFMPEG` | 409 | |
+| `AI_MEDIA_NOT_SUITABLE` | 409 | `reason` (`aiMediaRefusalReasons`) |
+| `AI_KEY_UNREADABLE` | 409 | |
+| `AI_ENGINE_ERROR` | 502 | `reason` (`aiEngineErrorReasons`), `status` with `refused` |
+
+### Events
+
+One new event: `{type: "component", id: ComponentId}` (`eventSchema`), carrying the id only like every other event. The web refetches `["components"]` and `["ai"]`. It is published:
+- when a component enters or leaves the job;
+- on a phase change;
+- on progress, at most once a second per component;
+- when a component is installed, fails, is cancelled or is removed;
+- on every change of the state of its process.
+
+Progress therefore travels as a refetch of `GET /components`, which reads the job from memory and only `readdir`s the disk. A transcription uses the existing `message` event.
+
+### The WhatsApp connector as a component
+
+The portable folder cannot ship the connector's dependencies (libsignal is GPL-3.0), so the owner installs them from the app.
+
+- **Docker and the repository:** `import("@philotes/connector-whatsapp")` resolves as today, so the component is `included`.
+- **The manifest.** At packaging, `packaging/connector-manifest.py` writes `app/connectors/whatsapp/component-manifest.json` (`connectorManifestSchema`).
+  - It walks the dependency closure from `package-lock.json` the way Node resolves: for each dependency, the nearest `node_modules/<name>` upward from the depending package's location.
+  - It follows `dependencies`, `optionalDependencies` present in the lockfile, and non-optional `peerDependencies` (today only `@keyv/bigmap` → `keyv`, which is in the closure anyway). It skips workspace links (`link: true`: `@philotes/server`) and `dev` entries.
+  - A missing `license` in the lockfile is read from the installed package's `package.json`, else null (shown as "not declared"; exif-parser declares none but ships an MIT `LICENSE.md`).
+  - It strips a `connectors/whatsapp/` prefix from each key.
+  - It refuses (exit 1) a non-https `resolved`, a missing or non-sha512 `integrity`, and two packages landing on the same `path`.
+  - It writes `{path, version, resolved, integrity, license, hasInstallScript}` per entry, plus `version` = the first 12 hex digits of the SHA-256 of the `packages` JSON as written and of `scripts/patch-lib.mjs`.
+  - Today the closure has 189 packages.
+  - libsignal resolves to a `codeload.github.com` tarball. GitHub does not promise stable bytes for those, so the engineer checks once that its sha512 still matches the lockfile. If it stops matching, the install fails with `hash_mismatch` for everyone and the lockfile must be updated.
+- **Install** (manager plus hooks):
+  1. Each package is an `npm` artifact unpacked into `<staging>/<path>`.
+  2. `setup(staging)` copies the app's `connectors/whatsapp/package.json`, `dist/` and `scripts/patch-lib.mjs` into the staging folder, so the folder becomes the package's root, and writes the shim (below).
+  3. `setup` then runs `process.execPath <staging>/scripts/patch-lib.mjs`, with that folder as `cwd` and a 60 s deadline. The script resolves `libzapitu-rf` from `<staging>/node_modules`, and a non-zero exit is `setup_failed`.
+  4. The renamed folder is the marker of a complete install.
+- **No install script of any package runs:**
+  - `libzapitu-rf`: `preinstall` = a Node version check; `prepare` = `tsc`, for git installs only;
+  - `protobufjs` 7.6.6 and 6.8.8: `postinstall` = `scripts/postinstall`.
+
+  These scripts only check versions (Node ≥ 20; how dependents name protobufjs's version), so skipping them is safe. There is no native code in the closure: the architect searched the repository's installed copies of all 189 entries and found no `.node` or `binding.gyp` file. The engineer confirms it again after a real install.
+- **The server shim.** The connector imports `@philotes/server/channels` at run time, for `ChannelRejectedError`.
+  - Contents: `<dir>/node_modules/@philotes/server/package.json` = `{"name":"@philotes/server","type":"module","exports":{"./channels":"./channels.js"}}`, and `channels.js` = `export * from "<file URL of channels/index as this server loaded it>";`.
+  - Why: the connector then gets the very module instance the server uses, so `instanceof ChannelRejectedError` in `conversations/service.ts` keeps working, and nothing of the server is copied.
+  - It is rewritten at every start, so a moved folder works.
+  - drizzle-orm is the component's own copy of the same pinned version. drizzle should recognise its objects across copies (`is()` in `drizzle-orm/entity.js` compares the `Symbol.for("drizzle:entityKind")` kinds). This is read from the code, not proven: a required integrations test runs a `sql` query built by a second, copied `drizzle-orm` folder through the host's `db.execute`.
+  - `@philotes/shared` is not copied: the connector imports only types from it.
+- **Loading** (`registry.ts`, `loadConnectors(log, { dataDir })`):
+  1. by package name first, as today;
+  2. if no `whatsapp` driver is registered after that and `<DATA_DIR>/components/whatsapp-connector/<manifest.version>/` exists: copy the app's `dist/` and `package.json` over it again (an app update brings new connector code without a download), rewrite the shim, and `import(pathToFileURL(<dir>/dist/index.js))`;
+  3. a failure is logged at warn and the channel stays unavailable.
+- **Live.**
+  - `afterInstall`: if no `whatsapp` driver is registered, import and register it now (`installed`). Otherwise (a copy already loaded in this process) report `restart_needed`.
+  - `beforeRemove`: `channels.stopChannel("whatsapp")` (stops the running WhatsApp connections without logging out), `unregisterDriver("whatsapp")`, then delete the folder. No restart is needed.
+- **Updates.** An app update that changes the closure, and so the manifest's `version`, shows the connector as `not_installed` until it is installed again.
+- **Licences before install:** the screen lists the licences grouped as in the catalog (GPL-3.0: libsignal; LGPL-3.0-or-later: codec-parser; …), and the install starts only from that confirmation.
+
+### The iCloud bridge as a component
+
+- **Start** (`boot` and `afterInstall`), supervisor key `icloud-bridge`:
+  - command `<dir>/icloud-bridge(.exe) serve`, `cwd` = its folder;
+  - env `BRIDGE_STATE=<DATA_DIR>/icloud-bridge` (created first), `BRIDGE_LISTEN=127.0.0.1:0`, `BRIDGE_TOKEN` = the opened `icloud_bridge_token` (created on first start), `BRIDGE_OWNER=BRIDGE_OWNER_ID`;
+  - `port: { fromStderr: /ouvindo em [^\s]+:(\d+)/ }`, health `/health`, `readyMs` 30000.
+  - Comments and docs call it "the bridge binary". Its own project's name appears only in the catalog's URLs.
+- **The link** (after ready):
+  - The `apple_bridge` row is absent or `managed` → write `{url: "http://127.0.0.1:<port>", secret: seal(token), managed: true}` in one statement (`BridgeRuntime.saveLink` gains the flag). This happens at every start, because the port changes.
+  - A row without `managed` was typed by the owner. It is never overwritten, and `bridgeLink` is `manual`.
+  - `PUT /apple/bridge` writes without the flag, so an owner who types a link takes it over for good.
+  - `GET /apple/bridge` and the status answer `link.managed`.
+- **One retry on next use.** `GET /apple/status` with a managed link and the bridge `failed` or stopped makes one `start` attempt before answering, at most once per 60 s.
+- **Remove:**
+  1. stop the process;
+  2. delete the `apple_bridge` row only if `managed`;
+  3. with `deleteData=true`, `rm -rf <DATA_DIR>/icloud-bridge` (the Apple session) and delete `icloud_bridge_token`. Without it both stay, so a later install starts the bridge on the same state with the same token.
+- **Docker:** the same, inside the app container, under `/data`. A separately run bridge that the owner linked by hand keeps working.
+- The Linux binary loads `libdbus-1.so.3`. On a portable Linux without it, the process fails and its stderr tail says so.
+
+### Docker image
+
+The runtime stage's `apt-get install` becomes `ffmpeg libgomp1 libdbus-1-3 ca-certificates xz-utils`:
+- `libgomp1`: llama-server's CPU build;
+- `libdbus-1-3` and `ca-certificates`: the bridge;
+- `xz-utils`: GNU tar's `.tar.xz`.
+
+Add all four: apt skips a package that is already installed. No Docker command is run to check. The compose file has no memory cap: the Leve tier needs about 3.7 GB. Components and the bridge's state live in the `app-data` volume, and nothing is written to the read-only image.
+
+### Packaging
+
+- **`packaging/build-inner.sh`:**
+  - also builds the connector (`npm run build -w @philotes/connector-whatsapp`);
+  - runs `python3 -I packaging/connector-manifest.py`;
+  - stages `connectors/whatsapp/{package.json,dist/,scripts/patch-lib.mjs,README.md,LICENSE,component-manifest.json}` instead of removing `connectors`;
+  - still has none of the connector's dependencies in the stage.
+- `assemble.py` copies them to `app/connectors/whatsapp/`.
+- **`verify-archives.py`:**
+  - requires `Philotes/app/connectors/whatsapp/dist/index.js` and `…/component-manifest.json`;
+  - keeps refusing `libzapitu-rf` and `libsignal` under any `node_modules` (the manifest only names them).
+- **`packaging/text/README.txt` and `LEIA-ME.txt`** get one paragraph, "Partes opcionais":
+  - WhatsApp, local AI, the iCloud bridge and ffmpeg are installed from Configurações → Componentes, and only when asked;
+  - they go into the `data` folder;
+  - WhatsApp's parts are GPL-3.0 and are listed before installing.
+
+### Screens
+
+Everything is built from the existing pieces and tokens: Settings `Section`s, list rows, `BaseModal`/`ConfirmDialog`/`FormDialog`, `LinearProgress`, `EmptyState`/`ErrorState`. No new colours, type sizes, spacing values or patterns. Text in `pt-BR` first, then `en`, in `web/src/i18n/locales/*/{components,ai,system}.json`. The layout must hold at 360×640, 393×852 and 1200×720.
+
+- **Settings page:** three more `Section`s, each with an `id`, so `/settings#components` scrolls there:
+  - **IA** (`id="ai"`):
+    - off / local / external;
+    - local: the three tiers (`AI_TIERS`) as one-click choices that `PUT` the choice, then post each model's install;
+    - per capability, a select of the installed models that can serve it;
+    - the build (cpu/vulkan) when a Vulkan runtime is installed;
+    - "Testar" per capability with the answer and `ms`;
+    - external: URL, key (never shown; "remove key"), model names.
+  - **Componentes** (`id="components"`): grouped by `group`. Each row shows:
+    - name, purpose and size;
+    - licence link(s);
+    - state: progress bar and cancel; `unavailable` + reason; `restart_needed`; `failed` + reason; process failed + stderr tail;
+    - install/remove.
+
+    Remove asks for confirmation, and the bridge's has the checkbox "apagar também os dados da ponte" (`deleteData`). The connector's install first shows its licence list.
+  - **Sistema** (`id="system"`): portable or Docker (`mode`), version, data folder, and, when `canShutdown`, "Encerrar o Philotes". It `POST`s `/system/shutdown` and then replaces the whole page with a message that Philotes stopped and the window can be closed, with no further requests.
+- **Conversation.** "Transcrever" on audio messages and "Descrever" on image messages appear when `capabilities.audio`/`image` is available and the file is `ready`. `media.aiText` is shown under the bubble, with loading and error states (`apiErrorMessage(t, e, "ai")`).
+- **Links to Componentes:** the Connections page's unavailable WhatsApp channel, and the Apple bridge section when not linked.
+- **Events:** `invalidationsFor` already maps `component` to `["components"]` and `["ai"]` (the architect's one-line edit, so typecheck passes). The web engineer adds both to `RECONNECT_INVALIDATIONS` and its test.
+
+### Tests
+
+- **Core:**
+  - `components/*.test.ts` with an injected `fetch` (`AppOptions.componentsFetch`, tests only, like `bridgeFetch`) that plays tiny bodies. It covers redirects (relative, https → http refused, 6 hops), Range (206 append, 200 restart, wrong `Content-Range`), size and hash mismatch, stall, cancel, and the free-space refusal.
+  - Real `tar` on tiny tar.gz/tar.xz archives made in the test (written by hand, so an entry can be `..` or a link out of the folder). There is no zip test: only bsdtar (Windows, macOS) reads zip, and the suite runs on Linux (a `shortcut:` comment in `manager.test.ts`).
+  - Removing a runtime stops the model processes (a GPU build is in no model's `needs`, so `neededBy` cannot protect it); `modules/components/components.test.ts` closes an app and checks its child is gone.
+  - The `needs` plan and the refusals of remove.
+  - `supervisor.test.ts` starts `process.execPath` with a tiny script that serves `/health`, prints to stderr, exits or hangs.
+  - `ai.test.ts` uses external mode against a tiny `node:http` server on 127.0.0.1, with the routing, the deadlines and the error mapping.
+  - `ogg.test.ts` uses a small Ogg/Opus fixture made once with ffmpeg and stored under `server/src/ai/fixtures/` (a second of tone).
+  - The routes, the migration in both database modes (`test-server-embedded`), and `aiText` in the message list.
+- **Integrations:**
+  - the manifest generator on a hand-written lockfile, covering nesting, a link, a dev entry and a collision;
+  - loading an installed connector from a tiny fake component folder (a driver object, no WhatsApp);
+  - the shim's text;
+  - the bridge hooks with a fake bridge script (`process.execPath`), covering the link written, the manual link kept, and remove with `deleteData`;
+  - PATH for ffmpeg;
+  - `verify-archives.py` on the built archives.
+- **Web:** one test per new section for its main path, the tier click (`PUT`, then installs in order), and the bubble's buttons.
+
+### Decisions made while building v0.9 (server integrations)
+
+- **ffmpeg** follows this contract (PATH), not a resolver called at each site: it is the only way the connector's `ffmpeg`/`ffprobe` calls (a separate package) see the component, and none of the three call sites changed. `pathWith(dir, PATH)`/`pathWithout(dir, PATH)` in `hooks.ts` are the helper (tested); the hook remembers the folder it added, since `beforeRemove` gets none. The connector's "ffmpeg missing" flag only silences a repeated warning, so an install takes effect at the next spawn.
+- **The connector's files.** `registry.ts` holds what the registry and the hooks share: `CONNECTOR_APP.dir` (the app's `connectors/whatsapp/`, the same depth from `src/` and `dist/`; mutable for tests), `readConnectorManifest()` (read once per path: `list()` resolves it many times per request), `serverShim()`, `prepareConnectorDir(dir, withPatchScript)` and `loadInstalledConnector(dir)`. `@philotes/shared` is not copied (types only, as above).
+- **`included()`** = `createRequire(import.meta.url).resolve("@philotes/connector-whatsapp")` succeeds, read once. In the repository it always does, so `modules/components/components.test.ts` now expects `included` (and `COMPONENT_INCLUDED` on install and remove) for the connector instead of `not_packaged`. `ComponentHooksContext.connectorIncluded` (tests only) overrides it.
+- **Licences of the connector** are grouped by the manifest's `license`, sorted by name; a package that declares none is under the name `"unknown"` (the screens translate it as "not declared"). `url` is `https://spdx.org/licenses/<id>.html` for a plain SPDX id and null for an expression (`(MIT AND Zlib)`) or `unknown`. `packages` are package names, without versions or duplicates.
+- **The manifest's `version`** hashes the compact `packages` JSON (`separators=(",", ":")`, UTF-8) followed by the bytes of `patch-lib.mjs`. Today `239136777e95`, 189 packages, the same count the architect found. The libsignal codeload tarball was fetched once on 2026-12-14: its sha512 equals the lockfile's.
+- **Live install and remove.** `afterInstall` loads the connector, then runs `channels.startAll()` in the background so the enabled WhatsApp connections start without waiting for a restart. `stopChannel("whatsapp")` stops them without logging out and marks them `disconnected` (still enabled, so the next install starts them again).
+- **The bridge's link** is written by `BridgeRuntime.saveLink(url, token, managed = true)` as one upsert whose `setWhere` is `value->>'managed' = 'true'`: a row the owner typed (no flag) is never replaced, even by a PUT that lands in the same instant; the answer is then null. `removeLink(managedOnly = true)` is one `delete ... where value->>'managed' = 'true'`.
+- **The retry** is `BridgeRuntime.revive`, set by the hooks, called by `status` when the link is managed **or absent**: a stopped or failed bridge gets one `start` per `HOOK_LIMITS.bridgeReviveGapMs` (60 s); a running one whose link the owner deleted is linked again without a restart. `beforeRemove` stops the process once more, since a status call between the manager's stop and the hook could have revived it.
+- **The token.** A stored `icloud_bridge_token` that cannot be opened (another `secret.key`) is replaced by a new one, with a warning; the bridge's own state is kept.
+- `HOOK_LIMITS = { patchMs: 60000, bridgeReadyMs: 30000, bridgeReviveGapMs: 60000 }`, one mutable object.
+- **Packaging.** `assemble.py` needed no change: it copies the whole stage, `connectors/whatsapp/` included. `verify-archives.py` also requires the connector's `LICENSE`, checks that the manifest names libsignal and libzapitu-rf, refuses any `node_modules/` under `app/connectors/`, and looks for `.ts` sources there too. It checks every archive in `dist-portable/`, so the four platforms are built together.
+- **Two fixes in `manager.ts`** (core's file), found by a real install: a tarball shared by several paths was deleted after its first unpack (`unpack_failed`), and the free-space check counted 200 MiB per npm tarball. Plus the npm modes above. Each has a test in `hooks.test.ts` except the free-space arithmetic (no test can rely on the disk's size).
+- **Proved with the real closure** (one-off probes, not tests), in the `check.sh` container: the packaged Linux folder copied outside `/app` (so nothing resolves from the repository; `@philotes/connector-whatsapp` does not resolve there, so the connector is `not_installed`, version `239136777e95`), then `POST`-equivalent `components.install("whatsapp-connector")` against the real npm registry and codeload: installed in 13.5 s, 17,106 files, no `.node` or `binding.gyp`, the patch step passed, the driver registered live and listed as available; removing it unregistered the driver and deleted the folder.
+
+### Decisions made while building v0.9 (server core)
+
+- **Test harness.** The manager's tests build `ComponentManager` directly (`catalog`, `platform`, `fetch` are constructor options with defaults) on a catalog of real ids with tiny artifacts at `https://test.invalid/...`; their `fetch` swaps that origin for a `node:http` server on 127.0.0.1, so Range, a cut socket and the https rule of every redirect are all real. `TEST_APP_OPTIONS.componentsFetch` refuses every download, so a stray install in any test file never fetches the real artifacts.
+- **`app.secrets`** (the app's `SecretBox`) is now a decoration: the AI settings seal and open the external key with it.
+- **The engines' fetch** is the global one (tests use real local servers: a stub OpenAI server, and a fake `llama-server` script run by the supervisor from a hand-made component folder).
+- **`main.ts`** calls `app.components.boot()` in the background right after `loadConnectors`. The `loadConnectors(app.log, { dataDir })` call is left as it was until `registry.ts` takes that argument (integrations).
+- **The test's image prompt** has an English line too ("Which colours appear in this image?").
+- `llama-server --version` of the lead's `b13171` Linux build runs in the `node:24.22.3` check container (`version: 1.1.1-dev (build 13171, commit 88405c1af)`); on a host without `libgomp.so.1` it does not start, which is why the Docker image adds `libgomp1`.
+
+### What is not promised
+
+- **Untested on real hardware:** Windows, macOS, Vulkan, the PrismML fork, Bonsai, Gemma E4B, whisper.cpp, and audio longer than the lead's few seconds. The rows are marked `untested`; on any system other than Linux x64 the list marks every row `untested`, whatever its catalog flag (`manager.ts`, `list`).
+- **No GPU detection.** Bonsai's 8 GB need is text only.
+- **One install job;** no parallel downloads; no proxy for downloads (Node's `fetch` ignores `HTTPS_PROXY`).
+- **No update in place.** A component whose catalog version changes with an app update reads `not_installed` until it is installed again, and things that need it stop until then.
+- **Processes after a hard kill.** Children survive a crash or a hard kill of Philotes. They are not found again at the next start, and are left to the system.
+- **whisper-server has no key.**
+- **Opus in Ogg only.** Other Ogg codecs, and Opus in WebM or CAF, go through ffmpeg.
+- **An external server on the Docker host over plain http.** `host.docker.internal` has dots and is not a private IP, so plain http to it is refused. Docker Desktop users with Ollama on the host use the host's LAN address, or https.
+- **Unsigned binaries on macOS.** Files that Philotes downloads carry no quarantine flag, but Gatekeeper's verdict on unsigned binaries is untried.
+- **ffmpeg on macOS** comes only from `PATH`. Without it, m4a and similar files cannot be transcribed there; WhatsApp voice notes can.
+- **The free-space check** runs before downloading only.
+- **Cancel is not instant in two places.** The connector's patch step (limit 60 s) and the bridge's first start (limit 30 s) are not interrupted: a cancel or a shutdown during them waits for them, and a cancel that arrives after the folder is in place leaves the component installed.
+- **A connection that does not stop within 15 s** when its connector is removed is logged and the removal goes on: its socket can live until Philotes restarts.
+- **A media conversion under way** (ffmpeg, at most 2 minutes) is not tracked: removing the ffmpeg component or closing Philotes does not wait for it.
+- **The external AI address is the owner's choice.** It follows the bridge's rule (plain http only to a private host, https anywhere) and is not resolved or filtered further: whoever holds the owner's session can point it at any https host, as they can do anything else in the app.
+- **Download hosts.** Every hop must be https and may not name an IP address or `localhost`; a host name that resolves to a private address is not detected. What is fetched is used only after its pinned digest matches.
+- **One server per data folder.** The embedded mode enforces it with its lock file. The PostgreSQL mode does not: two servers on one database would each keep their own install queue and processes. The compose file runs one.
+- **Leftover downloads go at the next install.** The partial or verified files of a component that is no longer in the job are deleted when another install starts, so resuming works for the component being installed, not for one given up earlier.
+
+### Fixed after the independent review of v0.9
+
+- `Supervisor.stop` during a start that was still picking its port left an untracked process: the start now gives up after the port is picked if a stop came in; after `stopAll` nothing starts (a late boot hook).
+- `ComponentManager.boot` is kept and awaited by `close`.
+- `install`, `cancel` and `remove` run one at a time (`serial`): two requests at once queued a component twice.
+- The containment check runs after every unpacked artifact, not once at the end (a link left by one npm package would have carried the next package's files outside the staging folder).
+- A download whose server accepts the request and never answers ends as `stalled` after `stallMs`; a short write to disk is completed before the next chunk is hashed.
+- A connector that fails to load after its install is removed again and the install fails (`setup_failed`), instead of reading `installed` with no WhatsApp channel.
+- Removing a connector also undoes connection starts still on their way (`ChannelRuntime.starting`).
+- The stderr tail shown on the Components screen has the start's secret and long values of the child's environment replaced by `<hidden>`.
+- The AI model and build selects are disabled while a settings save is in flight.
+
+A second review, of the fixes above, found these, fixed too:
+
+- Shutdown stopped the child processes only after the install job and the boot hooks had ended; one of those that cannot be interrupted (the patch step, a bridge start) outlived the shutdown's deadline and left the model servers and the bridge running. `onClose` now stops both side by side.
+- A stop during a start that was waiting for the health URL left its polling loop running for the life of the server; the loop now ends when the child is being stopped.
+- A start asked for while the same process was being stopped was handed the port of the process that was ending; it now waits for the end and starts a new one.
+- Removing the connector unregisters its driver before stopping its connections, so a start that arrives in between finds no driver.
+- The download host rule also refuses `localhost.` and names under `.localhost`.
+
+Known and left as they are: a connector whose load failed may fail the same way when installed again in the same run (Node keeps the failed import; restart Philotes first); the containment check reads each link's target as text, so two links that combine could still point outside (it would take an archive that matches its pinned digest); the bridge's revive can cross a removal that starts in the same instant.
+
+### Engineers own these paths
+
+- **Server core:**
+  - `server/src/components/{catalog,platform,download,manager}.ts` and their tests (and the first version of `hooks.ts`, handed over at once: see "Files");
+  - `server/src/supervisor.ts` and its test, and `server/src/ai/**`;
+  - `server/src/modules/components/**` and `server/src/modules/ai/**`;
+  - `server/src/db/schema.ts` (`media_files.ai_text`), migration `0008` and its meta;
+  - the `ai_text` mapping in `server/src/modules/conversations/queries.ts`;
+  - `server/src/app.ts` (decorations, `onClose`, the test-only fetch options), `server/src/main.ts` (`components.boot()`, `loadConnectors(app.log, { dataDir })`), `server/src/modules/index.ts` (two lines), `server/src/config.ts` (only if needed), `server/src/test/helpers.ts`, `server/src/modules/auth/auth.test.ts`;
+  - `server/package.json`, `package-lock.json` (through `tools/check.sh install`), `THIRD_PARTY_LICENSES.md`.
+- **Server integrations:**
+  - `server/src/components/hooks.ts` (from the hand-over on), `server/src/channels/registry.ts` (`loadConnectors(log, { dataDir, packages? })`, `unregisterDriver`) and its test;
+  - `server/src/channels/runtime.ts`: one method `stopChannel(channel)` that stops that channel's running connections without logging out, used by the connector's `beforeRemove`;
+  - `server/src/bridge/runtime.ts` (`managed`) and `server/src/modules/apple/link.ts` (the managed flag in answers, the retry in `status`);
+  - `packaging/**`, `docker/Dockerfile`, `docker-compose.yml` (only if needed);
+  - `README.md` (the optional parts), `connectors/whatsapp/README.md`.
+- **Web:** `web/src/**`, its locale files, and `docs/DESIGN.md` if a piece's use needs a line.
+- **Lead:** `shared/**`, this document.
 
 ## Not built yet
 

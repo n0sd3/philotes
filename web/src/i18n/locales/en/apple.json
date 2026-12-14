@@ -61,7 +61,8 @@
     "hideToken": "Hide the token",
     "unreadableHint": "The saved token cannot be opened, because the server's secret key changed. Edit the link and enter the token again.",
     "removeTitle": "Remove the bridge link?",
-    "removeMessage": "Philotes forgets the bridge. The bridge stays signed in to Apple; sign out first if you want that too."
+    "removeMessage": "Philotes forgets the bridge. The bridge stays signed in to Apple; sign out first if you want that too.",
+    "install": "Install the bridge"
   },
   "explain": {
     "p1": "Unlike the calendar, which uses an app-specific password and Apple's official protocol, Reminders and Notes have no official way in. The iCloud bridge, a separate program you installed, signs in the way the iCloud website does, with your Apple Account's own password.",

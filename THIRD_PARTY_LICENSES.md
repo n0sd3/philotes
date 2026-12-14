@@ -16,6 +16,7 @@ This list covers the **direct** dependencies declared in the `package.json` file
 | imapflow | 2.11.0 | MIT | server (e-mail: IMAP) |
 | mailparser | 3.14.3 | MIT | server (e-mail: reading messages) |
 | nodemailer | 10.5.0 | MIT-0 | server (e-mail: building and sending messages) |
+| opus-decoder | 0.7.12 | MIT | server (local AI: decodes Ogg/Opus voice notes to WAV for transcription, v0.9). Its dependencies: `@wasm-audio-decoders/common` 9.0.7 (MIT), `simple-yenc` 1.0.4 (MIT), `@eshaz/web-worker` 1.2.2 (Apache-2.0) |
 | pg | 8.23.1 | MIT | server |
 | sanitize-html | 2.18.2 | MIT | server (e-mail: the HTML of received messages) |
 | ws | 8.23.2 | MIT | server (Discord login QR over WebSocket) |
@@ -109,6 +110,22 @@ Used only when the owner sets up Instagram, Messenger, Discord or Telegram (`doc
 | `dock.mau.dev/mautrix/telegram` | v26.11+dev | AGPL-3.0 | https://github.com/mautrix/telegram |
 
 They use the existing `postgres:18.7-alpine` container, with their own role and databases.
+
+## Optional: components installed from the app (v0.9)
+
+Nothing below ships with Philotes. Each is downloaded only when the owner installs it from Configurações → Componentes (`server/src/components/catalog.ts` pins the URL, size and SHA-256), runs as a separate program (or is a model file read by one), and is removed from the same screen.
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| llama.cpp `llama-server` (CPU and Vulkan builds) | b13171 | MIT | https://github.com/ggml-org/llama.cpp |
+| PrismML fork of llama.cpp (CPU and Vulkan builds) | prism-b12368-cefef7c | MIT (fork of llama.cpp; the fork's licence file was not read) | https://github.com/PrismML-Eng/llama.cpp |
+| whisper.cpp `whisper-server` | b5907 | MIT | https://github.com/ggml-org/whisper.cpp |
+| ffmpeg (BtbN LGPL build) | n8.1.3-1018-g945159fc5b | LGPL-3.0-or-later (as built: `--enable-version3`, no GPL parts) | https://github.com/BtbN/FFmpeg-Builds |
+| The iCloud bridge | v0.1.0 | **GPL-3.0-only** (a separate program, reached over HTTP on 127.0.0.1) | https://github.com/n0sd3/philotes-icloud-bridge |
+| Gemma 4 E2B (ggml-org Q4_0 + mmproj Q8_0), Gemma 4 E4B (unsloth Q4_K_M + mmproj F16) | | Apache-2.0 (Hugging Face metadata) | https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF, https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF |
+| Ternary Bonsai 2.5 27B (PTQ1_0 + mmproj Q8_0) | | Apache-2.0 | https://huggingface.co/prism-ml/Ternary-Bonsai-2.5-27B-GGUF |
+| EmbeddingGemma 2 (Q8_0) | | Apache-2.0 | https://huggingface.co/ggml-org/embeddinggemma-2-GGUF |
+| Whisper large-v3-turbo (ggml q5_0) | | MIT | https://huggingface.co/ggerganov/whisper.cpp |
 
 ## Optional connectors
 

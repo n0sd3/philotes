@@ -20,11 +20,13 @@ export function invalidationsFor(event: AppEvent): QueryKey[] {
       return [["connections"]];
     case "mail":
       return [["mail", "accounts"], ["mail", "folders", event.accountId], ["mail", "list", event.accountId], ["mail", "unread"], ["mail", "person"]];
+    case "component":
+      return [["components"], ["ai"]];
   }
 }
 
 /** After a reconnect anything may have changed meanwhile. */
-export const RECONNECT_INVALIDATIONS: QueryKey[] = [["conversations"], ["connections"], ["mail"]];
+export const RECONNECT_INVALIDATIONS: QueryKey[] = [["conversations"], ["connections"], ["mail"], ["components"], ["ai"]];
 
 const RETRY_MS = 10_000;
 

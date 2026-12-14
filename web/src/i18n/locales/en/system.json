@@ -1,0 +1,20 @@
+{
+  "title": "System",
+  "mode": "Installation",
+  "version": "Version",
+  "dataDir": "Data folder",
+  "modes": {
+    "embedded": "Portable folder, with the embedded database",
+    "postgres": "Docker, with PostgreSQL"
+  },
+  "shutdown": {
+    "action": "Quit Philotes",
+    "title": "Quit Philotes?",
+    "message": "Philotes stops running and you must open it again to use it.",
+    "confirm": "Quit"
+  },
+  "stopped": {
+    "title": "Philotes has stopped",
+    "message": "You can close this window now."
+  }
+}

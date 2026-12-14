@@ -22,12 +22,23 @@ WHAT IT NEEDS
   is a safe place.
 
 HOW TO STOP
-  Close the text window, or use the "Sair" (quit) button of the app.
+  Close the text window, or use the "Encerrar o Philotes" (quit)
+  button under Configuracoes (Settings) > Sistema.
 
 WHERE THE DATA IS
   In the "data" folder beside the launcher. It is created on the first
   run and holds the database, attachments and the secret key. Copy that
-  folder to make a backup.
+  folder to make a backup. The "data/components" subfolder can be left
+  out: it holds the optional parts, which Philotes downloads again (AI
+  models take several GB).
+
+OPTIONAL PARTS
+  WhatsApp, local AI, the iCloud bridge and ffmpeg are not in this
+  folder. Install each one from Configuracoes (Settings) > Componentes,
+  only when you want it: Philotes downloads only what you ask for and
+  keeps it inside the "data" folder. To take one out, use its remove
+  button on the same screen. The WhatsApp parts include GPL-3.0 code;
+  the list of licences is shown before installing.
 
 HOW TO UPDATE
   1. Close Philotes.

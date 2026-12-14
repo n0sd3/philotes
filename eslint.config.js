@@ -5,7 +5,7 @@ import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  { ignores: ["**/dist/**", "**/node_modules/**", ".cache/**", "server/src/db/migrations/**"] },
+  { ignores: ["**/dist/**", "**/node_modules/**", ".cache/**", "dist-portable/**", "server/src/db/migrations/**"] },
   js.configs.recommended,
   tseslint.configs.recommended,
   {

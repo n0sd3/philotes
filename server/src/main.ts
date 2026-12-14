@@ -118,7 +118,9 @@ if (embedded) {
   console.log(`Philotes is running at ${url}`);
   if (config.openBrowser) openBrowser(url);
 }
-await loadConnectors(app.log);
+await loadConnectors(app.log, { dataDir: config.dataDir });
+// In the background: starting the iCloud bridge waits for it to be ready.
+void app.components.boot().catch((error: Error) => app.log.error({ err: { message: error.message } }, "starting components failed"));
 // In the background: a slow or failing connection must not delay the web app.
 void app.channels.startAll().catch((error: Error) => app.log.error({ err: { message: error.message } }, "starting connections failed"));
 if (!loopback && embedded) {

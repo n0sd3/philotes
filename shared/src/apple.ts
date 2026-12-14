@@ -16,7 +16,7 @@ export const appleBridgeUrlSchema = z
   .string()
   .trim()
   .max(2048)
-  .refine(isBridgeOrigin, { message: "Use the bridge's address, like http://icloud-bridge:8080 (https outside the private network)" });
+  .refine(isServiceOrigin, { message: "Use the bridge's address, like http://icloud-bridge:8080 (https outside the private network)" });
 
 /** The bridge's own token (its BRIDGE_TOKEN): 32 to 512 visible ASCII characters. Sealed, never returned. */
 export const appleBridgeTokenSchema = z
@@ -33,7 +33,8 @@ export const appleBridgeTokenSchema = z
 export const appleBridgeLinkInputSchema = z.object({ url: appleBridgeUrlSchema, token: appleBridgeTokenSchema, currentPassword: z.string().min(1).max(200) });
 export type AppleBridgeLinkInput = z.infer<typeof appleBridgeLinkInputSchema>;
 
-export const appleBridgeLinkSchema = z.object({ url: z.string(), updatedAt: z.iso.datetime() });
+/** `managed`: written by the iCloud bridge component (v0.9), which rewrites it at every start; optional only so v0.8 code compiles. */
+export const appleBridgeLinkSchema = z.object({ url: z.string(), updatedAt: z.iso.datetime(), managed: z.boolean().optional() });
 export type AppleBridgeLink = z.infer<typeof appleBridgeLinkSchema>;
 
 /** GET /apple/bridge (no network): the link, or null when none is set. */
@@ -404,7 +405,8 @@ export const appleUnreachableReasons = ["network", "timeout", "too_large", "prot
 const BRIDGE_ORIGIN = /^(https?):\/\/([a-z0-9.-]{1,253})(?::(\d{1,5}))?\/?$/i;
 
 // Plain http only to a private-network host: the bridge normally sits next to Philotes on a Docker network.
-function isBridgeOrigin(value: string): boolean {
+// Also the rule of the external AI server's address (v0.9, `aiExternalUrlSchema`).
+export function isServiceOrigin(value: string): boolean {
   const m = BRIDGE_ORIGIN.exec(value);
   if (!m || (m[3] !== undefined && Number(m[3]) > 65535)) return false;
   const host = m[2].toLowerCase();

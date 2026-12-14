@@ -1,7 +1,7 @@
 // What the bridge code keeps while the server runs: the link (read from the `settings` row on every call, so a
 // change is seen at once) and the heartbeat's memory. Nothing of Reminders or Notes is kept.
 import type { AppleService } from "@philotes/shared";
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { Db } from "../db/client.js";
 import { settings } from "../db/schema.js";
@@ -13,7 +13,8 @@ import { isObject } from "./shapes.js";
 /** The `settings` key of the link. Any future reader that lists, exports or backs up settings leaves it out. */
 export const LINK_KEY = "apple_bridge";
 
-export type StoredLink = { url: string; secret: string; updatedAt: Date };
+/** `managed`: written by the iCloud bridge component (v0.9); a link the owner typed has no flag and is never overwritten by it. */
+export type StoredLink = { url: string; secret: string; updatedAt: Date; managed: boolean };
 
 export type BridgeRuntimeOptions = {
   db: Db;
@@ -23,6 +24,8 @@ export type BridgeRuntimeOptions = {
   now?: () => number;
 };
 
+const isManaged = sql`${settings.value}->>'managed' = 'true'`;
+
 export class BridgeRuntime {
   readonly db: Db;
   readonly secrets: SecretBox;
@@ -31,6 +34,8 @@ export class BridgeRuntime {
   readonly now: () => number;
   /** When the heartbeat last forwarded a sync ask, per service. */
   readonly lastSyncAt = new Map<AppleService, number>();
+  /** Set by the iCloud bridge component (v0.9): starts its process again when it is not running (one try per gap). */
+  revive: (() => Promise<void>) | null = null;
 
   constructor(options: BridgeRuntimeOptions) {
     this.db = options.db;
@@ -45,23 +50,34 @@ export class BridgeRuntime {
     const [row] = await this.db.select().from(settings).where(eq(settings.key, LINK_KEY));
     if (!row) return null;
     const value = isObject(row.value) ? row.value : {};
-    return { url: typeof value.url === "string" ? value.url : "", secret: typeof value.secret === "string" ? value.secret : "", updatedAt: row.updatedAt };
+    return {
+      url: typeof value.url === "string" ? value.url : "",
+      secret: typeof value.secret === "string" ? value.secret : "",
+      updatedAt: row.updatedAt,
+      managed: value.managed === true,
+    };
   }
 
-  /** URL and token in one statement: a read never pairs an old URL with a new token. */
-  async saveLink(url: string, token: string): Promise<StoredLink> {
-    const value = { url, secret: this.secrets.seal(token) };
+  /**
+   * URL and token in one statement: a read never pairs an old URL with a new token. `managed` (the component's own
+   * link) replaces only an absent or managed row, in the same statement, so a link the owner types meanwhile wins;
+   * then the answer is null.
+   */
+  async saveLink(url: string, token: string, managed = false): Promise<StoredLink | null> {
+    const value = { url, secret: this.secrets.seal(token), ...(managed && { managed: true }) };
     const [row] = await this.db
       .insert(settings)
       .values({ key: LINK_KEY, value })
-      .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() } })
+      .onConflictDoUpdate({ target: settings.key, set: { value, updatedAt: new Date() }, ...(managed && { setWhere: isManaged }) })
       .returning();
+    if (!row) return null;
     this.lastSyncAt.clear();
-    return { url, secret: value.secret, updatedAt: row!.updatedAt };
+    return { url, secret: value.secret, updatedAt: row.updatedAt, managed };
   }
 
-  async removeLink(): Promise<void> {
-    await this.db.delete(settings).where(eq(settings.key, LINK_KEY));
+  /** `managedOnly`: the component's removal, which never deletes a link the owner typed. */
+  async removeLink(managedOnly = false): Promise<void> {
+    await this.db.delete(settings).where(managedOnly ? and(eq(settings.key, LINK_KEY), isManaged) : eq(settings.key, LINK_KEY));
     this.lastSyncAt.clear();
   }
 

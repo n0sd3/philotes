@@ -2,7 +2,7 @@
 // keeps the pairing QR in memory. Connections start side by side at boot, with backoff on failure, and stop on
 // shutdown without logging out.
 import type { ConnectionChannel } from "@philotes/shared";
-import { asc, eq, getTableColumns } from "drizzle-orm";
+import { asc, eq, getTableColumns, inArray } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { Db } from "../db/client.js";
 import { connections } from "../db/schema.js";
@@ -45,6 +45,8 @@ export class ChannelRuntime {
   private readonly qr = new Map<string, string>();
   private readonly running = new Map<string, ChannelDriver>();
   private readonly retries = new Map<string, NodeJS.Timeout>();
+  /** Starts on their way (driver.start not back yet), so removing a connector can undo them. */
+  private readonly starting = new Map<string, { channel: string; done: Promise<void> }>();
   /** Bumped by every stop: a start that resolves after a stop sees it and undoes itself. */
   private readonly generation = new Map<string, number>();
   /** Shutdown began: nothing starts any more. */
@@ -90,13 +92,22 @@ export class ChannelRuntime {
     if (!driver) throw new AppError(409, "CHANNEL_UNAVAILABLE", "This channel is not available in this installation");
     this.cancelRetry(connectionId);
     const generation = this.generation.get(connectionId) ?? 0;
-    await driver.start(row, this.host(row.id));
-    // Stopped while starting (POST /stop, shutdown): undo this start instead of registering it.
-    if (this.stopping || (this.generation.get(connectionId) ?? 0) !== generation) {
-      await driver.stop(connectionId, { logout: false });
-      return;
+    const starting = (async () => {
+      await driver.start(row, this.host(row.id));
+      // Stopped while starting (POST /stop, shutdown, its connector removed): undo this start instead of registering it.
+      if (this.stopping || (this.generation.get(connectionId) ?? 0) !== generation) {
+        await driver.stop(connectionId, { logout: false });
+        return;
+      }
+      this.running.set(row.id, driver);
+    })();
+    const pending = { channel: row.channel, done: starting.catch(() => undefined) };
+    this.starting.set(connectionId, pending);
+    try {
+      await starting;
+    } finally {
+      if (this.starting.get(connectionId) === pending) this.starting.delete(connectionId);
     }
-    this.running.set(row.id, driver);
   }
 
   /** Stops a connection; `logout` also forgets the pairing on the channel's side. */
@@ -107,6 +118,28 @@ export class ChannelRuntime {
     const driver = this.running.get(connectionId) ?? this.driverFor(channel);
     this.running.delete(connectionId);
     await driver?.stop(connectionId, { logout });
+  }
+
+  /** Stops the running connections of one channel without logging out (its connector is being removed). */
+  async stopChannel(channel: string): Promise<void> {
+    // A start still on its way would register the connection after its driver is gone: it is told to undo itself.
+    const pending = [...this.starting].filter(([, start]) => start.channel === channel);
+    for (const [id] of pending) this.generation.set(id, (this.generation.get(id) ?? 0) + 1);
+    await withTimeout(Promise.all(pending.map(([, start]) => start.done)), CHANNEL_LIMITS.stopMs, "start did not end").catch((error: Error) =>
+      this.options.log.warn({ channel, err: { message: error.message } }, "a connection was still starting"),
+    );
+    const ids = [...this.running].filter(([, driver]) => driver.channel === channel).map(([id]) => id);
+    await Promise.all(
+      ids.map((id) =>
+        withTimeout(this.stop(id, channel, false), CHANNEL_LIMITS.stopMs, "stop timed out").catch((error: Error) =>
+          this.options.log.warn({ connectionId: id, err: { message: error.message } }, "connection did not stop cleanly"),
+        ),
+      ),
+    );
+    if (!ids.length) return;
+    // Still enabled: they start again when the connector is installed again (startAll).
+    await this.options.db.update(connections).set({ status: "disconnected", statusDetail: null }).where(inArray(connections.id, ids));
+    for (const id of ids) publish({ type: "connection", id });
   }
 
   /** Boot: enabled connections start side by side, so one that hangs delays no other; a failure is retried with backoff (15 s doubling to 5 min). */

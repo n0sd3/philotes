@@ -61,7 +61,8 @@
     "hideToken": "Ocultar o token",
     "unreadableHint": "O token salvo não pode ser aberto, porque a chave secreta do servidor mudou. Edite a ligação e digite o token de novo.",
     "removeTitle": "Remover a ligação da ponte?",
-    "removeMessage": "O Philotes esquece a ponte. A ponte continua conectada à Apple; saia primeiro se quiser isso também."
+    "removeMessage": "O Philotes esquece a ponte. A ponte continua conectada à Apple; saia primeiro se quiser isso também.",
+    "install": "Instalar a ponte"
   },
   "explain": {
     "p1": "Diferente da agenda, que usa uma senha de app e o protocolo oficial da Apple, Lembretes e Notas não têm entrada oficial. A ponte do iCloud, um programa separado que você instalou, entra como o site do iCloud faz, com a senha da própria conta Apple.",

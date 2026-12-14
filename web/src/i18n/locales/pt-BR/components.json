@@ -1,0 +1,135 @@
+{
+  "title": "Componentes",
+  "intro": "Partes opcionais do Philotes. Nada é baixado até você pedir.",
+  "freeSpace": "Espaço livre: {{size}}.",
+  "empty": "Nenhum componente disponível.",
+  "untested": "não testado",
+  "groups": {
+    "ai": "IA local",
+    "whatsapp": "WhatsApp",
+    "apple": "Apple e iCloud",
+    "tools": "Ferramentas"
+  },
+  "items": {
+    "llama": {
+      "title": "llama.cpp (processador)",
+      "description": "Motor que roda os modelos de IA no processador do computador."
+    },
+    "llama-vulkan": {
+      "title": "llama.cpp (placa de vídeo, Vulkan)",
+      "description": "Mesmo motor, usando a placa de vídeo. Ainda não foi testado."
+    },
+    "llama-prism": {
+      "title": "llama.cpp PrismML (processador)",
+      "description": "Versão do motor que o modelo Bonsai exige, no processador."
+    },
+    "llama-prism-vulkan": {
+      "title": "llama.cpp PrismML (placa de vídeo, Vulkan)",
+      "description": "Versão do Bonsai usando a placa de vídeo. Ainda não foi testada."
+    },
+    "whisper": {
+      "title": "whisper.cpp",
+      "description": "Motor que transcreve áudio em texto."
+    },
+    "gemma-4-e2b": {
+      "title": "Gemma 4 E2B (Leve)",
+      "description": "Modelo pequeno que conversa, descreve imagens e transcreve áudio. Usa cerca de 3,7 GB de memória."
+    },
+    "gemma-4-e4b": {
+      "title": "Gemma 4 E4B (Padrão)",
+      "description": "Modelo médio que conversa, descreve imagens e transcreve áudio. Ainda não foi testado."
+    },
+    "bonsai-27b": {
+      "title": "Bonsai 27B",
+      "description": "Modelo grande de texto e imagem, o mesmo da instalação do autor. Pede uma placa de vídeo com 8 GB."
+    },
+    "whisper-large-v3-turbo": {
+      "title": "Whisper large-v3-turbo",
+      "description": "Modelo de transcrição de áudio, o mesmo da instalação do autor."
+    },
+    "embeddinggemma-2": {
+      "title": "EmbeddingGemma",
+      "description": "Modelo que transforma textos em números para comparar significados."
+    },
+    "ffmpeg": {
+      "title": "ffmpeg",
+      "description": "Converte áudio e imagem de formatos pouco comuns, como as mensagens de voz do WhatsApp."
+    },
+    "whatsapp-connector": {
+      "title": "Conector do WhatsApp",
+      "description": "Liga o Philotes ao WhatsApp. Usa a biblioteca libsignal, que é GPL-3.0."
+    },
+    "icloud-bridge": {
+      "title": "Ponte do iCloud",
+      "description": "Programa que conecta o Philotes a Lembretes, Notas, Arquivos e Fotos da Apple. É ligado sozinho."
+    }
+  },
+  "needs": "Precisa de: {{names}}. Instala junto.",
+  "neededBy": "Em uso por: {{names}}. Remova esses primeiro.",
+  "bridgeLink": {
+    "managed": "Ligada sozinha às telas da Apple.",
+    "manual": "Há uma ponte ligada por você; ela continua sendo a usada."
+  },
+  "state": {
+    "queued": "Na fila para instalar.",
+    "installed": "Instalado.",
+    "included": "Já faz parte desta instalação.",
+    "restart_needed": "Instalado. Reinicie o Philotes para usar.",
+    "unavailable": "Indisponível neste sistema: {{reason}}.",
+    "failed": "Falhou: {{reason}}."
+  },
+  "phase": {
+    "download": "Baixando",
+    "verify": "Conferindo o arquivo",
+    "unpack": "Abrindo",
+    "setup": "Preparando"
+  },
+  "progressNamed": "Progresso: {{name}}",
+  "progressBytes": "{{phase}}: {{done}} de {{total}}",
+  "processFailed": "O programa parou com erro. Últimas linhas:",
+  "unavailable": {
+    "unsupported_platform": "este sistema não tem versão disponível",
+    "no_build": "não há versão para este sistema",
+    "no_macos_build": "não existe versão publicada para macOS",
+    "no_lgpl_macos_build": "não existe versão com licença livre publicada para macOS",
+    "needs_unavailable": "depende de uma parte que não está disponível aqui",
+    "no_checksum": "a verificação desta versão ainda não é conhecida",
+    "not_packaged": "esta instalação não traz a lista de pacotes"
+  },
+  "failure": {
+    "network": "a conexão falhou",
+    "stalled": "o download parou de andar",
+    "http_status": "o servidor de download recusou",
+    "not_https": "o endereço de download saiu de https",
+    "too_many_redirects": "redirecionamentos demais",
+    "size_mismatch": "o arquivo baixado não tem o tamanho esperado",
+    "hash_mismatch": "o arquivo baixado não confere com o esperado",
+    "no_space": "o disco encheu",
+    "unpack_failed": "não foi possível abrir o arquivo baixado",
+    "setup_failed": "a preparação depois de abrir falhou"
+  },
+  "actions": {
+    "install": "Instalar",
+    "retry": "Tentar de novo",
+    "remove": "Remover",
+    "installNamed": "Instalar {{name}}",
+    "cancelNamed": "Cancelar a instalação de {{name}}",
+    "removeNamed": "Remover {{name}}"
+  },
+  "licences": {
+    "title": "Licenças: {{name}}",
+    "intro": "Este componente traz partes com as licenças abaixo. Leia antes de instalar."
+  },
+  "remove": {
+    "title": "Remover {{name}}?",
+    "message": "A pasta do componente será apagada e o que roda dele será parado. Você pode instalar de novo depois.",
+    "deleteData": "apagar também os dados da ponte"
+  },
+  "errors": {
+    "COMPONENT_UNAVAILABLE": "Este componente não está disponível neste sistema.",
+    "COMPONENT_INCLUDED": "Este componente já faz parte da instalação.",
+    "COMPONENT_BUSY": "O componente está em uso agora. Tente de novo em instantes.",
+    "COMPONENT_NEEDED": "Outros componentes dependem deste: {{names}}. Remova esses primeiro.",
+    "COMPONENT_NO_SPACE": "Falta espaço no disco: são precisos {{needed}} e há {{free}} livres."
+  }
+}

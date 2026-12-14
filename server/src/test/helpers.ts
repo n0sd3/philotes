@@ -37,6 +37,8 @@ export const TEST_APP_OPTIONS = {
   secretKey: process.env.SECRET_KEY ?? "test-only-secret-key-with-at-least-32-characters",
   mediaMaxBytes: 1024 * 1024,
   enableDemoChannel: true,
+  // A stray install in a test must never download the real (hundreds of MB) artifacts.
+  componentsFetch: (() => Promise.reject(new TypeError("no downloads in tests"))) as typeof fetch,
 };
 
 export type Inject = (options: InjectOptions) => Promise<LightMyRequestResponse>;

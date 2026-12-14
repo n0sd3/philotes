@@ -1,6 +1,8 @@
 import type { FastifyInstance } from "fastify";
+import ai from "./ai/routes.js";
 import apple from "./apple/routes.js";
 import auth from "./auth/routes.js";
+import components from "./components/routes.js";
 import connections from "./connections/routes.js";
 import conversations from "./conversations/routes.js";
 import dates from "./dates/routes.js";
@@ -42,4 +44,6 @@ export async function registerModules(app: FastifyInstance): Promise<void> {
   await app.register(apple);
   await app.register(events);
   await app.register(system);
+  await app.register(components);
+  await app.register(ai);
 }

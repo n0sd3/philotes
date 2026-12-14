@@ -1,6 +1,6 @@
 {
   "name": "@philotes/server",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -30,6 +30,7 @@
     "imapflow": "2.11.0",
     "mailparser": "3.14.3",
     "nodemailer": "10.5.0",
+    "opus-decoder": "0.7.12",
     "pg": "8.23.1",
     "sanitize-html": "2.18.2",
     "ws": "8.23.2",

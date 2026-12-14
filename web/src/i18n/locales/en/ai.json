@@ -1,0 +1,117 @@
+{
+  "title": "AI",
+  "intro": "Choose where AI runs. Audio and images are sent only when you ask, and only to the server chosen here.",
+  "mode": {
+    "label": "AI mode",
+    "off": "Off",
+    "local": "On this computer",
+    "external": "External server"
+  },
+  "tiers": {
+    "title": "Choose an option",
+    "choose": "Choose",
+    "chooseNamed": "Choose {{name}}",
+    "ready": "Already installed.",
+    "download": "Downloads {{size}}.",
+    "light": {
+      "title": "Light",
+      "description": "Gemma 4 E2B: chats, describes images and transcribes audio. Works on ordinary computers."
+    },
+    "standard": {
+      "title": "Standard",
+      "description": "Gemma 4 E4B: the same, with better answers and more memory. Not tested yet."
+    },
+    "author": {
+      "title": "Same as the author's installation",
+      "description": "Bonsai 27B for text and images and Whisper for audio. Needs a graphics card with 8 GB. Not tested here."
+    }
+  },
+  "capabilities": {
+    "text": {
+      "title": "Chat and text"
+    },
+    "image": {
+      "title": "Describe images"
+    },
+    "audio": {
+      "title": "Transcribe audio"
+    },
+    "embed": {
+      "title": "Search by meaning"
+    },
+    "title": "What each function uses",
+    "using": "In use: {{model}}",
+    "model": "Model",
+    "default": "Default (the first installed)",
+    "notInstalled": "{{name}} (not installed yet)"
+  },
+  "build": {
+    "label": "Model engine",
+    "help": "Which llama.cpp build runs the models when both are installed.",
+    "cpu": "Processor",
+    "vulkan": "Graphics card (Vulkan)"
+  },
+  "external": {
+    "intro": "Use a server compatible with the OpenAI API, such as Ollama or a machine with a graphics card.",
+    "url": "Server address",
+    "urlHelp": "Like http://192.168.0.10:11434. Philotes appends /v1.",
+    "urlInvalid": "Use the server's address, like http://192.168.0.10:11434 (https outside the private network).",
+    "key": "Key (optional)",
+    "keyOptional": "Leave empty if the server needs no key.",
+    "keyStored": "A key is stored. Leave empty to keep it.",
+    "keyInvalid": "The key must be visible characters only, no spaces.",
+    "removeKey": "Remove the stored key",
+    "keyUnreadable": "The stored key can no longer be read. Type it again and save.",
+    "models": "Model names on the server",
+    "modelHelp": "Empty: this function is not offered."
+  },
+  "test": {
+    "button": "Test",
+    "run": "Test: {{name}}",
+    "answer": "Answer in {{ms}} ms: {{text}}",
+    "empty": "Worked in {{ms}} ms (no text in the answer).",
+    "embedding": "Worked in {{ms}} ms: vectors of {{dims}} numbers, similarity of the two sentences {{similarity}}."
+  },
+  "reason": {
+    "off": "AI is off.",
+    "no_model": "No installed model does this.",
+    "not_configured": "The external server has no model for this."
+  },
+  "message": {
+    "transcribe": {
+      "action": "Transcribe",
+      "label": "Transcription"
+    },
+    "describe": {
+      "action": "Describe",
+      "label": "Description"
+    },
+    "retry": "Try again",
+    "emptyResult": "(no text)"
+  },
+  "errors": {
+    "AI_OFF": "AI is off. Turn it on in Settings.",
+    "AI_CAPABILITY_UNAVAILABLE": "No model is available for this. See Settings → AI.",
+    "AI_NEEDS_FFMPEG": "This format needs ffmpeg. Install it in Settings → Components (where it is offered for your system), or install ffmpeg on the computer.",
+    "AI_MEDIA_NOT_SUITABLE": "This file does not fit this.",
+    "AI_KEY_UNREADABLE": "The external server's key cannot be read. Type it again in Settings → AI.",
+    "AI_ENGINE_ERROR": "The AI engine did not answer properly.",
+    "COMPONENT_UNAVAILABLE": "This component is not available on this system.",
+    "COMPONENT_NO_SPACE": "Not enough disk space to install.",
+    "VALIDATION_ERROR": "Please check the information entered."
+  },
+  "engineReason": {
+    "start_failed": "The AI program could not start. See why in Settings → Components.",
+    "exited": "The AI program stopped during the request.",
+    "timeout": "The AI took too long to answer.",
+    "unreachable": "Could not reach the AI server.",
+    "refused": "The AI server refused the request.",
+    "contract": "The AI server answered something unexpected."
+  },
+  "mediaReason": {
+    "kind": "This message is not audio or an image.",
+    "no_media": "This message has no file.",
+    "not_ready": "The file is not ready yet.",
+    "unreadable": "The file could not be read or converted."
+  }
+}

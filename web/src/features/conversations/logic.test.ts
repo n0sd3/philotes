@@ -125,7 +125,11 @@ describe("invalidationsFor", () => {
 
   it("a connection refreshes the connections; a reconnect refreshes both features", () => {
     expect(invalidationsFor({ type: "connection", id })).toEqual([["connections"]]);
-    expect(RECONNECT_INVALIDATIONS).toEqual([["conversations"], ["connections"], ["mail"]]);
+    expect(RECONNECT_INVALIDATIONS).toEqual([["conversations"], ["connections"], ["mail"], ["components"], ["ai"]]);
+  });
+
+  it("a component event refreshes the components and the AI settings", () => {
+    expect(invalidationsFor({ type: "component", id: "llama" })).toEqual([["components"], ["ai"]]);
   });
 
   it("a mail event refreshes that account's folders and lists, never the open message", () => {

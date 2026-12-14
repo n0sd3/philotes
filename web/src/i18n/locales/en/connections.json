@@ -123,5 +123,9 @@
       "none": "No cookie found. Paste name=value pairs, a JSON or a “Copy as cURL”.",
       "same": "Every cookie has the same value. Each one has its own: copy them one by one."
     }
+  },
+  "whatsappMissing": {
+    "message": "The WhatsApp connector is not installed.",
+    "action": "Install in Components"
   }
 }

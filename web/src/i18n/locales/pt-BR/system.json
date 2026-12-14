@@ -1,0 +1,20 @@
+{
+  "title": "Sistema",
+  "mode": "Instalação",
+  "version": "Versão",
+  "dataDir": "Pasta de dados",
+  "modes": {
+    "embedded": "Pasta portátil, com banco embutido",
+    "postgres": "Docker, com PostgreSQL"
+  },
+  "shutdown": {
+    "action": "Encerrar o Philotes",
+    "title": "Encerrar o Philotes?",
+    "message": "O Philotes para de rodar e você precisa abri-lo de novo para voltar a usar.",
+    "confirm": "Encerrar"
+  },
+  "stopped": {
+    "title": "O Philotes foi encerrado",
+    "message": "Você já pode fechar esta janela."
+  }
+}

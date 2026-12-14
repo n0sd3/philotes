@@ -206,6 +206,7 @@ type MessageRow = {
   height: number | null;
   duration_ms: number | null;
   media_state: MediaState | null;
+  ai_text: string | null;
   reactions: Message["reactions"];
   edits: Message["edits"];
 };
@@ -215,7 +216,7 @@ const messageSelect = sql`
   select m.conversation_id, m.id, m.client_id, m.from_me, m.kind, m.body, m.ack, m.quoted_id, m.is_edited, m.is_deleted,
          m.is_forwarded, m.is_starred, ${ts("m.sent_at")}, m.error,
          a.id as author_id, a.display_name as author_display_name,
-         f.id as media_id, f.mime, f.size, f.name as media_name, f.width, f.height, f.duration_ms, f.state as media_state,
+         f.id as media_id, f.mime, f.size, f.name as media_name, f.width, f.height, f.duration_ms, f.state as media_state, f.ai_text,
          coalesce((select json_agg(json_build_object('emoji', r.body, 'fromMe', r.from_me, 'authorId', r.author_identity_id) order by r.sent_at)
                      from messages r
                     where r.conversation_id = m.conversation_id and r.kind = 'reaction' and r.quoted_id = m.id), '[]') as reactions,
@@ -247,6 +248,7 @@ function toMessage(r: MessageRow): Message {
           height: r.height,
           durationMs: r.duration_ms,
           state: r.media_state!,
+          aiText: r.ai_text,
         }
       : null,
     isEdited: r.is_edited,

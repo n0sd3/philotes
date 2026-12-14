@@ -1,0 +1,117 @@
+{
+  "title": "IA",
+  "intro": "Escolha onde a IA roda. Áudios e imagens só são enviados quando você pede, e só para o servidor escolhido aqui.",
+  "mode": {
+    "label": "Modo da IA",
+    "off": "Desligada",
+    "local": "Neste computador",
+    "external": "Servidor externo"
+  },
+  "tiers": {
+    "title": "Escolha uma opção",
+    "choose": "Escolher",
+    "chooseNamed": "Escolher {{name}}",
+    "ready": "Já instalado.",
+    "download": "Baixa {{size}}.",
+    "light": {
+      "title": "Leve",
+      "description": "Gemma 4 E2B: conversa, descreve imagens e transcreve áudio. Funciona em computadores comuns."
+    },
+    "standard": {
+      "title": "Padrão",
+      "description": "Gemma 4 E4B: o mesmo, com respostas melhores e mais memória. Ainda não testado."
+    },
+    "author": {
+      "title": "Igual à instalação do autor",
+      "description": "Bonsai 27B para texto e imagem e Whisper para áudio. Pede placa de vídeo com 8 GB. Ainda não testado aqui."
+    }
+  },
+  "capabilities": {
+    "text": {
+      "title": "Conversa e texto"
+    },
+    "image": {
+      "title": "Descrever imagens"
+    },
+    "audio": {
+      "title": "Transcrever áudio"
+    },
+    "embed": {
+      "title": "Busca por significado"
+    },
+    "title": "O que cada função usa",
+    "using": "Em uso: {{model}}",
+    "model": "Modelo",
+    "default": "Padrão (o primeiro instalado)",
+    "notInstalled": "{{name}} (ainda não instalado)"
+  },
+  "build": {
+    "label": "Motor do modelo",
+    "help": "Qual versão do llama.cpp roda os modelos quando as duas estão instaladas.",
+    "cpu": "Processador",
+    "vulkan": "Placa de vídeo (Vulkan)"
+  },
+  "external": {
+    "intro": "Use um servidor compatível com a API da OpenAI, como Ollama ou uma máquina com placa de vídeo.",
+    "url": "Endereço do servidor",
+    "urlHelp": "Como http://192.168.0.10:11434. O Philotes acrescenta /v1.",
+    "urlInvalid": "Use o endereço do servidor, como http://192.168.0.10:11434 (https fora da rede privada).",
+    "key": "Chave (opcional)",
+    "keyOptional": "Deixe vazio se o servidor não pede chave.",
+    "keyStored": "Há uma chave guardada. Deixe vazio para mantê-la.",
+    "keyInvalid": "A chave deve ter só caracteres visíveis, sem espaços.",
+    "removeKey": "Remover a chave guardada",
+    "keyUnreadable": "A chave guardada não pode mais ser lida. Digite-a de novo e salve.",
+    "models": "Nomes dos modelos no servidor",
+    "modelHelp": "Vazio: esta função não é oferecida."
+  },
+  "test": {
+    "button": "Testar",
+    "run": "Testar: {{name}}",
+    "answer": "Resposta em {{ms}} ms: {{text}}",
+    "empty": "Funcionou em {{ms}} ms (sem texto na resposta).",
+    "embedding": "Funcionou em {{ms}} ms: vetores de {{dims}} números, semelhança das duas frases {{similarity}}."
+  },
+  "reason": {
+    "off": "A IA está desligada.",
+    "no_model": "Nenhum modelo instalado faz isto.",
+    "not_configured": "O servidor externo não tem um modelo para isto."
+  },
+  "message": {
+    "transcribe": {
+      "action": "Transcrever",
+      "label": "Transcrição"
+    },
+    "describe": {
+      "action": "Descrever",
+      "label": "Descrição"
+    },
+    "retry": "Tentar de novo",
+    "emptyResult": "(sem texto)"
+  },
+  "errors": {
+    "AI_OFF": "A IA está desligada. Ligue em Configurações.",
+    "AI_CAPABILITY_UNAVAILABLE": "Nenhum modelo está disponível para isto. Veja Configurações → IA.",
+    "AI_NEEDS_FFMPEG": "Este formato precisa do ffmpeg. Instale-o em Configurações → Componentes (quando oferecido para o seu sistema) ou instale o ffmpeg no computador.",
+    "AI_MEDIA_NOT_SUITABLE": "Este arquivo não serve para isto.",
+    "AI_KEY_UNREADABLE": "A chave do servidor externo não pode ser lida. Digite-a de novo em Configurações → IA.",
+    "AI_ENGINE_ERROR": "O motor de IA não respondeu direito.",
+    "COMPONENT_UNAVAILABLE": "Este componente não está disponível neste sistema.",
+    "COMPONENT_NO_SPACE": "Falta espaço no disco para instalar.",
+    "VALIDATION_ERROR": "Confira os dados informados."
+  },
+  "engineReason": {
+    "start_failed": "O programa de IA não conseguiu iniciar. Veja o motivo em Configurações → Componentes.",
+    "exited": "O programa de IA parou durante o pedido.",
+    "timeout": "A IA demorou demais para responder.",
+    "unreachable": "Não foi possível falar com o servidor de IA.",
+    "refused": "O servidor de IA recusou o pedido.",
+    "contract": "O servidor de IA respondeu algo inesperado."
+  },
+  "mediaReason": {
+    "kind": "Esta mensagem não é um áudio nem uma imagem.",
+    "no_media": "Esta mensagem não tem arquivo.",
+    "not_ready": "O arquivo ainda não está pronto.",
+    "unreadable": "Não foi possível ler ou converter o arquivo."
+  }
+}

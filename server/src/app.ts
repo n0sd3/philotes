@@ -1,25 +1,30 @@
 import cookie from "@fastify/cookie";
-import type { DatabaseMode } from "@philotes/shared";
+import { type ComponentId, componentIds, type DatabaseMode } from "@philotes/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createMatrixDrivers } from "./channels/matrix/index.js";
 import { registerDriver } from "./channels/registry.js";
 import { ChannelRuntime } from "./channels/runtime.js";
 import type { MatrixConfig } from "./config.js";
 import type { Db } from "./db/client.js";
+import { type Ai, createAi } from "./ai/index.js";
 import { BridgeRuntime } from "./bridge/runtime.js";
+import { createComponentHooks } from "./components/hooks.js";
+import { ComponentManager } from "./components/manager.js";
 import { requireOwner } from "./lib/auth.js";
 import { requireRequestHeader } from "./lib/csrf.js";
 import { errorHandler } from "./lib/error-handler.js";
 import { AppError, errorBody } from "./lib/errors.js";
+import { publish } from "./lib/events.js";
 import { SECURITY_HEADERS } from "./lib/headers.js";
 import type { MediaConfig } from "./lib/media.js";
-import { createSecretBox } from "./lib/secretBox.js";
+import { createSecretBox, type SecretBox } from "./lib/secretBox.js";
 import type { DavEndpoints } from "./dav/providers.js";
 import { DavRuntime } from "./dav/runtime.js";
 import type { MailConnectors, MailDevEndpoints } from "./mail/providers.js";
 import { MailRuntime } from "./mail/runtime.js";
 import { serveWebApp } from "./lib/static.js";
 import { registerModules } from "./modules/index.js";
+import { Supervisor } from "./supervisor.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -33,6 +38,14 @@ declare module "fastify" {
     dav: DavRuntime;
     /** The link to the iCloud bridge (Apple Reminders and Notes) and the heartbeat's memory. */
     bridge: BridgeRuntime;
+    /** Seals and opens the secrets stored in the database. */
+    secrets: SecretBox;
+    /** Optional parts installed from the app (v0.9). */
+    components: ComponentManager;
+    /** Processes started from components, on 127.0.0.1 (v0.9). */
+    supervisor: Supervisor;
+    /** Local AI: chat, describe an image, transcribe, embed (v0.9). */
+    ai: Ai;
     /** The database mode, and the shutdown sequence when the owner may stop the server (embedded mode). */
     system: { mode: DatabaseMode; shutdown?: () => void };
   }
@@ -83,6 +96,8 @@ export type AppOptions = {
   davFetch?: typeof fetch;
   /** Unit tests only: a stub that plays the iCloud bridge's answers. */
   bridgeFetch?: typeof fetch;
+  /** Tests only: what the components manager downloads with (the test helper's default refuses every download). */
+  componentsFetch?: typeof fetch;
 };
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -124,6 +139,23 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const bridge = new BridgeRuntime({ db: options.db, secrets, log: app.log, fetch: options.bridgeFetch });
   app.decorate("bridge", bridge);
   app.addHook("onClose", async () => bridge.closeAll());
+  app.decorate("secrets", secrets);
+  const supervisor = new Supervisor(app.log);
+  app.decorate("supervisor", supervisor);
+  supervisor.onChange((key) => {
+    if ((componentIds as readonly string[]).includes(key)) publish({ type: "component", id: key as ComponentId });
+  });
+  const hooks = createComponentHooks({ db: options.db, secrets, log: app.log, dataDir: options.dataDir, supervisor, channels, bridge });
+  const components = new ComponentManager({ dataDir: options.dataDir, log: app.log, supervisor, hooks, fetch: options.componentsFetch });
+  app.decorate("components", components);
+  const ai = createAi({ db: options.db, secrets, log: app.log, supervisor, components });
+  app.decorate("ai", ai);
+  // Side by side: a boot hook or an install step that cannot be interrupted (up to 60 s) must not keep the child
+  // processes alive past the shutdown's deadline. After stopAll nothing starts, so the order does not matter.
+  app.addHook("onClose", async () => {
+    ai.close();
+    await Promise.all([components.close(), supervisor.stopAll()]);
+  });
   app.decorateRequest("sessionId", "");
   await app.register(cookie);
   app.setErrorHandler(errorHandler);

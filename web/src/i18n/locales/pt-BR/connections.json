@@ -123,5 +123,9 @@
       "none": "Nenhum cookie encontrado. Cole pares nome=valor, um JSON ou um “Copy as cURL”.",
       "same": "Todos os cookies estão com o mesmo valor. Cada um tem o seu: copie um por um."
     }
+  },
+  "whatsappMissing": {
+    "message": "O conector do WhatsApp não está instalado.",
+    "action": "Instalar em Componentes"
   }
 }

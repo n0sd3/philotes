@@ -1,7 +1,7 @@
 import { Alert, Box, Button, Paper, Stack, Typography } from "@mui/material";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { apiErrorMessage } from "../../components/apiErrorMessage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { EmptyState } from "../../components/EmptyState";
@@ -53,9 +53,14 @@ export default function BridgeSection() {
           <EmptyState
             title={t("apple.section.empty")}
             action={
-              <Button variant="contained" onClick={() => setDialog(true)}>
-                {t("apple.link.add")}
-              </Button>
+              <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 1 }}>
+                <Button component={Link} to="/settings#components" variant="contained">
+                  {t("apple.link.install")}
+                </Button>
+                <Button variant="outlined" onClick={() => setDialog(true)}>
+                  {t("apple.link.add")}
+                </Button>
+              </Box>
             }
           />
         </Paper>

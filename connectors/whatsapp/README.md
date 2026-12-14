@@ -87,6 +87,20 @@ Patches the original script also had, left out because Philotes has no feature t
 - Deletions by a group admin of someone else's message are ignored: only the author's own deletion is applied.
 - Logging out a connection that isn't running (for example after a reboot with it disabled) can't unlink the device on the phone, because there is no socket to send the request. The credentials are cleared by the server and the old keys at the next start; remove "Chrome (Windows)" under Linked devices on the phone yourself.
 
+## In the portable folder: a component (v0.9)
+
+The portable folder cannot ship the connector's dependencies (libsignal is GPL-3.0). It ships only the connector's own
+code (`dist/`, `package.json`, `scripts/patch-lib.mjs`) and `component-manifest.json`, written at packaging time by
+`packaging/connector-manifest.py` from `package-lock.json`: the production dependency closure with each tarball's
+URL and sha512 integrity. The owner installs it from Configurações → Componentes, after the list of licences is
+shown. The server then downloads each tarball over https, checks its integrity, unpacks it under
+`<DATA_DIR>/components/whatsapp-connector/<manifest version>/node_modules/`, copies the connector's code there, runs
+`scripts/patch-lib.mjs` with Philotes' own Node, and loads the connector without a restart. **No package's install
+script is run**: `libzapitu-rf` (`preinstall`, a Node version check) and both copies of `protobufjs` (`postinstall`)
+only check versions. The closure has no native code. Removing it from the same screen stops the WhatsApp
+connections (without logging out) and deletes the folder. In the Docker image and the repository the connector is
+part of the installation, as before, and the screen says so.
+
 ## Removing the connector
 
 1. Delete `connectors/whatsapp`.

@@ -82,7 +82,20 @@ export function AppleGate({ service, title, children }: Props) {
 
   const data = status.data;
   const gate = gateOf(data, service);
-  if (gate.kind === "not_linked") return block(<EmptyState title={t("apple.gate.notLinked")} action={<ConnectionsLink />} />);
+  if (gate.kind === "not_linked")
+    return block(
+      <EmptyState
+        title={t("apple.gate.notLinked")}
+        action={
+          <Box sx={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 1 }}>
+            <Button component={Link} to="/settings#components" variant="contained">
+              {t("apple.link.install")}
+            </Button>
+            <ConnectionsLink />
+          </Box>
+        }
+      />,
+    );
   if (gate.kind === "blocked") return block(<EmptyState title={t(`apple.state.${gate.state}`, { url: data.link?.url ?? "" })} action={<ConnectionsLink />} />);
   if (gate.kind === "not_offered") return block(<EmptyState title={t("apple.gate.notOffered", { service: t(`apple.services.${service}`) })} />);
   if (gate.kind === "first_sync") return block(<FirstSyncState service={service} />);

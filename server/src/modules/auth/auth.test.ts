@@ -179,6 +179,15 @@ describe("authentication guard", () => {
       `POST /apple/drive/items/${ID}/trash`,
       `POST /apple/drive/trash/${ID}/restore`,
       "POST /apple/drive/upload",
+      "GET /components",
+      `POST /components/${ID}/install`,
+      `POST /components/${ID}/cancel`,
+      `DELETE /components/${ID}`,
+      "GET /ai/settings",
+      "PUT /ai/settings",
+      "POST /ai/test",
+      `POST /ai/transcribe/${ID}/${ID}`,
+      `POST /ai/describe/${ID}/${ID}`,
     ]) {
       const [method, path] = route.split(" ") as [string, string];
       expect(routes).toContainEqual({ method, path: `/api/v1${path}` });

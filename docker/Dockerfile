@@ -20,7 +20,9 @@ RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 FROM node:24.22.3-slim
 ENV NODE_ENV=production
 # ffmpeg/ffprobe (Debian package) let the WhatsApp connector send voice notes and video dimensions.
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+# For the components installed from the app into /data (v0.9): libgomp1 for llama-server's CPU build, libdbus-1-3 and
+# ca-certificates for the iCloud bridge binary, xz-utils for tar to unpack .tar.xz.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libgomp1 libdbus-1-3 ca-certificates xz-utils && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules

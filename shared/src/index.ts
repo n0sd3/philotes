@@ -20,3 +20,5 @@ export * from "./apple.js";
 export * from "./appleFiles.js";
 export * from "./events.js";
 export * from "./system.js";
+export * from "./ai.js";
+export * from "./components.js";

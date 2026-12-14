@@ -1,0 +1,135 @@
+{
+  "title": "Components",
+  "intro": "Optional parts of Philotes. Nothing is downloaded until you ask.",
+  "freeSpace": "Free space: {{size}}.",
+  "empty": "No components available.",
+  "untested": "untested",
+  "groups": {
+    "ai": "Local AI",
+    "whatsapp": "WhatsApp",
+    "apple": "Apple and iCloud",
+    "tools": "Tools"
+  },
+  "items": {
+    "llama": {
+      "title": "llama.cpp (processor)",
+      "description": "Engine that runs the AI models on the computer's processor."
+    },
+    "llama-vulkan": {
+      "title": "llama.cpp (graphics card, Vulkan)",
+      "description": "The same engine, using the graphics card. Not tested yet."
+    },
+    "llama-prism": {
+      "title": "llama.cpp PrismML (processor)",
+      "description": "The engine version the Bonsai model requires, on the processor."
+    },
+    "llama-prism-vulkan": {
+      "title": "llama.cpp PrismML (graphics card, Vulkan)",
+      "description": "The Bonsai version using the graphics card. Not tested yet."
+    },
+    "whisper": {
+      "title": "whisper.cpp",
+      "description": "Engine that turns audio into text."
+    },
+    "gemma-4-e2b": {
+      "title": "Gemma 4 E2B (Light)",
+      "description": "Small model that chats, describes images and transcribes audio. Uses about 3.7 GB of memory."
+    },
+    "gemma-4-e4b": {
+      "title": "Gemma 4 E4B (Standard)",
+      "description": "Medium model that chats, describes images and transcribes audio. Not tested yet."
+    },
+    "bonsai-27b": {
+      "title": "Bonsai 27B",
+      "description": "Large text and image model, the one on the author's installation. Needs a graphics card with 8 GB."
+    },
+    "whisper-large-v3-turbo": {
+      "title": "Whisper large-v3-turbo",
+      "description": "Audio transcription model, the one on the author's installation."
+    },
+    "embeddinggemma-2": {
+      "title": "EmbeddingGemma",
+      "description": "Model that turns texts into numbers so meanings can be compared."
+    },
+    "ffmpeg": {
+      "title": "ffmpeg",
+      "description": "Converts audio and images of uncommon formats, such as WhatsApp voice notes."
+    },
+    "whatsapp-connector": {
+      "title": "WhatsApp connector",
+      "description": "Connects Philotes to WhatsApp. Uses the libsignal library, which is GPL-3.0."
+    },
+    "icloud-bridge": {
+      "title": "iCloud bridge",
+      "description": "Program that connects Philotes to Apple Reminders, Notes, Files and Photos. It is linked automatically."
+    }
+  },
+  "needs": "Needs: {{names}}. Installed along with it.",
+  "neededBy": "In use by: {{names}}. Remove those first.",
+  "bridgeLink": {
+    "managed": "Linked automatically to the Apple screens.",
+    "manual": "A bridge you linked yourself is in use; it stays the one used."
+  },
+  "state": {
+    "queued": "Waiting to install.",
+    "installed": "Installed.",
+    "included": "Already part of this installation.",
+    "restart_needed": "Installed. Restart Philotes to use it.",
+    "unavailable": "Not available on this system: {{reason}}.",
+    "failed": "Failed: {{reason}}."
+  },
+  "phase": {
+    "download": "Downloading",
+    "verify": "Checking the file",
+    "unpack": "Unpacking",
+    "setup": "Setting up"
+  },
+  "progressNamed": "Progress: {{name}}",
+  "progressBytes": "{{phase}}: {{done}} of {{total}}",
+  "processFailed": "The program stopped with an error. Last lines:",
+  "unavailable": {
+    "unsupported_platform": "this system has no build",
+    "no_build": "there is no build for this system",
+    "no_macos_build": "no build is published for macOS",
+    "no_lgpl_macos_build": "no build with a free licence is published for macOS",
+    "needs_unavailable": "it needs a part that is not available here",
+    "no_checksum": "the checksum of this build is not known yet",
+    "not_packaged": "this installation does not carry the package list"
+  },
+  "failure": {
+    "network": "the connection failed",
+    "stalled": "the download stalled",
+    "http_status": "the download server refused",
+    "not_https": "the download address left https",
+    "too_many_redirects": "too many redirects",
+    "size_mismatch": "the downloaded file is not the expected size",
+    "hash_mismatch": "the downloaded file does not match what is expected",
+    "no_space": "the disk filled up",
+    "unpack_failed": "the downloaded file could not be opened",
+    "setup_failed": "the step after unpacking failed"
+  },
+  "actions": {
+    "install": "Install",
+    "retry": "Try again",
+    "remove": "Remove",
+    "installNamed": "Install {{name}}",
+    "cancelNamed": "Cancel installing {{name}}",
+    "removeNamed": "Remove {{name}}"
+  },
+  "licences": {
+    "title": "Licences: {{name}}",
+    "intro": "This component brings parts under the licences below. Read them before installing."
+  },
+  "remove": {
+    "title": "Remove {{name}}?",
+    "message": "The component's folder is deleted and anything running from it is stopped. You can install it again later.",
+    "deleteData": "also delete the bridge's data"
+  },
+  "errors": {
+    "COMPONENT_UNAVAILABLE": "This component is not available on this system.",
+    "COMPONENT_INCLUDED": "This component is already part of the installation.",
+    "COMPONENT_BUSY": "The component is in use right now. Try again in a moment.",
+    "COMPONENT_NEEDED": "Other components depend on this one: {{names}}. Remove those first.",
+    "COMPONENT_NO_SPACE": "Not enough disk space: {{needed}} needed and {{free}} free."
+  }
+}

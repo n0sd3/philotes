@@ -22,12 +22,23 @@ O QUE PRECISA
   No Windows, um lugar seguro e C:\Philotes.
 
 COMO PARAR
-  Feche a janela de texto, ou use o botao "Sair" do aplicativo.
+  Feche a janela de texto, ou use o botao "Encerrar o Philotes" em
+  Configuracoes > Sistema.
 
 ONDE FICAM OS DADOS
   Na pasta "data", ao lado do iniciador. Ela e criada na primeira
   execucao e guarda o banco de dados, os anexos e a chave secreta.
-  Faca copia dessa pasta para ter backup.
+  Faca copia dessa pasta para ter backup. A subpasta "data/components"
+  pode ficar de fora: sao as partes opcionais, que o Philotes baixa de
+  novo (modelos de IA ocupam varios GB).
+
+PARTES OPCIONAIS
+  WhatsApp, IA local, a ponte do iCloud e o ffmpeg nao vem nesta pasta.
+  Instale cada um em Configuracoes > Componentes, e so quando quiser:
+  o Philotes baixa apenas o que voce pedir e guarda dentro da pasta
+  "data". Para tirar, use o botao de remover na mesma tela. As partes
+  do WhatsApp incluem codigo GPL-3.0; a lista das licencas aparece
+  antes de instalar.
 
 COMO ATUALIZAR
   1. Feche o Philotes.
