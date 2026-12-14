@@ -78,9 +78,9 @@ been done). The system may therefore be suspicious the first time.
         chmod +x /path/to/Philotes/Philotes.command
 
 HONEST WARNING
-  No person has used this build on Windows or macOS yet: only an
-  automated test starts, uses and stops it there. If something fails,
-  the message in the text window helps, and so does your report.
+  One person has used version 0.9.0, on an Apple Silicon Mac. On
+  Windows and on Intel Macs only an automated test starts, uses and
+  stops it. If something fails, the text window says why; please report.
 
 Licences: see the "app" folder (LICENSE, THIRD_PARTY_LICENSES.md,
 POSTGRESQL-LICENSE.txt) and runtime/NODE-LICENSE (official, unmodified

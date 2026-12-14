@@ -17,7 +17,7 @@ Philotes is a personal CRM for one owner, published as source available code (se
 | [`telegram.md`](telegram.md) | Enter Telegram keys and turn the bridge on and off in the app | small (instructions); large (real switch) | not started |
 | [`apple-notes-editing.md`](apple-notes-editing.md) | Edit Apple Notes through the iCloud bridge | medium to large | not started |
 | [`code-signing.md`](code-signing.md) | Signing and notarisation of the portable folder | small to large | not started |
-| [`portable-on-windows-and-macos.md`](portable-on-windows-and-macos.md) | Run the portable folder by hand on real Windows and macOS machines and fix what fails | small (test); unknown (fixes) | not started |
+| [`portable-on-windows-and-macos.md`](portable-on-windows-and-macos.md) | Run the portable folder by hand on real Windows and macOS machines and fix what fails | small (test); unknown (fixes) | macOS on Apple Silicon done once; Windows and Intel Mac open |
 | [`audio-and-video-tools-on-macos.md`](audio-and-video-tools-on-macos.md) | Voice notes, images and video on a Mac, where ffmpeg and whisper are not in the catalog | small to large (by option) | not started |
 | [`gpu-builds-and-bigger-models.md`](gpu-builds-and-bigger-models.md) | Test the parts marked untested (Vulkan builds, larger models, whisper) and remove the mark | small per part | not started |
 | [`component-updates.md`](component-updates.md) | "Update available" for components, removal of old versions, and a routine for bumping pinned versions | small (routine); medium (code) | not started |

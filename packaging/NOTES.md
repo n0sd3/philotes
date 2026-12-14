@@ -73,6 +73,9 @@ and deletes the bad download. Pins now: v24.22.3, copied 2026-12-14.
 
 ## Needs a human on Windows and macOS (nobody has run these builds there yet)
 
+Since this was written: one run by hand on macOS (Apple Silicon, v0.9.0) passed every step; it is in
+`docs/plans/portable-on-windows-and-macos.md`, "First report". Windows and Intel Macs are still open.
+
 Please report: OS and version, and what you saw at each step.
 
 1. Download the archive; (Windows: optionally right-click the ZIP, Properties, Unblock). Unzip into a folder

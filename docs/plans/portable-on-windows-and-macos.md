@@ -1,6 +1,6 @@
 # The portable folder on real Windows and macOS
 
-Status: not started — help wanted. **This is a test-and-report job first, a code job only where a step fails.**
+Status: one run done on macOS (Apple Silicon), see "First report"; Windows and Intel Mac still open — help wanted. **This is a test-and-report job first, a code job only where a step fails.**
 
 ## Goal
 
@@ -8,7 +8,7 @@ A person who is not the author unpacks the portable folder on a real Windows PC 
 
 ## Where the code stands today
 
-- **Nobody has started the folder by hand on Windows or macOS.** `packaging/NOTES.md`, section "Needs a human on Windows and macOS" (line 74), says so, and so do `packaging/text/README.txt` (line 80, "HONEST WARNING") and `packaging/text/LEIA-ME.txt` (line 84, "AVISO HONESTO"). `CONTRIBUTING.md` (line 12) says a report from someone who ran it counts as much as code.
+- **Until the first report below, nobody had started the folder by hand on Windows or macOS; on Windows and on Intel Macs nobody has yet.** `packaging/NOTES.md`, section "Needs a human on Windows and macOS" (line 74), says so, and so do `packaging/text/README.txt` (line 80, "HONEST WARNING") and `packaging/text/LEIA-ME.txt` (line 84, "AVISO HONESTO"). `CONTRIBUTING.md` (line 12) says a report from someone who ran it counts as much as code.
 - **What the continuous integration does see.** `.github/workflows/build.yml` builds the four archives (job `portable`, line 60), runs `python3 -I packaging/verify-archives.py`, and then, job `smoke` (line 84), unpacks each archive on a runner of its own system (`ubuntu-24.04`, `windows-latest`, `macos-latest` which is Apple Silicon, `macos-15-intel`) and runs `packaging/smoke.mjs` with the folder's own Node. The script checks, in this order: the start prints `Philotes is running at http://127.0.0.1:37xx`; health answers 200; the web app is served; a fresh folder asks for the owner; the owner is created; `/system/info` says embedded mode and `canShutdown`; `data/` holds `secret.key` and `db/PG_VERSION`; a second start says "already running" and exits 0; the quit route answers 202 and the server exits 0 without a lock file; a second run keeps the owner and signs in; a `SIGKILL` leaves a lock; the launcher itself (`Philotes.cmd` through `cmd.exe`, `Philotes.command`, or `philotes.sh`) takes the dead lock over, starts, keeps the data, and exits 0 on quit.
 - **What it cannot see** (the workflow's own comment, line 83, names the first two; the rest is read from `packaging/smoke.mjs` and the workflow):
   - SmartScreen, Smart App Control and Gatekeeper: a file fetched by a runner carries no download mark.
@@ -23,6 +23,27 @@ A person who is not the author unpacks the portable folder on a real Windows PC 
 - **The launchers** are in `packaging/launchers/`. `Philotes.cmd` clears the settings that could change how Philotes runs (lines 16-23), sets `DATA_DIR=%CD%\data` (24) and `PHILOTES_OPEN_BROWSER` (25), runs `runtime\node.exe` (26), and pauses on an error (27-33). `Philotes.command` clears the quarantine flag of its own folder (line 6) and then `exec`s the bundled Node (22). The browser is opened by the server: `browserCommand` and `openBrowser` in `server/src/embedded/instance.ts:177-196` (`cmd /c start "" <url>` on Windows, `open` on macOS, `xdg-open` elsewhere).
 - Since v0.9 the folder also downloads optional parts into `data/components/` (`README.txt:35-41`). Their executables are not signed by the project; what Windows or macOS does with them is untried (ARCHITECTURE v0.9, "What is not promised": "Unsigned binaries on macOS").
 - Signing and notarisation are a different plan (`code-signing.md`); this plan is how to collect the evidence that plan asks for.
+
+## First report: macOS on Apple Silicon, v0.9.0, 2026-12-14
+
+Reported from the owner's Mac (Apple Silicon, 16 GB, macOS 27.2), with made-up data and no real account. Every step of the approach below passed:
+
+- Downloaded with a browser, so the archive carried the quarantine mark; the SHA-256 matched. Unpacked with Archive Utility: the mark went on to `Philotes.command` and `runtime/node`.
+- First double click was refused by macOS; after "Open Anyway" in System Settings the launcher ran, printed `Philotes is running at http://127.0.0.1:3777` and opened the browser at the setup page. **The exact words of the macOS dialogs were not written down**: that is still wanted. The second start showed no warning (the launcher removes the quarantine mark from the folder).
+- Account, person, reminder and journal entry created; Settings → System showed the portable mode, 0.9.0 and the data folder inside the unpacked folder.
+- Components: `llama`, `embeddinggemma-2`, `gemma-4-e2b` and `icloud-bridge` installed, ran and were removed by their buttons; their folders were gone and no process was left. Embeddings: 768 numbers (12.5 s the first time, 37 ms the second). Text: 3.2 s, then 0.2 s. Image: 1.1 s, then 0.5 s. The audio test (a tone) answered empty, then "[music]". The bridge started and the Apple sign-in was offered (not done).
+- Quit from Settings → System twice: no lock file and no process left; the data were there at the next start.
+- `packaging/smoke.mjs` on a fresh copy: `SMOKE OK`, 22 checks (it took port 3778 because the first copy was running).
+- After deleting the folder: nothing under `~/Library`, no new LaunchAgent.
+
+What the run noticed, not fixed here unless said:
+
+- The text window showed a Fastify deprecation warning (`FSTDEP022`). Fixed after the report (`routerOptions` in `server/src/app.ts`).
+- The bridge binary is downloaded by Philotes, so it carries no quarantine mark and macOS never evaluates it; it is signed ad hoc only. See [`code-signing.md`](code-signing.md).
+- The image description came with Markdown marks shown as typed (`**Red**`).
+- The bridge's process shows as `icloud-bridge serve` (the folder's name), not as `skykeep-bridge`.
+- Empty `data/components/.downloads` and `.staging` folders stay after everything is removed, and the bridge's data live in `data/icloud-bridge`, removed only when the box is ticked. Both are as designed.
+- The interface followed the browser's language (English there).
 
 ## Proposed approach
 

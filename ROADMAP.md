@@ -22,7 +22,7 @@ O que falta aqui não é função nova: é prova. Quase tudo foi testado só por
 
 | O que falta | Plano |
 |---|---|
-| Rodar a pasta portátil em Windows e macOS de verdade, por uma pessoa (o teste automático não vê os avisos do sistema nem o duplo clique) | [portable-on-windows-and-macos](docs/plans/portable-on-windows-and-macos.md) |
+| Rodar a pasta portátil à mão em Windows e em um Mac Intel (em Apple Silicon já foi feito uma vez; falta anotar o texto exato dos avisos do macOS) | [portable-on-windows-and-macos](docs/plans/portable-on-windows-and-macos.md) |
 | Testar cada conexão com uma conta real: WhatsApp, as pontes Matrix, e-mail, agenda e a ponte do iCloud | o que cada conexão pede está no [`README.md`](README.md); o roteiro do WhatsApp, em [`connectors/whatsapp/README.md`](connectors/whatsapp/README.md) |
 | Testar as partes marcadas "não testado": versões com GPU, modelos maiores, whisper | [gpu-builds-and-bigger-models](docs/plans/gpu-builds-and-bigger-models.md) |
 | Áudio e vídeo no macOS, onde o `ffmpeg` e o whisper não têm download no catálogo | [audio-and-video-tools-on-macos](docs/plans/audio-and-video-tools-on-macos.md) |

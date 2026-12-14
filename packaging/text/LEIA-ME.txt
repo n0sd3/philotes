@@ -82,9 +82,9 @@ nao foi feito). Por isso, o sistema pode desconfiar na primeira vez.
         chmod +x /caminho/da/pasta/Philotes/Philotes.command
 
 AVISO HONESTO
-  Nenhuma pessoa usou esta versao em Windows ou macOS ainda: so um
-  teste automatico a inicia, usa e encerra nesses sistemas. Se algo
-  falhar, a mensagem na janela de texto ajuda, e seu relato tambem.
+  Uma pessoa usou a versao 0.9.0 em um Mac com Apple Silicon. Em
+  Windows e em Mac Intel, so um teste automatico a inicia, usa e encerra.
+  Se algo falhar, a janela de texto diz o motivo, e seu relato ajuda.
 
 Licencas: veja a pasta "app" (LICENSE, THIRD_PARTY_LICENSES.md,
 POSTGRESQL-LICENSE.txt) e runtime/NODE-LICENSE (Node.js oficial, sem

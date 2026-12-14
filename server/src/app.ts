@@ -103,7 +103,7 @@ export type AppOptions = {
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     // iCloud Drive and Photos ids travel in paths encoded: up to 256 UTF-8 bytes, so up to 768 characters.
-    maxParamLength: 800,
+    routerOptions: { maxParamLength: 800 },
     // Trust only the hop that connects to us (the proxy); the hop count form is missing from the types.
     trustProxy: options.trustProxy ? (_address: string, hop: number) => hop < 1 : false,
     logger: options.logLevel

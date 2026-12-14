@@ -22,8 +22,8 @@ As capturas usam dados inventados.
 
 - Ainda não foi posto à prova no uso diário.
 - Nenhuma conexão (WhatsApp, as pontes do Instagram, Messenger, Discord e Telegram, as contas de e-mail, a agenda do iCloud ou a ponte do iCloud) foi testada com uma conta de verdade.
-- A pasta portátil é iniciada por teste automático em Linux, Windows e macOS a cada versão, mas nenhuma pessoa a usou ainda em Windows ou macOS.
-- A IA local foi testada em Linux, sem placa de vídeo, com o modelo "Leve". As demais opções aparecem na tela como "não testado".
+- A pasta portátil é iniciada por teste automático em Linux, Windows e macOS a cada versão. À mão, foi usada uma vez em um Mac com Apple Silicon (v0.9.0); ninguém a usou ainda em Windows nem em Mac Intel.
+- A IA local foi testada com o modelo "Leve" em Linux, sem placa de vídeo, e em um Mac com Apple Silicon. As demais opções aparecem na tela como "não testado" (no macOS e no Windows, todas ainda aparecem assim).
 
 ## O que ele faz
 
