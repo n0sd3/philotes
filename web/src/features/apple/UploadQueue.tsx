@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { RowActionIconButton } from "../../components/RowActionIconButton";
 import { api, ApiError, toQuery } from "../../api/client";
 import { appleKeys, uploadDriveFile } from "./api";
+import { displayName } from "./displayName";
 import { checkUpload, driveErrorText, hasUploaded } from "./driveHelpers";
 import { SESSION_ERRORS } from "./helpers";
 
@@ -17,7 +18,7 @@ export type UploadRow = { key: number; parent: string; name: string; file: File 
  * Files wait their turn and go one at a time into the folder that was open when they were added. A file is refused
  * before any byte leaves for a reason the browser can know (too big, a name iCloud refuses, a name already there).
  */
-export function useUploadQueue(parent: string, listedNames: string[]) {
+export function useUploadQueue(parent: string, listedNames: string[], canWrite: boolean) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [rows, setRows] = useState<UploadRow[]>([]);
@@ -29,7 +30,7 @@ export function useUploadQueue(parent: string, listedNames: string[]) {
   const add = (files: File[]) => {
     const added: UploadRow[] = [];
     for (const file of files) {
-      const queued = [...rows, ...added].filter((r) => r.parent === parent && r.phase !== "failed").map((r) => r.name);
+      const queued = [...rows, ...added].filter((r) => r.parent === parent && (r.phase === "queued" || r.phase === "sending" || r.phase === "saving")).map((r) => r.name);
       const check = checkUpload(file, [...listedNames, ...queued]);
       const key = ++counter.current;
       added.push(
@@ -42,7 +43,7 @@ export function useUploadQueue(parent: string, listedNames: string[]) {
               file: null,
               phase: "failed",
               fraction: 0,
-              message: check.reason === "exists" ? t("apple.files.nameTaken", { name: file.name }) : t(`apple.files.upload.${check.reason}`),
+              message: check.reason === "exists" ? t("apple.files.nameTaken", { name: displayName(file.name) }) : t(`apple.files.upload.${check.reason}`),
             },
       );
     }
@@ -86,13 +87,16 @@ export function useUploadQueue(parent: string, listedNames: string[]) {
     }
   };
 
+  // Leaving the page stops what has not sent its last byte; a file that is already with Apple is left to finish.
+  useEffect(() => () => cancels.current.forEach((cancel) => cancel()), []);
+
   useEffect(() => {
-    if (rows.some((r) => r.phase === "sending" || r.phase === "saving")) return;
+    if (!canWrite || rows.some((r) => r.phase === "sending" || r.phase === "saving")) return;
     const next = rows.find((r) => r.phase === "queued");
     if (next) void run(next);
     // `run` only reads refs and stable setters; the queue is what changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows]);
+  }, [rows, canWrite]);
 
   const dismiss = (key: number) => setRows((old) => old.filter((r) => r.key !== key));
   return { rows, add, dismiss, cancel: (key: number) => cancels.current.get(key)?.() };
@@ -108,7 +112,7 @@ export function UploadRows({ rows, onDismiss, onCancel }: { rows: UploadRow[]; o
         <Box key={row.key} sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
-              {row.name}
+              {displayName(row.name)}
             </Typography>
             {row.phase === "failed" ? (
               <Alert severity="warning" sx={{ mt: 1 }}>
@@ -130,16 +134,16 @@ export function UploadRows({ rows, onDismiss, onCancel }: { rows: UploadRow[]; o
                 <LinearProgress aria-label={t("apple.files.upload.saving")} />
               </>
             ) : (
-              <LinearProgress variant="determinate" value={Math.round(row.fraction * 100)} aria-label={t("apple.files.upload.progress", { name: row.name })} />
+              <LinearProgress variant="determinate" value={Math.round(row.fraction * 100)} aria-label={t("apple.files.upload.progress", { name: displayName(row.name) })} />
             )}
           </Box>
           {row.phase === "sending" && (
-            <Button size="small" variant="outlined" onClick={() => onCancel(row.key)}>
+            <Button size="small" variant="outlined" aria-label={t("apple.files.upload.cancelNamed", { name: displayName(row.name) })} onClick={() => onCancel(row.key)}>
               {t("common.cancel")}
             </Button>
           )}
           {(row.phase === "queued" || row.phase === "done" || row.phase === "failed") && (
-            <RowActionIconButton aria-label={t(row.phase === "queued" ? "common.cancel" : "apple.files.upload.dismiss")} onClick={() => onDismiss(row.key)}>
+            <RowActionIconButton aria-label={t(row.phase === "queued" ? "apple.files.upload.cancelNamed" : "apple.files.upload.dismiss", { name: displayName(row.name) })} onClick={() => onDismiss(row.key)}>
               <CloseIcon fontSize="small" />
             </RowActionIconButton>
           )}

@@ -3,6 +3,7 @@ import { APPLE_DRIVE_LIMITS, APPLE_DRIVE_ROOT, appleDriveNameSchema, type AppleD
 import type { TFunction } from "i18next";
 import { ApiError } from "../../api/client";
 import { apiErrorMessage } from "../../components/apiErrorMessage";
+import { displayName } from "./displayName";
 
 export type DriveView = "browse" | "recents" | "trash";
 export const DRIVE_VIEWS: readonly DriveView[] = ["browse", "recents", "trash"];
@@ -81,7 +82,7 @@ export function driveErrorText(t: TFunction, error: unknown, name: string): stri
   const code = error instanceof ApiError ? error.code : "";
   switch (code) {
     case "APPLE_DRIVE_NAME_TAKEN":
-      return t("apple.files.nameTaken", { name });
+      return t("apple.files.nameTaken", { name: displayName(name) });
     case "APPLE_NOT_FOUND":
       return t("apple.files.gone");
     case "APPLE_UNCONFIRMED":

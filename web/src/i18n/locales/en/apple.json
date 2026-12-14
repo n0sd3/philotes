@@ -24,7 +24,7 @@
   },
   "gate": {
     "open": "Open connections",
-    "notLinked": "Apple Reminders and Notes need the iCloud bridge",
+    "notLinked": "This page needs the iCloud bridge",
     "notOffered": "This Apple Account does not offer {{service}} on iCloud.",
     "firstSync": "Copying your {{service}} from iCloud for the first time.",
     "firstSyncHint": "This page fills in by itself.",
@@ -40,8 +40,8 @@
     "refused_other": "Apple refused {{count}} changes made here; they are not on your devices."
   },
   "section": {
-    "title": "Apple Reminders and Notes",
-    "empty": "Philotes reads and changes your Apple Reminders and Notes through the iCloud bridge, a separate program you install yourself."
+    "title": "Apple Reminders, Notes, Files and Photos",
+    "empty": "Philotes reads and changes your Apple Reminders, Notes and Files and shows your Photos through the iCloud bridge, a separate program you install yourself."
   },
   "link": {
     "add": "Link the bridge",
@@ -255,7 +255,7 @@
     "title": "Files",
     "root": "iCloud Drive",
     "recents": "Recents",
-    "trashView": "Recently Deleted",
+    "trashView": "Deleted",
     "tabsLabel": "Files view",
     "newFolder": "New folder",
     "uploadAction": "Upload",
@@ -321,7 +321,8 @@
       "queued": "Waiting",
       "saving": "Saving to iCloud…",
       "progress": "Sending {{name}}",
-      "dismiss": "Dismiss"
+      "cancelNamed": "Cancel {{name}}",
+      "dismiss": "Dismiss {{name}}"
     }
   },
   "photos": {

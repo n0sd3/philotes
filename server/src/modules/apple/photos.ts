@@ -6,7 +6,7 @@ import { applePhotoAlbumIdSchema, applePhotoIdSchema } from "@philotes/shared";
 import { BRIDGE_LIMITS, BridgeError } from "../../bridge/client.js";
 import { contractError, toAppError } from "../../bridge/errors.js";
 import type { BridgeRuntime } from "../../bridge/runtime.js";
-import { count, isObject, photoCursor, readAll, readPhoto, readPhotoAlbum } from "../../bridge/shapes.js";
+import { count, isObject, listOf, photoCursor, readAll, readPhoto, readPhotoAlbum } from "../../bridge/shapes.js";
 import { bridgeStream, type BridgeStreamAnswer } from "../../bridge/stream.js";
 import { notFound } from "../../lib/errors.js";
 
@@ -23,7 +23,7 @@ function albumId(id: string): string {
 export async function counts(bridge: BridgeRuntime): Promise<ApplePhotoCounts> {
   const raw = await bridge.ask({ method: "GET", path: "/photos/counts", timeoutMs: BRIDGE_LIMITS.readMs, maxBytes: BRIDGE_LIMITS.listMaxBytes }, "album");
   if (!isObject(raw)) throw contractError();
-  const albums = readAll(raw.albums, readPhotoAlbum);
+  const albums = readAll(listOf(raw.albums), readPhotoAlbum);
   if (albums.dropped > 0) bridge.log.warn({ what: "photo album", dropped: albums.dropped }, "bridge: items dropped by the allow-list");
   return { all: count(raw.all), favorites: count(raw.favorites), videos: count(raw.videos), screenshots: count(raw.screenshots), albums: albums.items };
 }
@@ -32,7 +32,7 @@ async function page(bridge: BridgeRuntime, path: string, query: Record<string, s
   const raw = await bridge.ask({ method: "GET", path, query: { ...query, limit: BRIDGE_LIMITS.pageSize }, timeoutMs: BRIDGE_LIMITS.readMs, maxBytes: BRIDGE_LIMITS.listMaxBytes }, what);
   if (!isObject(raw)) throw contractError();
   // A page was asked with limit=50: more is outside the contract.
-  const { items, dropped } = readAll(raw.items, readPhoto, BRIDGE_LIMITS.pageSize);
+  const { items, dropped } = readAll(listOf(raw.items), readPhoto, BRIDGE_LIMITS.pageSize);
   if (dropped > 0) bridge.log.warn({ what: "photo", dropped }, "bridge: items dropped by the allow-list");
   return { items, nextCursor: photoCursor(raw.nextCursor) };
 }

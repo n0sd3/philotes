@@ -13,6 +13,7 @@ import { Title } from "../../components/Title";
 import { formatInstant } from "../dates/format";
 import { AppleGate, DataError } from "./AppleGate";
 import { useApplePhotoCounts, useApplePhotos } from "./api";
+import { displayName } from "./displayName";
 import { PhotoViewer } from "./PhotoViewer";
 import { durationText, groupByMonth, photoThumbUrl, scopeCount, type PhotoScope } from "./photoHelpers";
 
@@ -27,7 +28,7 @@ function Tile({ photo, alt, onOpen }: { photo: ApplePhoto; alt: string; onOpen: 
       component="button"
       type="button"
       onClick={onOpen}
-      aria-label={alt}
+      aria-label={[alt, photo.kind === "video" && photo.takenAt && t("apple.photos.video"), photo.favorite && t("apple.photos.favorite")].filter(Boolean).join(", ")}
       sx={{ position: "relative", aspectRatio: "1", p: 0, border: "none", cursor: "pointer", overflow: "hidden", borderRadius: "6px", bgcolor: "action.hover", color: "text.secondary", display: "block", width: "100%" }}
     >
       {failed ? (
@@ -66,12 +67,13 @@ function Photos({ notices, canWrite }: { notices: ReactNode; canWrite: boolean }
   const items = useMemo(() => photos.data?.pages.flatMap((p) => p.items) ?? [], [photos.data]);
   const total = scopeCount(counts.data, scope);
   const index = photoId ? items.findIndex((p) => p.id === photoId) : -1;
-  const { fetchNextPage, hasNextPage, isFetchingNextPage } = photos;
+  const { fetchNextPage, hasNextPage, isFetchingNextPage, isError } = photos;
 
   // The viewer opens on any loaded page: a photo from a link is looked for page by page until it is found or the pages end.
   useEffect(() => {
-    if (photoId && index < 0 && hasNextPage && !isFetchingNextPage) void fetchNextPage();
-  }, [photoId, index, hasNextPage, isFetchingNextPage, fetchNextPage]);
+    // A failed page stops the walk: asking again at once would only repeat the failure until the owner presses Retry.
+    if (photoId && index < 0 && hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage();
+  }, [photoId, index, hasNextPage, isFetchingNextPage, isError, fetchNextPage]);
   // The photo is not in the view (or no longer exists): close the viewer instead of waiting for it.
   useEffect(() => {
     if (photoId && index < 0 && photos.isSuccess && !hasNextPage && !isFetchingNextPage) setPhoto(null, true);
@@ -81,11 +83,11 @@ function Photos({ notices, canWrite }: { notices: ReactNode; canWrite: boolean }
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = sentinel.current;
-    if (!node || !hasNextPage || typeof IntersectionObserver === "undefined") return;
+    if (!node || !hasNextPage || isError || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && !isFetchingNextPage && void fetchNextPage(), { rootMargin: "400px" });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage, items.length]);
+  }, [hasNextPage, isFetchingNextPage, isError, fetchNextPage, items.length]);
 
   const choose = (value: string) =>
     setSearch(() => {
@@ -141,7 +143,7 @@ function Photos({ notices, canWrite }: { notices: ReactNode; canWrite: boolean }
           ))}
           {counts.data?.albums.map((a) => (
             <MenuItem key={a.id} value={`album:${a.id}`} sx={{ whiteSpace: "normal", overflowWrap: "anywhere" }}>
-              {a.name} ({a.count})
+              {displayName(a.name)} ({a.count})
             </MenuItem>
           ))}
         </TextField>
@@ -152,7 +154,7 @@ function Photos({ notices, canWrite }: { notices: ReactNode; canWrite: boolean }
             <Skeleton key={i} variant="rectangular" sx={{ aspectRatio: "1", height: "auto" }} />
           ))}
         </Box>
-      ) : photos.isError ? (
+      ) : isError && items.length === 0 ? (
         <DataError error={photos.error} service="photos" onRetry={() => void photos.refetch()} />
       ) : items.length === 0 ? (
         <EmptyState title={t(`apple.photos.${emptyKey}`)} />
@@ -179,10 +181,9 @@ function Photos({ notices, canWrite }: { notices: ReactNode; canWrite: boolean }
           </Button>
         </Box>
       )}
-      {photos.isFetchNextPageError && <DataError error={photos.error} service="photos" onRetry={() => void fetchNextPage()} />}
+      {isError && items.length > 0 && <DataError error={photos.error} service="photos" onRetry={() => void (photos.isFetchNextPageError ? fetchNextPage() : photos.refetch())} />}
       {current && (
         <PhotoViewer
-          key={current.id}
           photo={current}
           position={index + 1}
           total={total}
@@ -191,7 +192,7 @@ function Photos({ notices, canWrite }: { notices: ReactNode; canWrite: boolean }
           hasNext={index + 1 < items.length || hasNextPage}
           onPrevious={() => void step(-1)}
           onNext={() => void step(1)}
-          onClose={() => setPhoto(null, false)}
+          onClose={() => setPhoto(null, true)}
         />
       )}
     </MainContainer>

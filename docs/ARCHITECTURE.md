@@ -2851,7 +2851,8 @@ v0.6's table holds. The bridge's Drive and Photos codes map as follows (each Phi
 
 **On a Drive write** (create, rename, move, trash, restore, upload), the following mean "it may have happened" and are 504 `APPLE_UNCONFIRMED`, never `APPLE_UNAVAILABLE`:
 - `apple_timeout`, `apple_error`, `apple_unreachable`, `apple_unavailable` and `store_failed`;
-- Philotes' own deadline once the request (for an upload, its last byte) has left.
+- Philotes' own deadline once the request (for an upload, its last byte) has left;
+- any other transport failure once the request could have reached the bridge: a connection reset, a 2xx answer that cannot be read or is not the bridge's JSON, a non-2xx answer whose body is not the bridge's JSON (a proxy's own page). Only a failure before the request could have arrived (connection refused, DNS, the link) stays 502 `APPLE_BRIDGE_UNREACHABLE`, with a missing route (`outdated`) and a redirect.
 
 The bridge's write deadline and its bookkeeping after Apple's answer can both fail after Apple already acted. Only `busy`, `changed`, `name_taken`, `refused`, `not_found`, `bad_*`, `not_connected`, `not_synced` and `unavailable` mean "nothing was written".
 
@@ -3001,7 +3002,7 @@ Read from the bridge's source. "Copy" means the bridge's local copy, made by its
 - **Thumbnails:** `size=s` in the grid (`loading="lazy"`, `alt` = the date, or "Photo"/"Video"). A thumbnail that fails to load shows a neutral placeholder tile with an icon, never a broken image.
 - **What is shown and what is only downloadable:**
   - A photo is shown full size (`/full`) in the viewer.
-  - When there is no full version (`APPLE_NOT_FOUND`), or the type is not on the inline list, the viewer shows the `m` thumbnail and the line "Full size not available here. Download the original."
+  - When there is no full version (`APPLE_NOT_FOUND`), or the type is not on the inline list, the viewer shows the `m` thumbnail, then the small `s` one the grid uses if that fails too, and the broken-image mark only when even that fails; the line "Full size not available here. Download the original." explains it
   - **A video** shows its thumbnail with its duration and a "Download video" button. It is never played in the page, because the bridge has no playable version.
   - **A Live Photo** is shown as its still; its motion is not offered.
   - **Download** is always the original as stored by Apple (HEIC, RAW, MOV…), without edits.
@@ -3055,7 +3056,7 @@ Both pages sit in `AppleGate` with the v0.6 states, per service (`drive`, `photo
     - "Move here" is disabled until the shown folder's listing has loaded, and when that folder is the item's current one.
   - **Move to Recently Deleted:** `ConfirmDialog` "Move <name> to Recently Deleted? It stays there for 30 days, then Apple deletes it." For a folder it adds "Everything inside it goes too."
   - **Restore:** no confirmation. The snackbar names the folder it went back to when the listing knows it.
-- **Banners:** `truncated` → caption "Showing the first 500 items." `stale` → warning `Alert` "Apple did not answer; this is the last copy of this folder."
+- **Banners:** `truncated` → caption "Showing the first 500 items." `stale` → warning `Alert` "Apple did not answer; this is the last copy of this folder." (only in a live session; otherwise the session alert alone says the data is the bridge's last copy)
 - **Upload rows** sit above the list (see "Upload").
 - **Empty:** "This folder is empty", "No recent files", "Recently Deleted is empty".
 - **Errors:** an error with Retry for any failed list, never an empty list.
@@ -3148,6 +3149,8 @@ v0.6 test 14 changes: `/drive/*` and `/photos/*` leave the forbidden list. The l
 Server:
 
 - **Bridge errors on Drive.** `busy` and `apple_busy` are `503 APPLE_UNAVAILABLE` (nothing was written). On a Drive write, `apple_timeout`, `apple_error`, `apple_unreachable`, `apple_unavailable` and `store_failed` are `504 APPLE_UNCONFIRMED` (Apple may have acted); on a read they stay `503 APPLE_UNAVAILABLE`. `unavailable` (the account has no Drive web service) is `409 APPLE_NOT_OFFERED`. `refused` is `502 APPLE_REFUSED`, `unconfirmed` `504 APPLE_UNCONFIRMED`, `bad_name` and `bad_destination` `400 VALIDATION_ERROR` on `name` and `destination`, `too_large` `413 PAYLOAD_TOO_LARGE {max}`, `no_thumb`/`no_full`/`no_original` `404 APPLE_NOT_FOUND {what: "photo"}`.
+- **"May have happened" on a write is decided by `mayHaveActed` (`bridge/client.ts`).** A fetch failure carries whether it came before any byte could have left (`ECONNREFUSED`, DNS, unreachable network, a bad URL: nothing sent) or not (anything else, such as a reset: sent). After the last byte of an upload, a non-2xx answer without the bridge's JSON is 504 too (an `outdated` 404 is not).
+- **A v0.7 list answer without its array** (`items` of a folder, Recents, Recently Deleted or a photo page; `albums` of the counts) is `502 APPLE_BRIDGE_ERROR {reason: "contract"}`, never an empty list (`listOf` in `bridge/shapes.ts`; the v0.6 readers keep their behaviour).
 - **Upload deadlines.** The body has 15 minutes in all and 60 s without a byte; either cut is `502 APPLE_BRIDGE_UNREACHABLE {reason: "timeout"}` and the bridge receives a short body (it stores nothing). Once the last byte has left, the answer has 85 s; no answer, or any transport failure from then on, is `504 APPLE_UNCONFIRMED`.
 - **Byte deadlines and caps** (whole transfer): thumbnail 75 s and 16 MiB, full image 120 s and 64 MiB, download and original 1 h and 4 GiB. A declared length above the cap is `502 {reason: "too_large"}` before a byte; a length that is not a plain decimal number is ignored (the body is still counted against the cap). A `206`, a coded body (`Content-Encoding` other than identity) or a missing body is `502 {reason: "contract"}`.
 - **The upload's body rules.** The route refuses a type other than `application/octet-stream` before any parser runs, and a missing or non-decimal `Content-Length` (a chunked body included), as `400 VALIDATION_ERROR` on `body`. A name header that is not percent-encoded UTF-8 is `400` on `name`. The octet-stream parser is registered in the Apple plugin only and leaves the body unread.
@@ -3158,6 +3161,7 @@ Server:
 - **Shared stream code.** `lib/stream.ts` holds `ByteCap` and `streamTo` (mail and media use them unchanged; `mail/messageView.ts` keeps a `ByteCap` with the mail error so its callers do not change). The bridge's byte requests are in `bridge/stream.ts`; the byte headers and `serveBytes` in `modules/apple/bytes.ts`. Each stream answer carries its own cap, so the route cannot pass another.
 - **The stub refuses** any non-GET under `/photos` and any `DELETE` under `/drive` (a forbidden-route check, not any `DELETE`: v0.6 deletes reminders).
 - **The development fake bridge** adds two modes: `away` (the session is away) and `cut` (every file and image stops half-way; an upload is stored and never answered).
+- **Screens, after review.** A name from iCloud is drawn without bidirectional and control characters (`displayName`; the server still gets the real name and the rename field starts from the cleaned one); the Recently Deleted tab reads "Deleted" so three tabs fit 393 px; the "Apple did not answer" line shows only in a live session; the viewer falls back from the full image to `m` to `s` before the broken-image mark; closing the viewer replaces the address; a failed page stops the automatic page loading; leaving Files aborts uploads that have not sent their last byte, and the queue starts nothing outside a live session.
 
 ## Not built yet
 

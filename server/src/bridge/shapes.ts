@@ -58,6 +58,12 @@ function bounded(raw: unknown, max = MAX_ITEMS): unknown[] {
   return raw;
 }
 
+/** The list of a v0.7 answer: a missing or non-array field is outside the contract, never an empty list. */
+export function listOf(raw: unknown): unknown[] {
+  if (!Array.isArray(raw)) throw contractError();
+  return raw;
+}
+
 /** Reads every item of an array (at most `max`, else `contract`); `dropped` counts the items the reader refused. */
 export function readAll<T>(raw: unknown, read: (item: unknown) => T | null, max = MAX_ITEMS): { items: T[]; dropped: number } {
   const list = bounded(raw, max);
@@ -255,7 +261,7 @@ export function readDriveItem(raw: unknown): AppleDriveItem | null {
 
 /** A Drive listing (a folder, Recents, Recently Deleted): not paged by the bridge, so it is cut at the limit, not refused. */
 export function readDriveItems(raw: unknown): { items: AppleDriveItem[]; dropped: number; truncated: boolean } {
-  const list = Array.isArray(raw) ? raw : [];
+  const list = listOf(raw);
   const max = APPLE_DRIVE_LIMITS.listMaxItems;
   const { items, dropped } = readAll(list.slice(0, max), readDriveItem);
   return { items, dropped, truncated: list.length > max };

@@ -24,7 +24,7 @@
   },
   "gate": {
     "open": "Abrir conexões",
-    "notLinked": "Lembretes e Notas da Apple precisam da ponte do iCloud",
+    "notLinked": "Esta página precisa da ponte do iCloud",
     "notOffered": "Esta conta Apple não oferece {{service}} no iCloud.",
     "firstSync": "Copiando seus {{service}} do iCloud pela primeira vez.",
     "firstSyncHint": "Esta página se preenche sozinha.",
@@ -40,8 +40,8 @@
     "refused_other": "A Apple recusou {{count}} alterações feitas aqui; elas não estão nos seus aparelhos."
   },
   "section": {
-    "title": "Lembretes e Notas da Apple",
-    "empty": "O Philotes lê e altera seus Lembretes e Notas da Apple pela ponte do iCloud, um programa separado que você instala por conta própria."
+    "title": "Lembretes, Notas, Arquivos e Fotos da Apple",
+    "empty": "O Philotes lê e altera seus Lembretes, Notas e Arquivos da Apple e mostra suas Fotos pela ponte do iCloud, um programa separado que você instala por conta própria."
   },
   "link": {
     "add": "Ligar a ponte",
@@ -255,7 +255,7 @@
     "title": "Arquivos",
     "root": "iCloud Drive",
     "recents": "Recentes",
-    "trashView": "Apagados recentemente",
+    "trashView": "Apagados",
     "tabsLabel": "Visão dos arquivos",
     "newFolder": "Nova pasta",
     "uploadAction": "Enviar arquivo",
@@ -321,7 +321,8 @@
       "queued": "Aguardando",
       "saving": "Salvando no iCloud…",
       "progress": "Enviando {{name}}",
-      "dismiss": "Dispensar"
+      "cancelNamed": "Cancelar {{name}}",
+      "dismiss": "Dispensar {{name}}"
     }
   },
   "photos": {

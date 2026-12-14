@@ -64,7 +64,7 @@ describe("FilesPage: reading", () => {
     const recents = within(await rowOf("recent.pdf"));
     expect(recents.getByRole("link", { name: 'Download "recent.pdf"' })).toBeInTheDocument();
     expect(recents.queryByRole("button")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("tab", { name: "Recently Deleted" }));
+    await user.click(screen.getByRole("tab", { name: "Deleted" }));
     expect(within(await rowOf("old.txt")).getByRole("button", { name: 'Restore "old.txt"' })).toBeInTheDocument();
     expect(screen.getByText(/Deleted for good on/)).toBeInTheDocument();
     expect(screen.getByText("Showing the first 500 items.")).toBeInTheDocument();
@@ -91,6 +91,46 @@ describe("FilesPage: reading", () => {
     open();
     expect(await screen.findByText("Apple did not answer; this is the last copy of this folder.")).toBeInTheDocument();
     expect(within(await rowOf("huge.bin")).getByRole("button", { name: "Too large to download here" })).toBeDisabled();
+  });
+
+  it("shows a deceptive name without its direction and control characters, and renames from the cleaned name", async () => {
+    const fetchMock = base([
+      { path: ROOT, reply: { body: rootFolder([driveItem({ id: "EVIL", name: "invoice\u202Etxt.exe\u0007", etag: "e-evil" })]) } },
+      { method: "POST", path: "/apple/drive/items/EVIL/rename", reply: { status: 204 } },
+    ]);
+    open();
+    const user = userEvent.setup();
+    const row = within(await rowOf("invoicetxt.exe"));
+    expect(row.getByRole("link", { name: 'Download "invoicetxt.exe"' })).toBeInTheDocument();
+    await user.click(row.getByRole("button", { name: 'Rename "invoicetxt.exe"' }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("textbox", { name: "Name" })).toHaveValue("invoicetxt.exe");
+    await user.click(within(dialog).getByRole("button", { name: "Rename" }));
+    // Saving the cleaned name unchanged is a real rename: the server still holds the original.
+    await waitFor(() => expect(calls(fetchMock, "POST", "/apple/drive/items/EVIL/rename")).toEqual([{ etag: "e-evil", name: "invoicetxt.exe" }]));
+  });
+
+  it("does not claim Apple did not answer when the session is not alive (the session alert already says it)", async () => {
+    base([{ path: ROOT, reply: { body: rootFolder([file], { stale: true }) } }], { state: "away" });
+    open();
+    await screen.findByText("notes.txt");
+    expect(screen.queryByText("Apple did not answer; this is the last copy of this folder.")).not.toBeInTheDocument();
+  });
+
+  it("opens New folder without the error of the write that failed before", async () => {
+    const t1 = driveItem({ id: "T1", name: "old.txt", etag: "e-t1", expiresAt: "2027-04-01T08:00:00.000Z" });
+    base([
+      { path: "/apple/drive/trash", reply: { body: { items: [t1], truncated: false } } },
+      { method: "POST", path: "/apple/drive/trash/T1/restore", reply: apiError(409, "APPLE_DRIVE_NAME_TAKEN") },
+    ]);
+    open("/files?view=trash");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: 'Restore "old.txt"' }));
+    await screen.findByText(/There is already an item named old\.txt/);
+    await user.click(screen.getByRole("tab", { name: "iCloud Drive" }));
+    await user.click(await screen.findByRole("button", { name: "New folder" }));
+    const field = within(await screen.findByRole("dialog")).getByRole("textbox", { name: "Name" });
+    expect(field).not.toHaveAttribute("aria-invalid", "true");
   });
 
   it("shows an error with Retry for a failed list, never an empty list", async () => {
@@ -263,10 +303,10 @@ describe("FilesPage: upload", () => {
     expect(xhr.body).toBe(picked);
     act(() => xhr.upload.onprogress?.({ lengthComputable: true, loaded: 50, total: 100 }));
     expect(screen.getByRole("progressbar", { name: "Sending relatório.pdf" })).toHaveAttribute("aria-valuenow", "50");
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel relatório.pdf" })).toBeInTheDocument();
     act(() => xhr.upload.onload?.());
     expect(screen.getAllByText("Saving to iCloud…").length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel relatório.pdf" })).not.toBeInTheDocument();
     act(() => xhr.answer(201, driveItem({ id: "N", name: "relatório.pdf" })));
     expect(await screen.findByText("Uploaded")).toBeInTheDocument();
     await waitFor(() => expect(calls(fetchMock, "GET", ROOT).length).toBeGreaterThanOrEqual(2));
@@ -276,7 +316,7 @@ describe("FilesPage: upload", () => {
     base();
     open();
     await choose([new File(["hello"], "a.txt")]);
-    await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Cancel a.txt" }));
     await waitFor(() => expect(screen.queryByRole("region", { name: "Uploads" })).not.toBeInTheDocument());
   });
 
@@ -313,6 +353,29 @@ describe("FilesPage: upload", () => {
     act(() => xhr.upload.onload?.());
     act(() => xhr.answer(504, { error: { code: "APPLE_UNCONFIRMED", message: "x" } }));
     expect(await screen.findByText("Apple did not confirm this upload. Check the folder before sending it again.")).toBeInTheDocument();
+  });
+
+  it("accepts the name of a file that finished uploading and has since left the folder", async () => {
+    base();
+    open();
+    await choose([new File(["hello"], "a.txt")]);
+    const xhr = FakeXhr.last!;
+    act(() => xhr.upload.onload?.());
+    act(() => xhr.answer(201, driveItem({ id: "N", name: "a.txt", size: 5 })));
+    await screen.findByText("Uploaded");
+    FakeXhr.last = null;
+    await choose([new File(["hello"], "a.txt")]);
+    expect(screen.queryByText(/There is already an item named a\.txt/)).not.toBeInTheDocument();
+    expect(FakeXhr.last).not.toBeNull();
+  });
+
+  it("aborts the upload still sending when the page is left", async () => {
+    base();
+    const { router } = open();
+    await choose([new File(["hello"], "a.txt")]);
+    const abort = vi.spyOn(FakeXhr.last!, "abort");
+    await act(() => router.navigate("/elsewhere"));
+    expect(abort).toHaveBeenCalledTimes(1);
   });
 
   it("offers no upload outside a live session or in Recents", async () => {

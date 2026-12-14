@@ -122,7 +122,18 @@ export async function bridgeUpload(ctx: BridgeContext, request: BridgeUploadRequ
       body: Readable.toWeb(counter) as unknown as ReadableStream<Uint8Array>,
     }).catch(settle);
     const { status } = opened.response;
-    if (status < 200 || status >= 300) return opened.fail(await answerError(opened));
+    if (status < 200 || status >= 300) {
+      const error = await answerError(opened);
+      // After the last byte an untrustworthy answer (a proxy's own page, a cut) means the file may be there.
+      if (error.code !== "outdated") {
+        try {
+          opened.fail(error);
+        } catch (failed) {
+          settle(failed);
+        }
+      }
+      return opened.fail(error);
+    }
     return await answerJson(opened, BRIDGE_LIMITS.smallMaxBytes).catch(settle);
   } finally {
     clearTimeout(bodyTimer);

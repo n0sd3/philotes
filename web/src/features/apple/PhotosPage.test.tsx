@@ -32,10 +32,13 @@ describe("PhotosPage", () => {
     expect(first.querySelector("img")).toHaveAttribute("src", "/api/v1/apple/photos/PH-1/thumb?size=s");
     expect(first.querySelector("img")).toHaveAttribute("loading", "lazy");
     expect(within(first).getByRole("img", { name: "Favorite", hidden: true })).toBeInTheDocument();
+    // The button's own name carries the marks: the icons inside it are not announced.
+    expect(first).toHaveAccessibleName("March 20, 2027, Favorite");
     expect(screen.getByRole("heading", { name: "March 2027" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "February 2027" })).toBeInTheDocument();
     const video = await tile(/February 14, 2027/);
     expect(within(video).getByText("1:05")).toBeInTheDocument();
+    expect(video).toHaveAccessibleName("February 14, 2027, Video");
   });
 
   it("loads the next page on request and keeps the first", async () => {
@@ -98,7 +101,7 @@ describe("PhotosPage", () => {
     expect(within(dialog).getByRole("button", { name: "Previous photo" })).toBeDisabled();
     await user.click(within(dialog).getByRole("button", { name: "Next photo" }));
     await waitFor(() => expect(router.state.location.search).toBe("?photo=PH-2"));
-    // The viewer is a new dialog for each photo.
+    // The dialog stays: focus is not thrown back on Close at each step.
     expect(await screen.findByText("2 of 4")).toBeInTheDocument();
     await user.keyboard("{ArrowRight}");
     await waitFor(() => expect(router.state.location.search).toBe("?photo=VID-1"));
@@ -107,6 +110,53 @@ describe("PhotosPage", () => {
     // Stepping replaces the address: one Back leaves the viewer.
     await router.navigate(-1);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("keeps the same dialog and the focus when stepping", async () => {
+    base();
+    open();
+    const user = userEvent.setup();
+    await user.click(await tile(/March 20, 2027/));
+    const dialog = await screen.findByRole("dialog");
+    const next = within(dialog).getByRole("button", { name: "Next photo" });
+    await user.click(next);
+    await screen.findByText("2 of 4");
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(next).toHaveFocus();
+  });
+
+  it("does not reopen the viewer when Back follows closing it", async () => {
+    base();
+    const { router } = open();
+    const user = userEvent.setup();
+    await user.click(await tile(/March 20, 2027/));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await router.navigate(-1);
+    expect(router.state.location.search).toBe("");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps the loaded grid and stops asking when the next page fails", async () => {
+    const fetchMock = base([{ path: "/apple/photos?view=all&cursor=CUR-2", reply: apiError(502, "APPLE_BRIDGE_UNREACHABLE") }]);
+    open("/photos?photo=PH-4");
+    expect(await screen.findByText("The iCloud bridge does not answer.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /March 20, 2027/ })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(calls(fetchMock, "/apple/photos?view=all&cursor=CUR-2")).toBe(1);
+    expect(screen.getAllByText("The iCloud bridge does not answer.")).toHaveLength(1);
+  });
+
+  it("falls back to the small thumbnail of the grid, then to the broken-image mark", async () => {
+    base([], { state: "away" });
+    open("/photos?photo=PH-2");
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.error(within(dialog).getByRole("img", { name: /March 5, 2027/ }));
+    const small = await within(dialog).findByRole("img", { name: /March 5, 2027/ });
+    expect(small).toHaveAttribute("src", "/api/v1/apple/photos/PH-2/thumb?size=s");
+    fireEvent.error(small);
+    await waitFor(() => expect(dialog.querySelector("img")).toBeNull());
+    expect(within(dialog).getByRole("img", { name: /March 5, 2027/ })).toBeInTheDocument();
   });
 
   it("loads the next page when Next is pressed on the last loaded photo", async () => {

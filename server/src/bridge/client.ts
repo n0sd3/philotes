@@ -62,10 +62,27 @@ export class BridgeError extends Error {
     readonly status: number | null,
     /** True for the transport codes: the bridge gave no usable answer (or an older bridge lacks the route). */
     readonly transport = false,
+    /** A `network` failure that could have come after the request left (a reset); false for a refused connection, DNS and the like. */
+    readonly sent = false,
   ) {
     super(`bridge ${status ?? "-"} ${code}`);
     this.name = "BridgeError";
   }
+}
+
+/** Fetch failures that happen before a byte of the request can have reached the bridge. */
+const NOTHING_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "ERR_INVALID_URL", "UND_ERR_CONNECT_TIMEOUT"]);
+
+/**
+ * For a write: could the bridge have acted although this failed? A failure before the request could have arrived
+ * (refused, DNS, the link) and a missing route (`outdated`) say "nothing was sent"; no answer in time, a reset, an
+ * answer that cannot be trusted (a 2xx that cannot be read, a non-JSON error body) say "may have happened".
+ * A redirect (never followed) is the bridge answering before acting.
+ */
+export function mayHaveActed(error: BridgeError): boolean {
+  if (!error.transport || error.code === "outdated") return false;
+  if (error.status !== null) return error.status < 300 || error.status >= 400;
+  return error.code === "timeout" || (error.code === "network" && error.sent);
 }
 
 export type BridgeLink = { origin: string; token: string };
@@ -187,9 +204,10 @@ export async function openRequest(ctx: BridgeContext, request: OpenRequest): Pro
       // A streamed body (an upload) is sent as it is read.
       ...(request.body instanceof ReadableStream ? { duplex: "half" } : {}),
     } as RequestInit);
-  } catch {
+  } catch (error) {
     // Only the kind: a fetch error message can quote the address.
-    return fail(new BridgeError(request.signal.aborted ? "timeout" : "network", null, true));
+    const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
+    return fail(new BridgeError(request.signal.aborted ? "timeout" : "network", null, true, !(typeof code === "string" && NOTHING_SENT.has(code))));
   }
   if (response.status >= 300 && response.status < 400) {
     await response.body?.cancel().catch(() => undefined);

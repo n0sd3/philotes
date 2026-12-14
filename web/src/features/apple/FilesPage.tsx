@@ -26,6 +26,7 @@ import { formatInstant } from "../dates/format";
 import { ActionSnackbar } from "./ActionSnackbar";
 import { AppleGate, DataError } from "./AppleGate";
 import { DRIVE_VIEWS, driveDownloadUrl, driveErrorText, formatBytes, iconKind, keepsFormOpen, pathOf, rowActions, type DriveView, type IconKind, type RowAction } from "./driveHelpers";
+import { displayName } from "./displayName";
 import { MoveDialog, NameDialog, TrashDialog } from "./DriveDialogs";
 import { useAppleDriveFolder, useAppleDriveList, useAppleDriveStorage, useDriveWrite, type DriveWrite } from "./api";
 import type { Notice } from "./notice";
@@ -55,12 +56,13 @@ function RowActions({ item, view, canWrite, busy, narrow, onAction }: { item: Ap
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const actions = rowActions(item, view, canWrite);
   if (actions.length === 0) return null;
-  const label = (a: (typeof actions)[number]) => (a.disabled ? t("apple.files.tooLargeToDownload") : t(`apple.files.action.${a.action}`, { name: item.name }));
+  const name = displayName(item.name);
+  const label = (a: (typeof actions)[number]) => (a.disabled ? t("apple.files.tooLargeToDownload") : t(`apple.files.action.${a.action}`, { name }));
   const disabled = (a: (typeof actions)[number]) => busy || !!a.disabled;
   if (narrow) {
     return (
       <>
-        <RowActionIconButton aria-label={t("apple.files.moreFor", { name: item.name })} aria-haspopup="menu" disabled={busy} onClick={(e) => setAnchor(e.currentTarget)}>
+        <RowActionIconButton aria-label={t("apple.files.moreFor", { name })} aria-haspopup="menu" disabled={busy} onClick={(e) => setAnchor(e.currentTarget)}>
           <MoreVertIcon />
         </RowActionIconButton>
         <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
@@ -120,7 +122,7 @@ function Row({ item, view, canWrite, busy, narrow, onAction }: { item: AppleDriv
       </Box>
       <Box sx={{ minWidth: 0 }}>
         <Typography variant="body1" sx={{ overflowWrap: "anywhere" }}>
-          {item.name || t("apple.files.noName")}
+          {displayName(item.name) || t("apple.files.noName")}
         </Typography>
         <Typography variant="caption" color="text.secondary" component="p" sx={{ overflowWrap: "anywhere" }}>
           {parts.filter(Boolean).join(" · ")}
@@ -208,7 +210,7 @@ function Files({ notices, canWrite }: { notices: ReactNode; canWrite: boolean })
     lastName.current = name;
     write.mutate(w);
   };
-  const uploads = useUploadQueue(parent, loaded ? items.map((i) => i.name) : []);
+  const uploads = useUploadQueue(parent, loaded ? items.map((i) => i.name) : [], canWrite);
   const fileInput = useRef<HTMLInputElement>(null);
   const canUpload = canWrite && browse && loaded;
   const closeDialog = () => {
@@ -257,7 +259,12 @@ function Files({ notices, canWrite }: { notices: ReactNode; canWrite: boolean })
       </Tabs>
       {browse && (
         <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1, mb: 2 }}>
-          <Button variant="outlined" startIcon={<CreateNewFolderOutlinedIcon />} disabled={!canUpload} onClick={() => setDialog({ kind: "newFolder" })}>
+          <Button variant="outlined" startIcon={<CreateNewFolderOutlinedIcon />} disabled={!canUpload}
+            onClick={() => {
+              write.reset();
+              setDialog({ kind: "newFolder" });
+            }}
+          >
             {t("apple.files.newFolder")}
           </Button>
           <Button variant="contained" startIcon={<AddIcon />} disabled={!canUpload} onClick={() => fileInput.current?.click()}>
@@ -286,11 +293,11 @@ function Files({ notices, canWrite }: { notices: ReactNode; canWrite: boolean })
           {steps.map((step, i) =>
             i === steps.length - 1 ? (
               <Typography key={step.id} variant="body2" aria-current="page" sx={{ overflowWrap: "anywhere" }}>
-                {step.name || t("apple.files.noName")}
+                {displayName(step.name) || t("apple.files.noName")}
               </Typography>
             ) : (
               <Link key={step.id} component={RouterLink} to={folderPath(step.id)} variant="body2" sx={{ overflowWrap: "anywhere" }}>
-                {step.name || t("apple.files.noName")}
+                {displayName(step.name) || t("apple.files.noName")}
               </Link>
             ),
           )}
@@ -298,7 +305,7 @@ function Files({ notices, canWrite }: { notices: ReactNode; canWrite: boolean })
       )}
       {browse && <Storage canWrite={canWrite} />}
       <UploadRows rows={uploads.rows} onDismiss={uploads.dismiss} onCancel={uploads.cancel} />
-      {browse && folder.data?.stale && (
+      {browse && canWrite && folder.data?.stale && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           {t("apple.files.stale")}
         </Alert>

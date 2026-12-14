@@ -35,10 +35,13 @@ export function PhotoViewer({ photo, position, total, canWrite, hasPrevious, has
   const { t, i18n } = useTranslation();
   const timeZone = useAccountTimeZone();
   const video = photo.kind === "video";
-  // The full image is asked for only in a live session and never for a video; when it cannot be shown the `m` thumbnail stands in.
-  const [fullFailed, setFullFailed] = useState(false);
-  const [stillFailed, setStillFailed] = useState(false);
-  const wantsFull = canWrite && !video && !fullFailed;
+  // What is tried, in order: the full image (only in a live session, never for a video), the `m` thumbnail, the small one the grid
+  // already has. `failed` counts the sources that did not load for this photo; Next and Previous keep the dialog and only reset it.
+  const [fail, setFail] = useState({ id: photo.id, count: 0 });
+  const failed = fail.id === photo.id ? fail.count : 0;
+  const sources = [...(canWrite && !video ? [photoFullUrl(photo.id)] : []), photoThumbUrl(photo.id, "m"), photoThumbUrl(photo.id, "s")];
+  const src = sources[failed];
+  const fullFailed = canWrite && !video && failed > 0;
   const touch = useRef<number | null>(null);
   const date = photo.takenAt ? formatInstant(photo.takenAt, i18n.language, timeZone, { dateStyle: "long", timeStyle: "short" }) : null;
   const alt = date ?? t(video ? "apple.photos.video" : "apple.photos.photo");
@@ -83,17 +86,17 @@ export function PhotoViewer({ photo, position, total, canWrite, hasPrevious, has
             else if (start - end > SWIPE_PX && hasNext) onNext();
           }}
         >
-          {stillFailed && !wantsFull ? (
+          {src === undefined ? (
             <Box role="img" aria-label={alt} sx={{ display: "flex", color: "text.secondary" }}>
               <BrokenImageOutlinedIcon sx={{ fontSize: "64px" }} />
             </Box>
           ) : (
             <Box
-              key={`${photo.id}-${wantsFull}`}
+              key={src}
               component="img"
-              src={wantsFull ? photoFullUrl(photo.id) : photoThumbUrl(photo.id, "m")}
+              src={src}
               alt={alt}
-              onError={() => (wantsFull ? setFullFailed(true) : setStillFailed(true))}
+              onError={() => setFail({ id: photo.id, count: failed + 1 })}
               sx={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }}
             />
           )}

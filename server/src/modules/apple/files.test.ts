@@ -219,6 +219,23 @@ describe("drive reads", () => {
     expect(await get("drive/storage")).toEqual({ usedBytes: null, totalBytes: null });
   });
 
+  it("a list answer without its array is outside the contract, never an empty list", async () => {
+    await t.signedIn();
+    for (const [match, url, body] of [
+      [/^GET \/drive\/(recents|trash)$/, "drive/recents", {}],
+      [/^GET \/drive\/(recents|trash)$/, "drive/trash", { items: null }],
+      [/^GET \/drive\/items$/, "drive/items", { path: [{ id: "root", name: "x" }] }],
+      [/^GET \/photos$/, "photos", { nextCursor: null }],
+      [/^GET \/photos\/counts$/, "photos/counts", { all: 1 }],
+    ] as const) {
+      stub.state.answerWith = { match, body };
+      const res = await call({ method: "GET", url: api(url) });
+      expect([url, res.statusCode, errorOf(res).details]).toEqual([url, 502, { reason: "contract" }]);
+    }
+    stub.state.answerWith = { match: /^GET \/drive\/recents$/, body: { items: [] } };
+    expect((await get("drive/recents")).items).toEqual([]);
+  });
+
   it("a long id (200 characters) reaches its route; a malformed one is 404 NOT_FOUND", async () => {
     await t.signedIn();
     const long = await call({ method: "GET", url: api(`drive/items/${enc(`FILE::${"é".repeat(120)}`)}/download`) });
@@ -441,6 +458,33 @@ describe("drive writes", () => {
     expect(bridgeCalls()).toEqual([`POST /drive/items/${DRIVE.pdf}/rename`]);
   });
 
+  // Which failures say "nothing was sent" (502 unreachable) and which say "it may have happened" (504), on all five JSON writes.
+  const WRITES: [string, () => Promise<{ statusCode: number; json(): { error: { code: string; details?: unknown } } }>][] = [
+    ["create folder", () => post("drive/folders", { parent: "root", name: "Synthetic Plans" })],
+    ["rename", () => post(`drive/items/${enc(DRIVE.pdf)}/rename`, { etag: etag(DRIVE.pdf), name: "synthetic-x.pdf" })],
+    ["move", () => post(`drive/items/${enc(DRIVE.txt)}/move`, { etag: etag(DRIVE.txt), destination: DRIVE.taxes })],
+    ["trash", () => post(`drive/items/${enc(DRIVE.txt)}/trash`, { etag: etag(DRIVE.txt) })],
+    ["restore", () => post(`drive/trash/${enc(DRIVE.trashed)}/restore`, { etag: etag(DRIVE.trashed) })],
+  ];
+  const WRITE_FAILURES: [string, (s: typeof stub.state) => void, number, string][] = [
+    ["connection refused", (s) => void (s.networkError = /./), 502, "APPLE_BRIDGE_UNREACHABLE"],
+    ["a redirect (never followed)", (s) => void (s.redirect = /./), 502, "APPLE_BRIDGE_UNREACHABLE"],
+    ["a route the bridge lacks", (s) => void (s.missingRoute = /./), 502, "APPLE_BRIDGE_ERROR"],
+    ["a connection reset after the request went out", (s) => void (s.resetError = /./), 504, "APPLE_UNCONFIRMED"],
+    ["a 2xx that is not JSON", (s) => void (s.nonJson = /./), 504, "APPLE_UNCONFIRMED"],
+    ["a 2xx that carries an error", (s) => void (s.okWithError = /./), 504, "APPLE_UNCONFIRMED"],
+    ["a 5xx that is a proxy's own page", (s) => void (s.htmlFailure = /./), 504, "APPLE_UNCONFIRMED"],
+    ["a 2xx cut by the size cap", (s) => void (s.oversize = /./), 504, "APPLE_UNCONFIRMED"],
+  ];
+  describe.each(WRITES)("a failed %s", (_name, send) => {
+    it.each(WRITE_FAILURES)("%s → %i %s", async (_what, arrange, status, code) => {
+      await t.signedIn();
+      arrange(stub.state);
+      const res = await send();
+      expect([res.statusCode, res.json().error.code]).toEqual([status, code]);
+    });
+  });
+
   it("a created folder answered with another name or kind is outside the contract", async () => {
     await t.signedIn();
     stub.state.answerWith = { match: /^POST \/drive\/folders$/, body: { item: { id: "FOLDER::x", name: "Synthetic Other", kind: "folder", etag: "e" } } };
@@ -544,6 +588,21 @@ describe("upload", () => {
     body.destroy();
     expect([res.statusCode, errorOf(res).details]).toEqual([502, { reason: "timeout" }]);
     expect(stub.state.uploads).toEqual([]);
+  });
+
+  it("an upload, after its last byte: a proxy's own 5xx page or a reset is 504; a missing route is still 502", async () => {
+    await t.signedIn();
+    const up = () => call({ method: "POST", url: api("drive/upload?parent=root"), headers: headers({ "content-length": "3" }), payload: "abc" });
+    for (const [arrange, status, code] of [
+      [(s: typeof stub.state) => void (s.htmlFailure = /^POST \/drive\/upload$/), 504, "APPLE_UNCONFIRMED"],
+      [(s: typeof stub.state) => void (s.missingRoute = /^POST \/drive\/upload$/), 502, "APPLE_BRIDGE_ERROR"],
+    ] as const) {
+      stub.reset();
+      await t.signedIn();
+      arrange(stub.state);
+      const res = await up();
+      expect([res.statusCode, errorOf(res).code]).toEqual([status, code]);
+    }
   });
 
   it("no answer after the last byte is 504 APPLE_UNCONFIRMED (the file may be there)", async () => {

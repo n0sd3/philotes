@@ -221,7 +221,7 @@ bridge's state first (`AppleGate`): not linked, signed out, expired session, fir
   body is the sanitised HTML in the mail module's sandboxed frame (white paper in both modes, as e-mail); long content scrolls
   inside the page, never sideways. Locked, shared and trashed notes are read only and the reader says why.
 - **Files (`/files`, iCloud Drive).** The view and the open folder are in the address (`?view=recents|trash`, `?folder=`), so Back
-  walks the folders. Header: `Tabs` (iCloud Drive, Recents, Recently Deleted), then "New folder" (outlined) and "Upload"
+  walks the folders. Header: `Tabs` (iCloud Drive, Recents, Deleted: the short word keeps three tabs inside 393 px; the long "Recently Deleted" stays in the empty state and the list's name), then "New folder" (outlined) and "Upload"
   (contained, last), both disabled until the folder's listing has loaded and outside a live session, with the reason in a
   caption. The root and Recently Deleted always carry Philotes' own words, never the bridge's. Breadcrumb: `Breadcrumbs`, the
   last step plain text; on a phone it collapses to "…" and the last two steps. Rows are a `List` in a `Paper`: icon by
@@ -249,7 +249,7 @@ bridge's state first (`AppleGate`): not linked, signed out, expired session, fir
   with "Load more" as the fallback. The viewer is a full-screen `Dialog` (the one raw `Dialog`: it shows a picture), the open
   photo in the address (`?photo=`, Back closes it), Previous and Next (buttons, arrow keys, swipe), Close (Escape) and
   Download original. A video is never played: its still, its length and "Download video". Without a live session the viewer
-  shows the medium thumbnail and Download is disabled with the reason.
+  shows the medium thumbnail, then the small one the grid already has, and the broken-image mark only when even that fails; Download is disabled with the reason. Closing the viewer replaces the address, so Back never reopens it. A name that comes from iCloud is drawn without bidirectional and control characters (one helper, `displayName`); the real name is what the server receives.
 - **Bytes.** A byte route (thumbnail, full image, download) is only ever an `<img src>` or an `<a download>`, both plain GETs with
   the session cookie. An upload is an `XMLHttpRequest` with the file as its body. The page never reads a file or an image into
   memory and never makes a blob of one.

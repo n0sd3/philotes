@@ -131,6 +131,10 @@ export type BridgeStubState = {
   redirect: Match;
   nonJson: Match;
   networkError: Match;
+  /** The connection breaks after the request went out (ECONNRESET). */
+  resetError: Match;
+  /** A proxy's own HTML page with a 5xx status. */
+  htmlFailure: Match;
   /** A 200 that carries an `error` key. */
   okWithError: Match;
   /** A 404 without the bridge's error body (an older bridge). */
@@ -351,6 +355,8 @@ export function bridgeStubState(): BridgeStubState {
     redirect: null,
     nonJson: null,
     networkError: null,
+    resetError: null,
+    htmlFailure: null,
     okWithError: null,
     missingRoute: null,
     writeThenHang: null,
@@ -942,6 +948,7 @@ export function createBridgeStub(): { fetch: typeof fetch; state: BridgeStubStat
       return error(500, "internal");
     }
     if (on(state.networkError)) throw new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+    if (on(state.resetError)) throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
     if (on(state.hang)) return hung(init.signal);
     if (on(state.redirect)) return new Response(null, { status: 302, headers: { location: "http://elsewhere.example/steal" } });
     if (on(state.nonJson)) return new Response("<html>gateway</html>", { status: 200, headers: { "content-type": "text/html" } });
@@ -965,6 +972,11 @@ export function createBridgeStub(): { fetch: typeof fetch; state: BridgeStubStat
     }
     byteSignal = init.signal ?? null;
     const answer = key === "POST /drive/upload" ? await upload(query, headers, init.body, init.signal) : handle(method, segments, query, headers, body);
+    // After the work (an upload's body is read): the bridge acted, then a proxy in front answered with its own page.
+    if (on(state.htmlFailure)) {
+      await answer.body?.cancel();
+      return new Response("<html>bad gateway</html>", { status: 502, headers: { "content-type": "text/html" } });
+    }
     if (on(state.writeThenHang)) {
       await answer.body?.cancel();
       return hung(init.signal);

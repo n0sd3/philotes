@@ -10,6 +10,7 @@ import { FormDialog } from "../../components/FormDialog";
 import { LoadingState } from "../../components/LoadingState";
 import { DataError } from "./AppleGate";
 import { useAppleDriveFolder } from "./api";
+import { displayName } from "./displayName";
 import { driveErrorText, isNameTaken, pathOf, stemLength } from "./driveHelpers";
 
 type Failing = { loading: boolean; error: Error | null };
@@ -27,7 +28,9 @@ export function NameDialog({
   onClose,
 }: Failing & { title: string; label: string; initial: string; selectStem?: boolean; submitLabel: string; onSubmit: (name: string) => void; onClose: () => void }) {
   const { t } = useTranslation();
-  const [value, setValue] = useState(initial);
+  // The field starts from the cleaned name; saving it unchanged is a rename to that name, so `initial` stays the real one for the comparison.
+  const shown = displayName(initial);
+  const [value, setValue] = useState(shown);
   const [invalid, setInvalid] = useState(false);
   const taken = isNameTaken(error);
   return (
@@ -36,7 +39,7 @@ export function NameDialog({
       title={title}
       submitLabel={submitLabel}
       loading={loading}
-      dirty={value !== initial}
+      dirty={value !== shown}
       error={error && !taken ? driveErrorText(t, error, value) : undefined}
       onSubmit={() => {
         const parsed = appleDriveNameSchema.safeParse(value);
@@ -56,7 +59,7 @@ export function NameDialog({
         }}
         error={invalid || taken}
         helperText={invalid ? t("apple.files.nameInvalid") : taken ? driveErrorText(t, error, value.trim()) : undefined}
-        slotProps={{ htmlInput: { maxLength: 255, onFocus: selectStem ? (e: FocusEvent<HTMLInputElement>) => e.currentTarget.setSelectionRange(0, stemLength(initial)) : undefined } }}
+        slotProps={{ htmlInput: { maxLength: 255, onFocus: selectStem ? (e: FocusEvent<HTMLInputElement>) => e.currentTarget.setSelectionRange(0, stemLength(shown)) : undefined } }}
         fullWidth
         autoFocus
       />
@@ -72,7 +75,7 @@ export function TrashDialog({ item, loading, error, onConfirm, onClose }: Failin
       open
       destructive
       title={t("apple.files.trashTitle")}
-      message={`${t("apple.files.trashMessage", { name: item.name })}${item.kind === "folder" ? ` ${t("apple.files.trashFolder")}` : ""}`}
+      message={`${t("apple.files.trashMessage", { name: displayName(item.name) })}${item.kind === "folder" ? ` ${t("apple.files.trashFolder")}` : ""}`}
       confirmLabel={t("apple.files.trash")}
       loading={loading}
       error={error ? driveErrorText(t, error, item.name) : undefined}
@@ -96,7 +99,7 @@ export function MoveDialog({ item, startAt, loading, error, onSubmit, onClose }:
   return (
     <BaseModal
       open
-      title={t("apple.files.moveTitle", { name: item.name })}
+      title={t("apple.files.moveTitle", { name: displayName(item.name) })}
       confirmText={t("apple.files.moveHere")}
       confirmDisabled={!shown || at === startAt}
       loading={loading}
@@ -112,11 +115,11 @@ export function MoveDialog({ item, startAt, loading, error, onSubmit, onClose }:
         {path.map((step, i) =>
           i === path.length - 1 ? (
             <Typography key={step.id} variant="body2" aria-current="page" sx={{ overflowWrap: "anywhere" }}>
-              {step.name}
+              {displayName(step.name)}
             </Typography>
           ) : (
             <Link key={step.id} component="button" type="button" variant="body2" onClick={() => setAt(step.id)} sx={{ overflowWrap: "anywhere", textAlign: "left" }}>
-              {step.name}
+              {displayName(step.name)}
             </Link>
           ),
         )}
@@ -134,7 +137,7 @@ export function MoveDialog({ item, startAt, loading, error, onSubmit, onClose }:
               <ListItemButton disabled={f.id === item.id} onClick={() => setAt(f.id)} sx={{ gap: 1.5, minWidth: 0 }}>
                 <FolderOutlinedIcon aria-hidden sx={{ flexShrink: 0, color: "text.secondary" }} />
                 <Typography variant="body1" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>
-                  {f.name}
+                  {displayName(f.name)}
                 </Typography>
               </ListItemButton>
             </ListItem>

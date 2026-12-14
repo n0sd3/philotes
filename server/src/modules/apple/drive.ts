@@ -15,7 +15,7 @@ import type {
 } from "@philotes/shared";
 import { appleDriveIdSchema } from "@philotes/shared";
 import type { Readable } from "node:stream";
-import { BRIDGE_LIMITS, BridgeError } from "../../bridge/client.js";
+import { BRIDGE_LIMITS, BridgeError, mayHaveActed } from "../../bridge/client.js";
 import { contractError, toAppError, unconfirmed } from "../../bridge/errors.js";
 import type { BridgeRuntime } from "../../bridge/runtime.js";
 import { flag, isObject, readDriveItem, readDriveItems, readDrivePath, readDriveStorage } from "../../bridge/shapes.js";
@@ -67,7 +67,7 @@ async function write(bridge: BridgeRuntime, path: string, body: unknown, how: st
     raw = await bridge.send({ method: "POST", path, body, timeoutMs: BRIDGE_LIMITS.driveWriteMs, maxBytes: BRIDGE_LIMITS.smallMaxBytes });
   } catch (error) {
     if (!(error instanceof BridgeError)) throw error;
-    if (error.transport && error.code === "timeout") throw unconfirmed();
+    if (mayHaveActed(error)) throw unconfirmed();
     throw toAppError(error, what, true);
   }
   bridge.log.info({ how }, "bridge: drive changed");
