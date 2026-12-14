@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { DavEndpoints } from "./dav/providers.js";
@@ -7,15 +8,20 @@ import type { MailDevEndpoints } from "./mail/providers.js";
 export const MATRIX_CHANNELS = ["instagram", "messenger", "discord", "telegram"] as const;
 export type MatrixChannel = (typeof MATRIX_CHANNELS)[number];
 
+/** Embedded mode without PORT: the first free port of this range. */
+export const EMBEDDED_PORTS = { first: 3777, last: 3796 } as const;
+
 const envSchema = z.object({
-  DATABASE_URL: z.string().min(1),
-  HOST: z.string().default("0.0.0.0"),
-  PORT: z.coerce.number().int().min(1).max(65535).default(3000),
+  // Absent: the embedded database in <DATA_DIR>/db (docs/ARCHITECTURE.md, "v0.8 contract").
+  DATABASE_URL: z.string().min(1).optional(),
+  HOST: z.string().trim().min(1).default("0.0.0.0"),
+  PORT: z.coerce.number().int().min(1).max(65535).optional(),
   TRUST_PROXY: z.enum(["true", "false"]).default("false"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   // Same relative location from src/ and dist/.
   WEB_DIST: z.string().default(fileURLToPath(new URL("../../web/dist", import.meta.url))),
-  SECRET_KEY: z.string({ error: "SECRET_KEY is required" }).min(32, "SECRET_KEY must have at least 32 characters"),
+  // Required with DATABASE_URL; in embedded mode, absent = <DATA_DIR>/secret.key (created on the first start).
+  SECRET_KEY: z.string().min(32, "SECRET_KEY must have at least 32 characters").optional(),
   DATA_DIR: z.string().min(1).default("/data"),
   MEDIA_MAX_BYTES: z.coerce.number().int().positive().default(64 * 1024 * 1024),
   NODE_ENV: z.string().default("development"),
@@ -38,7 +44,8 @@ const envSchema = z.object({
   MATRIX_PROVISIONING_URL_TELEGRAM: z.url().default("http://mautrix-telegram:29337"),
   MAIL_DEV_HOST: z.string().trim().default(""),
   DAV_DEV_URL: z.string().trim().default(""),
-});
+  PHILOTES_OPEN_BROWSER: z.string().default(""),
+}).refine((env) => !env.DATABASE_URL || !!env.SECRET_KEY, { path: ["SECRET_KEY"], message: "SECRET_KEY is required" });
 
 export type Config = ReturnType<typeof loadConfig>;
 
@@ -99,21 +106,32 @@ function davDevConfig(parsed: z.infer<typeof envSchema>): DavEndpoints | null {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
-  const parsed = envSchema.parse(env);
+  const embedded = env.DATABASE_URL === undefined;
+  // A desktop start has no environment: listen on this machine only, and no demo channel.
+  const parsed = envSchema.parse(embedded ? { HOST: "127.0.0.1", NODE_ENV: "production", ...env } : env);
+  const ports = parsed.PORT
+    ? [parsed.PORT]
+    : embedded
+      ? Array.from({ length: EMBEDDED_PORTS.last - EMBEDDED_PORTS.first + 1 }, (_, i) => EMBEDDED_PORTS.first + i)
+      : [3000];
   return {
-    databaseUrl: parsed.DATABASE_URL,
+    databaseUrl: parsed.DATABASE_URL ?? null,
+    mode: embedded ? ("embedded" as const) : ("postgres" as const),
     host: parsed.HOST,
-    port: parsed.PORT,
+    /** Tried in order; more than one only in embedded mode without PORT. */
+    ports,
     trustProxy: parsed.TRUST_PROXY === "true",
     logLevel: parsed.LOG_LEVEL,
     webDist: parsed.WEB_DIST,
-    secretKey: parsed.SECRET_KEY,
-    dataDir: parsed.DATA_DIR,
+    /** Null only in embedded mode: main.ts then reads or creates <DATA_DIR>/secret.key. */
+    secretKey: parsed.SECRET_KEY ?? null,
+    dataDir: resolve(parsed.DATA_DIR),
     mediaMaxBytes: parsed.MEDIA_MAX_BYTES,
     // The demo channel exists for tests and for trying the screens.
     enableDemoChannel: parsed.NODE_ENV !== "production" || parsed.ENABLE_DEMO_CHANNEL === "true",
     matrix: matrixConfig(parsed),
     mailDev: mailDevConfig(parsed),
     davDev: davDevConfig(parsed),
+    openBrowser: parsed.PHILOTES_OPEN_BROWSER === "1",
   };
 }

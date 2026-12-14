@@ -35,6 +35,31 @@ describe("sanitizeFileName", () => {
     expect(sanitizeFileName(`${"a".repeat(300)}.pdf`)).toMatch(/^a+\.pdf$/);
   });
 
+  it.each([
+    ["characters Windows refuses", 'a<b>c:d"e|f?g*h.txt', "a_b_c_d_e_f_g_h.txt"],
+    ["a drive-relative name", "C:report.pdf", "C_report.pdf"],
+    ["trailing dots and spaces", "notes.txt. . ", "notes.txt"],
+    ["a device name", "CON", "_CON"],
+    ["a device name with an extension, any case", "nul.txt", "_nul.txt"],
+    ["a device name with spaces before the extension", "Com1 .log", "_Com1 .log"],
+    ["every numbered device", "lpt9.tar.gz", "_lpt9.tar.gz"],
+    ["a superscript device", "COM¹.txt", "_COM¹.txt"],
+    ["the console devices", "CONOUT$", "_CONOUT$"],
+    ["a device name made by the trim", "  aux. ", "_aux"],
+    ["a name that only starts like a device", "console.txt", "console.txt"],
+    ["COM0 (not a device)", "COM0.txt", "COM0.txt"],
+    ["a device name in a folder of the path", "con/file.txt", "file.txt"],
+    ["controls and separators together", "a\u0007b\\c:d", "c_d"],
+  ])("neutralises %s", (_case, input, expected) => {
+    expect(sanitizeFileName(input)).toBe(expected);
+  });
+
+  it("trims a dot the byte cap exposes at the start", () => {
+    const name = sanitizeFileName(`${"a".repeat(10)}${".b".repeat(150)}`);
+    expect(Buffer.byteLength(name)).toBeLessThanOrEqual(200);
+    expect(name.startsWith(".")).toBe(false);
+  });
+
   it("caps a name by bytes, keeping the extension and whole characters", () => {
     for (const long of [`${"文".repeat(90)}.pdf`, `${"😀".repeat(70)}.pdf`]) {
       const name = sanitizeFileName(long);

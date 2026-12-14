@@ -1,0 +1,80 @@
+PHILOTES - seu CRM pessoal (versao portatil)
+=============================================
+
+Esta pasta e o programa inteiro. Nao instala nada, nao precisa de
+Docker, de administrador nem de servico. Para remover, apague a pasta.
+
+COMO INICIAR
+  Windows : de dois cliques em Philotes.cmd
+  macOS   : de dois cliques em Philotes.command
+  Linux   : execute ./philotes.sh (ou de dois cliques, conforme seu gerenciador de arquivos)
+Uma janela de texto abre e, em seguida, o navegador mostra o Philotes
+(endereco http://127.0.0.1:3777, ou uma porta proxima se essa estiver
+ocupada). Na primeira vez, o programa pede para criar a conta de dono.
+O Philotes so responde neste computador; nada fica aberto para a rede.
+
+O QUE PRECISA
+  Windows 10 ou 11 (64 bits), macOS 13.5 ou mais novo, ou Linux de 64
+  bits com glibc 2.28 ou mais nova (nao funciona no Alpine).
+  Extraia em uma pasta local que NAO seja sincronizada com a nuvem
+  (OneDrive, iCloud Drive, Dropbox) nem fique em disco de rede: o banco
+  de dados grava o tempo todo e a sincronizacao pode travar os arquivos.
+  No Windows, um lugar seguro e C:\Philotes.
+
+COMO PARAR
+  Feche a janela de texto, ou use o botao "Sair" do aplicativo.
+
+ONDE FICAM OS DADOS
+  Na pasta "data", ao lado do iniciador. Ela e criada na primeira
+  execucao e guarda o banco de dados, os anexos e a chave secreta.
+  Faca copia dessa pasta para ter backup.
+
+COMO ATUALIZAR
+  1. Feche o Philotes.
+  2. Extraia a versao nova em outro lugar.
+  3. Mova a pasta "data" da versao antiga para dentro da nova.
+  4. Abra a versao nova. Depois pode apagar a antiga.
+
+COMO REMOVER
+  Feche o Philotes e apague a pasta inteira (inclusive "data", se nao
+  quiser guardar seus dados).
+
+PRIMEIRA EXECUCAO: AVISOS DO SISTEMA
+Este programa nao e assinado digitalmente (assinar custa caro e ainda
+nao foi feito). Por isso, o sistema pode desconfiar na primeira vez.
+
+  Windows
+  - Ao abrir Philotes.cmd pode aparecer "Abrir arquivo - Aviso de
+    seguranca": clique em "Executar". Ou o SmartScreen pode mostrar
+    "O Windows protegeu o computador": clique em "Mais informacoes" e
+    depois em "Executar mesmo assim".
+  - Ao fechar com Ctrl+C o Windows ainda pergunta "Deseja finalizar o
+    arquivo em lotes (S/N)?": qualquer resposta serve, o Philotes ja
+    parou.
+  - Se o "Controle de Aplicativo Inteligente" (Smart App Control) estiver
+    ligado, scripts nao assinados baixados da internet podem ser
+    bloqueados sem opcao de liberar so este. O caminho indicado e
+    desbloquear o ZIP ANTES de extrair: clique com o botao direito no
+    ZIP, Propriedades, marque "Desbloquear", OK. (NAO TESTADO.)
+
+  macOS
+  - O Gatekeeper coloca em quarentena o Philotes.command baixado. De
+    dois cliques nele uma vez (o macOS recusa). Depois va em Ajustes do
+    Sistema, Privacidade e Seguranca, role ate o fim e clique em "Abrir
+    Mesmo Assim" (o botao so aparece depois da primeira recusa). No
+    macOS 14 ou mais antigo tambem serve clicar com o botao direito em
+    Philotes.command e escolher "Abrir".
+  - Se nao resolver, no Terminal (digite o comando e arraste a pasta
+    Philotes para a janela, que o caminho e preenchido):
+        xattr -dr com.apple.quarantine /caminho/da/pasta/Philotes
+  - Se o arquivo vier sem permissao de execucao, no Terminal:
+        chmod +x /caminho/da/pasta/Philotes/Philotes.command
+
+AVISO HONESTO
+  Esta versao ainda NAO foi testada em computadores Windows nem macOS
+  de verdade; so em Linux. Se algo falhar, a mensagem na janela de
+  texto ajuda a entender, e seu relato ajuda o projeto.
+
+Licencas: veja a pasta "app" (LICENSE, THIRD_PARTY_LICENSES.md,
+POSTGRESQL-LICENSE.txt) e runtime/NODE-LICENSE (Node.js oficial, sem
+modificacoes).

@@ -16,7 +16,7 @@ export default defineConfig(
     },
   },
   {
-    files: ["shared/**", "server/**", "connectors/**", "*.js", "*.ts"],
+    files: ["shared/**", "server/**", "connectors/**", "packaging/**", "*.js", "*.ts"],
     languageOptions: { globals: globals.node },
   },
   {

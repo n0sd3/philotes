@@ -184,7 +184,7 @@ describe("trashPurgeJob", () => {
     const oldEntry = await addEntry("Old entry", { deletedAt: daysAgo(45, now) });
     const recentEntry = await addEntry("Recent entry", { deletedAt: daysAgo(1, now) });
     await addPerson("Active Person");
-    const deps = { pool: ctx.pool, db: ctx.db, log: ctx.app.log };
+    const deps = { db: ctx.db, tryExclusive: ctx.database.tryExclusive, log: ctx.app.log };
     const run = () => trashPurgeJob.run({ db: ctx.db, log: ctx.app.log, now });
 
     await run();

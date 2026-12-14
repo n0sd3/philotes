@@ -1,6 +1,6 @@
 {
   "name": "@philotes/server",
-  "version": "0.2.0",
+  "version": "0.8.0",
   "private": true,
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
@@ -21,6 +21,7 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@fastify/cookie": "11.1.5",
     "@fastify/multipart": "10.1.9",
     "@philotes/shared": "*",

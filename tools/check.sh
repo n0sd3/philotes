@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Runs project commands inside a resource-capped container, one at a time.
-# Usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|test-matrix|test-mail|test-dav|run> [args...]
+# Usage: tools/check.sh <install|typecheck|lint|build|test-server|test-server-embedded|test-web|test-connectors|test-matrix|test-mail|test-dav|run> [args...]
 #   tools/check.sh test-server people        # only test files matching "people"
+#   tools/check.sh test-server-embedded      # the same server tests on the embedded database (PGlite), no PostgreSQL
+#   PHILOTES_CHECK_MOUNT=/some/dir tools/check.sh run ...   # also mounts that host folder, at the same path
 #   tools/check.sh run npm view fastify version
 #   tools/check.sh test-matrix               # the tests that need a Matrix homeserver (a throwaway one is started)
 #   PHILOTES_WITH_MATRIX=1 tools/check.sh run node probe.mjs   # any command, with the throwaway homeserver up
@@ -42,13 +44,15 @@ case "$cmd" in
   lint)        inner="npm run lint" ;;
   build)       inner="npm run build" ;;
   test-server) inner="npm run test -w server -- ${*:-}" ;;
+  # No TEST_DATABASE_URL: a test that reached for PostgreSQL would fail instead of passing unnoticed.
+  test-server-embedded) inner="env -u TEST_DATABASE_URL PHILOTES_TEST_DB=embedded npm run test -w server -- ${*:-}" ;;
   test-web)    inner="npm run test -w web -- ${*:-}" ;;
   test-connectors) inner="npm run test -w @philotes/connector-whatsapp -- ${*:-}" ;;
   test-matrix) inner="npm run test:matrix -w server -- ${*:-}" ;;
   test-mail)   inner="npm run test:mail -w server -- ${*:-}" ;;
   test-dav)    inner="npm run test:dav -w server -- ${*:-}" ;;
   run)         inner="$*" ;;
-  *) echo "usage: tools/check.sh <install|typecheck|lint|build|test-server|test-web|test-connectors|test-matrix|test-mail|test-dav|run> [args]" >&2; exit 2 ;;
+  *) echo "usage: tools/check.sh <install|typecheck|lint|build|test-server|test-server-embedded|test-web|test-connectors|test-matrix|test-mail|test-dav|run> [args]" >&2; exit 2 ;;
 esac
 
 exec 9>"$LOCK"
@@ -182,6 +186,12 @@ if [ "$cmd" = "test-dav" ] || [ "${PHILOTES_WITH_DAV:-0}" = "1" ]; then
 fi
 
 mkdir -p "$ROOT/.cache/npm" "$ROOT/.cache/home"
+extra_mount=()
+if [ -n "${PHILOTES_CHECK_MOUNT:-}" ]; then
+  case "$PHILOTES_CHECK_MOUNT" in /*) ;; *) echo "check.sh: PHILOTES_CHECK_MOUNT must be an absolute path" >&2; exit 2 ;; esac
+  [ -d "$PHILOTES_CHECK_MOUNT" ] || { echo "check.sh: $PHILOTES_CHECK_MOUNT is not a directory" >&2; exit 2; }
+  extra_mount=(-v "$PHILOTES_CHECK_MOUNT:$PHILOTES_CHECK_MOUNT")
+fi
 name="philotes-check-$$"
 set +e
 timeout --kill-after=30s "$RUN_TIMEOUT" docker run --rm --init --name "$name" --network "$NET" \
@@ -194,7 +204,7 @@ timeout --kill-after=30s "$RUN_TIMEOUT" docker run --rm --init --name "$name" --
   -e TEST_MATRIX_URL="$([ "$with_matrix" = 1 ] && echo "http://${MX}:8008")" -e TEST_MATRIX_SERVER_NAME="$MX_NAME" -e TEST_MATRIX_REGISTRATION_SECRET="$MX_SECRET" \
   -e TEST_MAIL_HOST="$([ "$with_mail" = 1 ] && echo "$MAIL")" -e TEST_MAIL_PASSWORD="$MAIL_PASSWORD" \
   -e TEST_DAV_URL="$([ "$with_dav" = 1 ] && echo "http://${DAV}:5232")" -e TEST_DAV_PASSWORD="$MAIL_PASSWORD" \
-  -v "$ROOT":/app -w /app "$IMG" sh -c "$inner"
+  -v "$ROOT":/app ${extra_mount[@]+"${extra_mount[@]}"} -w /app "$IMG" sh -c "$inner"
 rc=$?
 set -e
 if [ "$with_matrix" = 1 ]; then docker rm -f "$MX" >/dev/null 2>&1 || true; fi

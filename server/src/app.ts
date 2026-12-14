@@ -1,4 +1,5 @@
 import cookie from "@fastify/cookie";
+import type { DatabaseMode } from "@philotes/shared";
 import Fastify, { type FastifyInstance } from "fastify";
 import { createMatrixDrivers } from "./channels/matrix/index.js";
 import { registerDriver } from "./channels/registry.js";
@@ -9,7 +10,7 @@ import { BridgeRuntime } from "./bridge/runtime.js";
 import { requireOwner } from "./lib/auth.js";
 import { requireRequestHeader } from "./lib/csrf.js";
 import { errorHandler } from "./lib/error-handler.js";
-import { errorBody } from "./lib/errors.js";
+import { AppError, errorBody } from "./lib/errors.js";
 import { SECURITY_HEADERS } from "./lib/headers.js";
 import type { MediaConfig } from "./lib/media.js";
 import { createSecretBox } from "./lib/secretBox.js";
@@ -32,6 +33,8 @@ declare module "fastify" {
     dav: DavRuntime;
     /** The link to the iCloud bridge (Apple Reminders and Notes) and the heartbeat's memory. */
     bridge: BridgeRuntime;
+    /** The database mode, and the shutdown sequence when the owner may stop the server (embedded mode). */
+    system: { mode: DatabaseMode; shutdown?: () => void };
   }
   interface FastifyRequest {
     /** Id of the owner's current session; set by `requireOwner`. */
@@ -50,6 +53,12 @@ export const logSerializers = {
 
 export type AppOptions = {
   db: Db;
+  /** Default "postgres". */
+  mode?: DatabaseMode;
+  /** Embedded mode only (main.ts): offers POST /system/shutdown, which runs it after answering. */
+  shutdown?: () => void;
+  /** Answer only to this machine's own names (embedded mode on a loopback address). */
+  loopbackOnly?: boolean;
   /** Directory of the built web app; omitted in tests. */
   webDist?: string;
   /** Behind one reverse proxy: trust exactly one hop, so clients cannot forge their IP (rate limit). */
@@ -91,6 +100,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
   });
 
   app.decorate("db", options.db);
+  app.decorate("system", { mode: options.mode ?? "postgres", shutdown: options.shutdown });
   // Always registered, so the screens can list them and say why one is unavailable.
   for (const driver of createMatrixDrivers({ matrix: options.matrix ?? null, secretKey: options.secretKey })) registerDriver(driver);
   app.decorate("media", { dataDir: options.dataDir, maxBytes: options.mediaMaxBytes });
@@ -125,6 +135,15 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     // API answers (exports included) carry personal data: no browser or proxy may store them.
     if (!request.is404) reply.header("cache-control", "no-store");
   });
+  if (options.loopbackOnly) {
+    // A page on another site can point its own name at 127.0.0.1 (DNS rebinding) and would then count as this
+    // origin, custom header and all; before the owner exists it could even run the setup. A server that listens
+    // only on this machine answers only to this machine's names.
+    app.addHook("onRequest", async (request) => {
+      const name = (request.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
+      if (!["127.0.0.1", "localhost", "[::1]"].includes(name)) throw new AppError(403, "HOST_NOT_ALLOWED", "This address is not served");
+    });
+  }
   app.addHook("onRequest", requireRequestHeader);
   // Every registered route is an API route (the web app is served by the not-found handler), so the gates
   // look at the route that MATCHED, never at the raw URL: the router decodes paths ("/%61pi/v1/people"

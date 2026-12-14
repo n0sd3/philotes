@@ -9,6 +9,7 @@
 //
 // Each test file gets its own freshly migrated database (files run in parallel);
 // every test starts with empty tables (system relationship types re-seeded) and a new app.
+// PHILOTES_TEST_DB=embedded (tools/check.sh test-server-embedded): the same files on an in-memory PGlite per file.
 import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from "fastify";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -17,11 +18,14 @@ import { join } from "node:path";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 import { buildApp } from "../app.js";
-import { createDb, type Db, runMigrations } from "../db/client.js";
+import { type Database, type Db, openEmbedded, openPostgres, type RawQuery } from "../db/client.js";
 import { seed } from "../db/seed.js";
 import { useCheapPasswordCostForTests } from "../modules/auth/password.js";
 
 useCheapPasswordCostForTests();
+
+/** The run uses the embedded database: tests that only make sense on PostgreSQL are skipped with `it.skipIf`. */
+export const EMBEDDED_TEST_DB = process.env.PHILOTES_TEST_DB === "embedded";
 
 export const OWNER = { displayName: "Test Owner", email: "owner@example.test", password: "correct horse battery" };
 
@@ -42,7 +46,11 @@ export type TestContext = {
   /** This file's DATA_DIR (media lives in `<dataDir>/media`). */
   readonly dataDir: string;
   readonly db: Db;
-  readonly pool: pg.Pool;
+  readonly database: Database;
+  /** Raw SQL in both modes (the name predates the embedded mode; the connector tests use it). */
+  readonly pool: RawQuery;
+  /** PostgreSQL only: this file's database, for a second connection of a PostgreSQL-only test. */
+  readonly databaseUrl: string;
   /** Creates the owner through POST /setup and returns an inject bound to its session cookie and the API header. */
   signUpOwner(): Promise<{ inject: Inject; cookie: string }>;
 };
@@ -66,25 +74,31 @@ async function admin<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
 /** `extra`: more buildApp options for every app of the file (the mail tests pass their mail server). */
 export function useTestApp(extra: Partial<Parameters<typeof buildApp>[0]> = {}): TestContext {
   const name = `philotes_t_${randomBytes(6).toString("hex")}`;
-  let resources: { pool: pg.Pool; db: Db } | undefined;
+  let database: Database | undefined;
+  let databaseUrl = "";
   let app: FastifyInstance | undefined;
   // tools/check.sh points DATA_DIR at a temporary directory; each test file gets its own folder inside it.
   const dataDir = mkdtempSync(join(process.env.DATA_DIR ?? tmpdir(), "philotes-t-"));
 
   beforeAll(async () => {
-    await admin((c) => c.query(`create database ${name}`));
-    const url = new URL(testDatabaseUrl());
-    url.pathname = `/${name}`;
-    resources = createDb(url.toString(), 3);
-    await runMigrations(resources.db);
+    if (EMBEDDED_TEST_DB) {
+      database = await openEmbedded();
+    } else {
+      await admin((c) => c.query(`create database ${name}`));
+      const url = new URL(testDatabaseUrl());
+      url.pathname = `/${name}`;
+      databaseUrl = url.toString();
+      database = openPostgres(databaseUrl, 3);
+    }
+    await database.migrate();
   });
 
   beforeEach(async () => {
-    const { pool, db } = resources!;
-    const { rows } = await pool.query<{ t: string }>("select tablename as t from pg_tables where schemaname = 'public'");
-    await pool.query(`truncate ${rows.map((r) => `"${r.t}"`).join(", ")} restart identity cascade`);
+    const { db } = database!;
+    const { rows } = await database!.query<{ t: string }>("select tablename as t from pg_tables where schemaname = 'public'");
+    await database!.query(`truncate ${rows.map((r) => `"${r.t}"`).join(", ")} restart identity cascade`);
     await seed(db);
-    app = await buildApp({ db, ...TEST_APP_OPTIONS, dataDir, ...extra });
+    app = await buildApp({ db, mode: database!.mode, ...TEST_APP_OPTIONS, dataDir, ...extra });
   });
 
   afterEach(async () => {
@@ -92,8 +106,8 @@ export function useTestApp(extra: Partial<Parameters<typeof buildApp>[0]> = {}):
   });
 
   afterAll(async () => {
-    await resources?.pool.end();
-    await admin((c) => c.query(`drop database if exists ${name} with (force)`));
+    await database?.close();
+    if (!EMBEDDED_TEST_DB) await admin((c) => c.query(`drop database if exists ${name} with (force)`));
     rmSync(dataDir, { recursive: true, force: true });
   });
 
@@ -106,10 +120,17 @@ export function useTestApp(extra: Partial<Parameters<typeof buildApp>[0]> = {}):
       return dataDir;
     },
     get db() {
-      return resources!.db;
+      return database!.db;
+    },
+    get database() {
+      return database!;
     },
     get pool() {
-      return resources!.pool;
+      return database!;
+    },
+    get databaseUrl() {
+      if (!databaseUrl) throw new Error("databaseUrl exists only with PostgreSQL");
+      return databaseUrl;
     },
     async signUpOwner() {
       const res = await this.app.inject({ method: "POST", url: "/api/v1/setup", headers: API_HEADERS, payload: OWNER });

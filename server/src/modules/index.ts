@@ -15,6 +15,7 @@ import people from "./people/routes.js";
 import relationships from "./relationships/routes.js";
 import search from "./search/routes.js";
 import settings from "./settings/routes.js";
+import system from "./system/routes.js";
 import today from "./today/routes.js";
 import transfer from "./transfer/routes.js";
 import trash from "./trash/routes.js";
@@ -40,4 +41,5 @@ export async function registerModules(app: FastifyInstance): Promise<void> {
   await app.register(icloud);
   await app.register(apple);
   await app.register(events);
+  await app.register(system);
 }

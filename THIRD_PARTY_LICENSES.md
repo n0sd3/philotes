@@ -8,6 +8,7 @@ This list covers the **direct** dependencies declared in the `package.json` file
 
 | Package | Version | License | Where |
 |---|---|---|---|
+| @electric-sql/pglite | 0.6.3 | Apache-2.0 OR PostgreSQL (its PostgreSQL code: PostgreSQL License) | server (the embedded database, loaded only without `DATABASE_URL`; includes its `pg_trgm` and `unaccent` modules) |
 | @fastify/cookie | 11.1.5 | MIT | server |
 | @fastify/multipart | 10.1.9 | MIT | server |
 | drizzle-orm | 0.45.4 | Apache-2.0 | server |
@@ -30,6 +31,8 @@ This list covers the **direct** dependencies declared in the `package.json` file
 | react-i18next | 18.0.3 | MIT | web bundle |
 | qrcode.react | 4.2.0 | ISC | web bundle |
 | react-router | 8.5.4 | MIT | web bundle |
+
+PGlite is PostgreSQL compiled to WebAssembly. Its npm package carries only the Apache-2.0 `LICENSE`; the PostgreSQL License asks that its copyright notice travel with every copy of the PostgreSQL code, so a build that ships PGlite (the portable folder) includes the PostgreSQL License text next to this file, as `POSTGRESQL-LICENSE.txt` (kept in `packaging/`, copied from PostgreSQL's own `COPYRIGHT` file). PGlite has no dependencies of its own.
 
 ## Development only (build, lint, tests; not in the runtime image)
 

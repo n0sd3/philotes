@@ -56,3 +56,24 @@ describe("DAV development server", () => {
     }
   });
 });
+
+describe("embedded mode (no DATABASE_URL)", () => {
+  it("needs no environment: loopback host, no demo channel, the port range, the key from the data folder", () => {
+    const config = loadConfig({});
+    expect(config).toMatchObject({ mode: "embedded", databaseUrl: null, secretKey: null, host: "127.0.0.1", enableDemoChannel: false, matrix: null, openBrowser: false });
+    expect(config.ports[0]).toBe(3777);
+    expect(config.ports.at(-1)).toBe(3796);
+    expect(config.ports).toHaveLength(20);
+  });
+
+  it("keeps what the environment sets", () => {
+    const config = loadConfig({ HOST: "0.0.0.0", NODE_ENV: "development", PORT: "4000", SECRET_KEY: "s".repeat(32), PHILOTES_OPEN_BROWSER: "1" });
+    expect(config).toMatchObject({ host: "0.0.0.0", enableDemoChannel: true, ports: [4000], secretKey: "s".repeat(32), openBrowser: true });
+  });
+
+  it("PostgreSQL mode keeps SECRET_KEY required, port 3000 and every interface", () => {
+    expect(() => loadConfig({ DATABASE_URL: "postgres://x" })).toThrow(/SECRET_KEY is required/);
+    expect(() => loadConfig({ DATABASE_URL: "" })).toThrow();
+    expect(loadConfig(base)).toMatchObject({ mode: "postgres", databaseUrl: "postgres://x", ports: [3000], host: "0.0.0.0", enableDemoChannel: true });
+  });
+});

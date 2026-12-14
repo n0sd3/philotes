@@ -1,10 +1,10 @@
 import pg from "pg";
 import { expect, it } from "vitest";
-import { useTestApp } from "../test/helpers.js";
+import { EMBEDDED_TEST_DB, useTestApp } from "../test/helpers.js";
 
 const ctx = useTestApp();
 
-it("survives the server closing an idle connection", async () => {
+it.skipIf(EMBEDDED_TEST_DB)("survives the server closing an idle connection (PostgreSQL only: the embedded database has no server)", async () => {
   const { rows } = await ctx.pool.query<{ pid: number }>("select pg_backend_pid() as pid");
   const admin = new pg.Client({ connectionString: process.env.TEST_DATABASE_URL });
   await admin.connect();

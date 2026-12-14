@@ -1,13 +1,11 @@
 // Batch loaders shared by the people list, the person detail and other features (no N+1 queries).
 import type { PersonGroup, PersonSummary } from "@philotes/shared";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import type { NodePgQueryResultHKT } from "drizzle-orm/node-postgres";
-import type { PgDatabase } from "drizzle-orm/pg-core";
-import type * as schema from "../../db/schema.js";
+import type { Db } from "../../db/client.js";
 import { groups, people, personContactPoints, personGroups } from "../../db/schema.js";
 
 /** The database or a transaction: other features can call the people service inside their own transaction. */
-export type PeopleDb = PgDatabase<NodePgQueryResultHKT, typeof schema>;
+export type PeopleDb = Db;
 
 /** Groups of each person, by name. */
 export async function loadPersonGroups(db: PeopleDb, ids: readonly string[]): Promise<Map<string, PersonGroup[]>> {

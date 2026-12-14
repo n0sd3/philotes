@@ -23,15 +23,28 @@ export type MediaMeta = {
 
 const mediaRoot = (config: MediaConfig) => resolve(config.dataDir, "media");
 
-/** A name safe to use as one path segment: no separators, no "..", no control or invisible format characters. */
+/**
+ * A name safe to use as one path segment on every platform (a data folder may move between machines): no
+ * separators, no "..", no control or invisible format characters, none of Windows' < > : " | ? *, no trailing dots
+ * or spaces, and never a Windows device name (CON, NUL, COM1... with or without an extension).
+ */
 export function sanitizeFileName(name: string | null | undefined): string {
   const base = (name ?? "").split(/[/\\]/).pop() ?? "";
-  const clean = base
-    .replace(/[\p{Cc}\p{Cf}]/gu, "")
-    .replace(/\.{2,}/g, ".")
-    .replace(/^[.\s]+|[.\s]+$/g, "");
-  return keepTailBytes(clean, NAME_MAX_BYTES) || "file";
+  const clean = trimEnds(
+    base
+      .replace(/[\p{Cc}\p{Cf}]/gu, "")
+      .replace(/[<>:"|?*]/g, "_")
+      .replace(/\.{2,}/g, "."),
+  );
+  // Cut first, trim again: the cut can expose a dot or a space at the start.
+  const short = trimEnds(keepTailBytes(clean, NAME_MAX_BYTES)) || "file";
+  return WINDOWS_DEVICE.test(short) ? `_${short}` : short;
 }
+
+const trimEnds = (text: string) => text.replace(/^[.\s]+|[.\s]+$/g, "");
+
+// Windows opens a device instead of a file for these names, whatever the extension and case ("nul.txt", "Com1 .log").
+const WINDOWS_DEVICE = /^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3])\s*(\.|$)/i;
 
 /** File systems cap a name at 255 bytes (not characters); this leaves room and stays below it. */
 const NAME_MAX_BYTES = 200;
